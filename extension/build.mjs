@@ -2,6 +2,10 @@
 //   dist/chromium/  and  dist/jobpilot-chromium-<version>.zip  (Chrome, Edge, Brave, Opera → Chrome Web Store / Edge Add-ons)
 //   dist/firefox/   and  dist/jobpilot-firefox-<version>.zip   (Firefox → addons.mozilla.org)
 // The source folder itself is the Chromium build, so "Load unpacked" on extension/ works too.
+//
+// Store builds: EXTENSION_WEB_URL=https://app.example.com node extension/build.mjs
+//   makes that address the default and the only host the extension may call, instead of every https site
+//   (stores review broad host permissions much more slowly).
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +15,13 @@ const src = dirname(fileURLToPath(import.meta.url));
 const dist = join(src, "dist");
 const FILES = ["manifest.json", "api.js", "extract.js", "autofill.js", "icon.svg", "icons", "options.html", "options.js", "popup.css", "popup.html", "popup.js"];
 const manifest = JSON.parse(readFileSync(join(src, "manifest.json"), "utf8"));
+
+/** Lock the extension to one JobPilot address (its origin) instead of any https site. */
+export function lockToWebUrl(m, webUrl) {
+  if (!webUrl) return m;
+  const origin = new URL(webUrl).origin;
+  return { ...m, host_permissions: [`${origin}/*`] };
+}
 
 /** Firefox MV3 differences: an add-on id, a minimum version, and options_ui. */
 export function firefoxManifest(m) {
@@ -80,6 +91,13 @@ function build(target, m) {
   const out = join(dist, target);
   mkdirSync(out, { recursive: true });
   for (const f of FILES) cpSync(join(src, f), join(out, f), { recursive: true });
+  if (WEB_URL) {
+    const apiJs = join(out, "api.js");
+    const code = readFileSync(apiJs, "utf8");
+    const next = code.replace(/export const DEFAULT_WEB_URL = "[^"]*";/, `export const DEFAULT_WEB_URL = ${JSON.stringify(new URL(WEB_URL).origin)};`);
+    if (next === code) throw new Error("DEFAULT_WEB_URL not found in api.js");
+    writeFileSync(apiJs, next);
+  }
   writeFileSync(join(out, "manifest.json"), JSON.stringify(m, null, 2) + "\n");
   const entries = filesUnder(out).map((p) => ({ name: relative(out, p).split("\\").join("/"), data: readFileSync(p) }));
   const zipPath = join(dist, `jobpilot-${target}-${m.version}.zip`);
@@ -87,10 +105,15 @@ function build(target, m) {
   return { out, zipPath, files: entries.length };
 }
 
-rmSync(dist, { recursive: true, force: true });
-for (const [target, m] of [["chromium", manifest], ["firefox", firefoxManifest(manifest)]]) {
-  const r = build(target, m);
-  console.log(`${target}: ${r.files} files → ${relative(process.cwd(), r.out)}  (${relative(process.cwd(), r.zipPath)})`);
+const WEB_URL = process.env.EXTENSION_WEB_URL;
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  rmSync(dist, { recursive: true, force: true });
+  const base = lockToWebUrl(manifest, WEB_URL);
+  if (WEB_URL) console.log(`locked to ${new URL(WEB_URL).origin}`);
+  for (const [target, m] of [["chromium", base], ["firefox", firefoxManifest(base)]]) {
+    const r = build(target, m);
+    console.log(`${target}: ${r.files} files → ${relative(process.cwd(), r.out)}  (${relative(process.cwd(), r.zipPath)})`);
+  }
+  console.log("Chromium: chrome://extensions → Developer mode → Load unpacked → dist/chromium");
+  console.log("Firefox:  about:debugging#/runtime/this-firefox → Load Temporary Add-on → dist/firefox/manifest.json");
 }
-console.log("Chromium: chrome://extensions → Developer mode → Load unpacked → dist/chromium");
-console.log("Firefox:  about:debugging#/runtime/this-firefox → Load Temporary Add-on → dist/firefox/manifest.json");

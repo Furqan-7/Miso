@@ -58,9 +58,9 @@ Everything in Docker instead: `docker compose up --build`, then open http://loca
 ## Tests
 
 ```bash
-pnpm test                                   # shared (27) + backend (67)
+pnpm test                                   # shared (27) + backend (141)
 pnpm --filter backend test                  # needs Postgres; uses database jobpilot_test
-pnpm test:e2e                               # 13 Playwright tests (10 against a running, seeded stack + 3 extension)
+pnpm test:e2e                               # 15 Playwright tests (10 against a running, seeded stack + 5 extension)
 pnpm lint                                   # ESLint (next/core-web-vitals + typescript)
 ```
 
@@ -88,6 +88,15 @@ The API suite runs the real HTTP app against a real Postgres. It covers signup, 
 | 9 | Interview prep pack (company brief, likely questions, STAR stories from your projects, questions to ask), stipend/salary negotiation tips | `backend/src/services/prep.ts` |
 | 10 | Open / reply rates per template, subject, role, company size, contact role, tone, step; A/B significance; weekly report; AI suggestions | `backend/src/services/analytics.ts`, `shared/src/insights.ts`, `frontend/app/(app)/analytics` |
 | 11 | Chrome extension, alumni referral finder, public profile page, Free / Pro limits, College plan with admin dashboard and invite codes | `extension/`, `people.ts` (`referralCandidates`), `/p/[slug]`, `shared/src/plans.ts`, `backend/src/routes/misc.ts` |
+| 12 | Accounts: email verification, forgot/reset/change password, sign in with Google, sign out everywhere, data export, account deletion | `backend/src/routes/auth.ts`, `backend/src/routes/account.ts`, `backend/src/services/account.ts`, `backend/src/lib/mailer.ts` |
+| 13 | Stripe subscriptions: Checkout, customer portal, idempotent webhooks | `backend/src/services/billing.ts` |
+| 14 | More job sources: SmartRecruiters, Recruitee, Workday, BambooHR, Personio, Teamtailor boards; Arbeitnow, Himalayas, Jobicy, The Muse, Adzuna, Jooble, Google Jobs (SerpAPI); careers-page discovery on company websites (robots.txt respected) | `backend/src/ingest/ats.ts`, `apis.ts`, `careers.ts` |
+| 15 | Semantic matching with embeddings (Voyage AI) blended into the match score | `backend/src/services/embeddings.ts` |
+| 16 | Instant job alerts above a chosen match score by push, email, WhatsApp or Telegram | `backend/src/services/alerts.ts`, `notify.ts` |
+| 17 | Mock interviews: questions from the prep pack, feedback per answer (STAR, numbers, length), summary | `backend/src/services/mockInterview.ts`, `backend/src/routes/mockInterviews.ts` |
+| 18 | Tailored resume per job, reordered and reworded only from facts already in the profile | `backend/src/services/tailor.ts` |
+| 19 | Extension form filler for Greenhouse, Lever, Ashby, Workable and plain forms; never submits, skips sensitive questions | `extension/autofill.js` |
+| 20 | Production: Docker Compose stack with HTTPS and backups, Sentry, task dashboard, shared rate limits, graceful shutdown | `deploy/`, `backend/src/instrument.ts`, `backend/src/admin.ts`, `docs/deploy.md` |
 
 ## What needs your own setup (honest limits)
 
@@ -95,8 +104,11 @@ The API suite runs the real HTTP app against a real Postgres. It covers signup, 
 - **Gmail reply tracking** needs a Pub/Sub topic with `gmail-api-push@system.gserviceaccount.com` as publisher, plus a push subscription to `$API_URL/api/webhooks/gmail?token=<GOOGLE_PUBSUB_VERIFICATION_TOKEN>`. Outlook uses Graph change notifications (renewed by the worker), so `API_URL` must be publicly reachable over HTTPS.
 - **LinkedIn and Wellfound** have no public APIs and forbid scraping, so JobPilot doesn't scrape them. Jobs and people from those sites come in through the Chrome extension (it reads the page you're looking at) or manual entry. LinkedIn messages are generated for you to copy and send yourself. **X** posts use the official API (`X_BEARER_TOKEN`). **YC** uses the community yc-oss "hiring companies" dataset; their actual roles come in through their ATS boards.
 - **SMTP mailbox checks** need outbound port 25, which many cloud hosts block. When blocked, addresses show "unknown" with the pattern-based confidence instead of a false "valid".
-- **Billing**: `POST /api/billing/plan` switches plans directly outside production. Wire Stripe Checkout + webhooks before charging money.
-- **Mock interviews**: the prep pack produces the question list. Plugging in a mock-interview product (e.g. DevPrep) is left as an integration point.
+- **Billing** needs a Stripe account (`STRIPE_*`). Without it, `POST /api/billing/plan` switches plans directly, outside production only. Stripe accepts Indian businesses by invitation only; Razorpay may suit an India-first launch better.
+- **System email** (verification, password reset, alerts) needs an SMTP provider (`SMTP_URL`); without one the emails are written to the API log.
+- **Sign in with Google** reuses the Gmail OAuth client; add `$APP_URL/backend/auth/google/callback` as a redirect URI. See [docs/google-oauth-verification.md](docs/google-oauth-verification.md) for Google's review.
+- **Extra job APIs** (Adzuna, Jooble, SerpAPI) need their own keys. Their parsers are written from the providers' documented formats and tested against sample responses, not yet against the live services.
+- **Telegram alerts** need a bot from @BotFather (`TELEGRAM_*`) and a public https `API_URL`.
 - **WhatsApp** alerts use Twilio's WhatsApp API (sandbox or an approved sender).
 
 ## Sending safety defaults
@@ -116,9 +128,17 @@ Every email goes from the user's own mailbox, never a shared server. Other defau
 ## Security notes
 
 - Every server-side fetch of a user-supplied URL (portfolio, company site, careers page) is checked against private, loopback and link-local addresses on every redirect hop (SSRF protection).
-- Login and signup are rate-limited (20 per 15 minutes per IP + email; in-memory, so use a shared store if you run several API replicas).
+- Login, signup and password-reset are rate-limited per IP + email, shared through Redis in production (`RATE_LIMIT_REDIS`) so limits hold across API replicas.
+- Sessions carry a version number: password changes, resets and "sign out everywhere" end every other session. Reset and verification links are single-use and stored only as hashes.
 - OAuth tokens are encrypted at rest (AES-256-GCM). The API refuses to start in production with the default `JWT_SECRET` / `ENCRYPTION_KEY`.
 - Companies and contacts are shared across accounts so research isn't repeated; only the person who added a contact can edit it.
+
+## Going live
+
+- [docs/deploy.md](docs/deploy.md): one-server production stack, callbacks to register, backups and restore, monitoring
+- [docs/google-oauth-verification.md](docs/google-oauth-verification.md): getting the Gmail scopes approved
+- [docs/extension-store.md](docs/extension-store.md): Chrome Web Store, Edge and Firefox listings
+- [docs/legal/](docs/legal): draft privacy policy and terms (need a lawyer's review)
 
 ## Useful scripts
 
@@ -130,6 +150,6 @@ Every email goes from the user's own mailbox, never a shared server. Other defau
 | `pnpm db:generate` | Generate a migration in `db/migrations` after editing `db/src/schema.ts` |
 | `pnpm db:migrate` / `pnpm db:seed` | Apply migrations / load demo data |
 | `node backend/dist/index.js` · `node backend/dist/worker.js` | Production API and worker |
-| `pnpm build:extension` | Package the extension into `extension/dist/chromium` |
+| `pnpm build:extension` | Package the extension for Chrome/Edge and Firefox into `extension/dist/` (zips included). Store builds: `EXTENSION_WEB_URL=https://app.example.com` |
 
 Load the extension: open `chrome://extensions`, enable Developer mode, click **Load unpacked**, and pick the `extension/` folder (or `extension/dist/chromium`). Set the app address in the extension's options if it isn't `http://localhost:3000`.
