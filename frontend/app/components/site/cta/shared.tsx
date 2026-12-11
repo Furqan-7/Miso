@@ -1,6 +1,7 @@
-/* The closing call to action and the site footer, shared by every option. */
+/* The closing call to action and the site footer. */
 
 import Link from "next/link";
+import { Mark } from "../brand/Mark";
 
 export function CtaCopy({ center = false }: { center?: boolean }) {
   return (
@@ -63,7 +64,10 @@ export function SiteFooter({ className = "" }: { className?: string }) {
     <footer className={`mx-auto max-w-[1144px] px-6 lg:px-0 ${className}`}>
       <div className="grid gap-12 border-t border-[#191919] pt-14 md:grid-cols-[1.6fr_1fr_1fr_1fr]">
         <div>
-          <p className="text-[22px] font-[450] leading-none tracking-[-0.03em] text-white">miso</p>
+          <p className="flex items-center gap-[9px] text-[22px] font-[450] leading-none tracking-[-0.03em] text-white">
+            <Mark size={26} />
+            miso
+          </p>
           <p className="mt-4 max-w-[280px] text-[13px] leading-[20px] text-[#8a8a8a]">
             Sends only from your own inbox, at a human pace. You approve every email until you switch on autopilot.
           </p>

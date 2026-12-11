@@ -486,7 +486,7 @@ Texture comes from cheap value noise (`hash` → `noise` → `fbm`). Both files 
 | Postage stamp | `objects/Stamp.tsx` → `Stamp` | SVG engraving lines, perforation mask | `className` | settles in on scroll |
 | Postmark | `objects/Stamp.tsx` → `Postmark` | SVG rings, ring text, wavy lines | `className`, `style` | lands on the stamp (`mix-blend-difference`) |
 | Dotted wordmark | `objects/Wordmark.tsx` | SVG text filled with a dot pattern, masks | `word`, `p` | fills bottom-up on scroll; dots under the pointer light up |
-| Logo marks | `brand/Marks.tsx` | SVG | `size`, `className` | static |
+| Logo mark | `brand/Mark.tsx` | SVG, engraving lines clipped to an M | `size`, `className` | static |
 
 Notes on a few:
 
@@ -545,7 +545,7 @@ text can change without touching layout.
 
 - Bar: `relative z-20` header containing a `h-[62px]` row in the container. It sits over the hero and
   does not stick.
-- Left: the wordmark (22px, weight 450, `-0.03em`), with the mark before it, 9px apart.
+- Left: the mark (26px), then the wordmark (22px, weight 450, `-0.03em`), 9px apart.
 - Centre: five anchor links, `gap-[26px]`, absolutely placed at `left-[calc(50%-286px)]`, shown from
   `lg`.
 - Right: a "Pricing" text link, then the secondary **Sign in** and the silver **Sign up**.
@@ -646,16 +646,17 @@ text can change without touching layout.
 - **Wordmark:** "miso", lowercase, Inter 22px, weight 450, tracking `-0.03em`, white. Used in the
   nav and footer. In running text the name is written "Miso".
 - **Giant wordmark:** `<Wordmark word="miso" p={…} />` at full container width.
-- **Mark:** `brand/Marks.tsx` has three candidates, each a 64×64 SVG that holds up at 16px:
-
-  | Candidate | Design |
-  | --- | --- |
-  | `MarkDots` | an M on a 5×5 dot screen, dots growing toward the bottom |
-  | `MarkStamp` | a perforated postage stamp with a solid M |
-  | `MarkEngraved` | an M cut from engraving lines that thicken toward the base |
-
-  The chosen one goes before the wordmark in the nav (`<Nav mark={<Mark size={26} />} />`), in the
-  footer, and as the favicon.
+- **Mark:** `brand/Mark.tsx` → `<Mark size={…} />`. It is a heavy geometric M cut from engraving
+  lines on a dark tile (`#151515`, border `#2c2c2c`, radius 15/64). The lines are hairlines at the top
+  and thicken into an almost solid base, like the engraving on the stamp. Below 40px it switches to 8
+  heavier lines and a thicker outline, so it stays sharp at 16px.
+- **Where it appears:**
+  - the nav, at 26px before the wordmark, 9px apart;
+  - the footer, at the same size;
+  - the extension mock's toolbar, at 20px;
+  - the app logo (`components/Logo.tsx`);
+  - the favicon (`app/icon.svg`, the small version);
+  - the Chrome extension icons (`extension/icon-*.png`).
 
 ## 10. Accessibility
 
@@ -726,7 +727,7 @@ components/site/
 ├── Features.tsx              four features with outline shapes
 ├── useScroll.ts              useScrollProgress
 ├── brand/
-│   └── Marks.tsx             logo mark candidates
+│   └── Mark.tsx              the logo mark
 ├── objects/
 │   ├── canvas.ts             useCanvasLoop
 │   ├── DitherMoon.tsx        phased dithered moon (canvas)

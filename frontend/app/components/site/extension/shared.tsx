@@ -1,6 +1,8 @@
+import { Mark } from "../brand/Mark";
+
 /*
  * Chrome extension: what it does on each kind of page, the section heading, and the popup and
- * browser frame used by every option. The company and people are example data.
+ * browser frame. The company and people are example data.
  */
 
 export const PAGE_KINDS = [
@@ -27,15 +29,7 @@ export function ExtensionHeading() {
 const CARD = "rounded-[10px] border border-[#232323] bg-[#141414] shadow-[0_24px_70px_-20px_rgba(0,0,0,0.9)]";
 
 export function Logo({ lit = false, className = "" }: { lit?: boolean; className?: string }) {
-  return (
-    <span
-      className={`flex size-[20px] items-center justify-center rounded-[5px] border text-[11px] font-semibold leading-none transition-colors duration-300 ${
-        lit ? "border-[#e8e8e8] bg-[#e8e8e8] text-[#111]" : "border-[#3a3a3a] text-[#9a9a9a]"
-      } ${className}`}
-    >
-      m
-    </span>
-  );
+  return <Mark size={20} className={`shrink-0 transition-opacity duration-300 ${lit ? "opacity-100" : "opacity-40"} ${className}`} />;
 }
 
 function Check() {

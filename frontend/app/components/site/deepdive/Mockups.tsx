@@ -1,5 +1,5 @@
 /*
- * Product visuals for the deep-dive section, shared by every layout option.
+ * Product visuals for the deep-dive section, and its heading.
  * Monochrome on purpose: white for what matters, greys for the rest, like the rest of the page.
  * The company and people are example data.
  */

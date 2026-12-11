@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Mark } from "./brand/Mark";
 
 const LINKS = [
   { label: "Product", href: "#product" },
@@ -9,12 +9,12 @@ const LINKS = [
   { label: "FAQ", href: "#faq" },
 ];
 
-export function Nav({ mark }: { mark?: ReactNode }) {
+export function Nav() {
   return (
     <header className="relative z-20">
       <div className="relative mx-auto flex h-[62px] max-w-[1144px] items-center justify-between px-6 lg:px-0">
         <Link href="/miso" aria-label="Miso home" className="flex items-center gap-[9px] text-[22px] font-[450] leading-none tracking-[-0.03em] text-white">
-          {mark}
+          <Mark size={26} />
           miso
         </Link>
 

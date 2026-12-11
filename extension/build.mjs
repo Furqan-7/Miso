@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const src = dirname(fileURLToPath(import.meta.url));
 const out = join(src, "dist", "chromium");
-const FILES = ["manifest.json", "api.js", "extract.js", "icon.svg", "options.html", "options.js", "popup.css", "popup.html", "popup.js"];
+const FILES = ["manifest.json", "api.js", "extract.js", "icon-16.png", "icon-32.png", "icon-48.png", "icon-128.png", "options.html", "options.js", "popup.css", "popup.html", "popup.js"];
 
 rmSync(join(src, "dist"), { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
