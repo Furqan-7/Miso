@@ -3,6 +3,7 @@ import { Nav } from "@/app/components/site/Nav";
 import { Hero } from "@/app/components/site/Hero";
 import { Sources } from "@/app/components/site/Sources";
 import { Features } from "@/app/components/site/Features";
+import { DeepDive } from "@/app/components/site/deepdive/DeepDive";
 
 export const metadata: Metadata = { title: { absolute: "Miso: stop sending forms, start conversations" } };
 
@@ -14,6 +15,9 @@ export default function MisoLanding() {
         <Hero />
         <Sources />
         <Features />
+        <div id="product" className="scroll-mt-[80px] pb-[160px] pt-[64px]">
+          <DeepDive />
+        </div>
       </main>
     </div>
   );
