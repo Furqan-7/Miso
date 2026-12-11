@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BuioCustomers } from "@/app/components/buio/BuioCustomers";
+import { Closing } from "@/app/components/buio/cta/Closing";
 import { DeepDive } from "@/app/components/buio/deepdive/DeepDive";
 import { Extension } from "@/app/components/buio/extension/Extension";
 import { Faq } from "@/app/components/buio/faq/Faq";
@@ -43,6 +44,7 @@ export default function BuioLanding() {
           <Faq />
         </div>
       </main>
+      <Closing />
     </div>
   );
 }

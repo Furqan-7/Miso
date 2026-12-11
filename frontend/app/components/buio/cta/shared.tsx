@@ -83,7 +83,7 @@ export function SiteFooter({ className = "" }: { className?: string }) {
           </div>
         ))}
       </div>
-      <div className="mt-14 flex items-center justify-between border-t border-[#191919] py-6 text-[12px] text-[#5f5f5f]">
+      <div className="mt-14 flex flex-col gap-2 border-t border-[#191919] py-6 text-[12px] text-[#5f5f5f] md:flex-row md:items-center md:justify-between">
         <span>© {new Date().getFullYear()} Miso</span>
         <span>Every email goes from your own Gmail or Outlook.</span>
       </div>
