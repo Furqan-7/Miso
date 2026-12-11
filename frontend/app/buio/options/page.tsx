@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
-import { DeepDiveGrid } from "@/app/components/buio/deepdive/OptionGrid";
-import { DeepDiveRows } from "@/app/components/buio/deepdive/OptionRows";
-import { DeepDiveTabs } from "@/app/components/buio/deepdive/OptionTabs";
+import { SetupCards } from "@/app/components/buio/setup/OptionCards";
+import { SetupClock } from "@/app/components/buio/setup/OptionClock";
+import { SetupTrack } from "@/app/components/buio/setup/OptionTrack";
 
 export const metadata: Metadata = { title: { absolute: "Section options" }, robots: { index: false } };
 
 const OPTIONS = [
-  { id: "a", label: "Option A: alternating rows", C: DeepDiveRows },
-  { id: "b", label: "Option B: feature list with one large stage", C: DeepDiveTabs },
-  { id: "c", label: "Option C: 2×2 grid", C: DeepDiveGrid },
+  { id: "a", label: "Section 6 · Option A: numbered track", C: SetupTrack },
+  { id: "b", label: "Section 6 · Option B: three-minute clock", C: SetupClock },
+  { id: "c", label: "Section 6 · Option C: cards with product views", C: SetupCards },
 ];
 
 /** Review page for section designs. Not linked from the site. */

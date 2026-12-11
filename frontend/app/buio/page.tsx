@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BuioCustomers } from "@/app/components/buio/BuioCustomers";
+import { DeepDive } from "@/app/components/buio/deepdive/DeepDive";
 import { BuioFeatures } from "@/app/components/buio/BuioFeatures";
 import { BuioHero } from "@/app/components/buio/BuioHero";
 import { BuioNav } from "@/app/components/buio/BuioNav";
@@ -14,6 +15,9 @@ export default function BuioLanding() {
         <BuioHero />
         <BuioCustomers />
         <BuioFeatures />
+        <div className="pb-[160px] pt-[64px]">
+          <DeepDive />
+        </div>
       </main>
     </div>
   );
