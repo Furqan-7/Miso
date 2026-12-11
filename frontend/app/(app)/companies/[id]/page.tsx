@@ -59,7 +59,7 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
         <div className="flex items-center gap-3.5">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-gradient-to-br from-muted to-card text-sm font-semibold text-foreground">{initials(company.name)}</span>
           <div className="min-w-0">
-            <h1 className="display text-[22px] font-semibold text-foreground">{company.name}</h1>
+            <h1 className="display text-[22px] text-foreground">{company.name}</h1>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
               {company.website ? (
                 <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground">

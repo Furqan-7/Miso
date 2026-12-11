@@ -480,7 +480,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   if (!session) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-background">
+      <div className="ui-type flex min-h-dvh items-center justify-center bg-background">
         <div className="w-full max-w-md">
           <Loading label="Loading your workspace…" />
         </div>
@@ -497,7 +497,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <SessionCtx.Provider value={full}>
-      <div className="flex h-dvh overflow-hidden bg-[#050506] text-[13px] text-foreground md:p-1.5">
+      <div className="ui-type flex h-dvh overflow-hidden bg-[#090909] text-[13px] text-foreground md:p-1.5">
         <div className="flex min-w-0 flex-1 overflow-hidden bg-sidebar md:rounded-2xl md:border md:border-border">
           <Rail user={session.user} profile={session.profile} onSignOut={signOut} unread={notifications.data?.unread ?? 0} notifications={notifications.data?.items ?? []} onOpenNotes={() => notifications.data?.unread && void post("/notifications/read-all")} onHelp={() => setHelpOpen(true)} />
           <aside aria-label="Workspace" className="hidden w-[232px] shrink-0 border-r md:border-l lg:block">

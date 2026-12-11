@@ -28,7 +28,7 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 function Heading({ title, body }: { title: string; body: string }) {
   return (
     <div>
-      <h2 className="display text-[20px] font-semibold text-foreground">{title}</h2>
+      <h2 className="display text-[20px] text-foreground">{title}</h2>
       <p className="mt-1 text-[13px] text-muted-foreground">{body}</p>
     </div>
   );
@@ -121,7 +121,7 @@ export default function Onboarding() {
     });
 
   return (
-    <div className="dot-grid relative min-h-dvh bg-background text-[13px]">
+    <div className="ui-type dot-grid relative min-h-dvh bg-background text-[13px]">
       <div className="mx-auto grid min-h-dvh max-w-5xl gap-8 px-4 py-8 md:grid-cols-[240px_1fr] md:gap-12 md:py-14">
         {/* stepper */}
         <aside className="md:sticky md:top-14 md:self-start">

@@ -62,14 +62,14 @@ export default async function PublicProfilePage({ params, searchParams }: { para
   const p = await load(slug, forJob);
   if (!p) notFound();
   return (
-    <div className="min-h-dvh bg-background text-[13px]">
-      <div className="relative h-44 overflow-hidden bg-[radial-gradient(120%_120%_at_0%_0%,#f5a6d6_0%,#a48bff_38%,#3987e5_70%,#0a0a0b_100%)] opacity-90">
-        <div className="dot-grid absolute inset-0 opacity-40" />
+    <div className="ui-type min-h-dvh bg-background text-[13px]">
+      <div className="relative h-44 overflow-hidden bg-[radial-gradient(120%_120%_at_0%_0%,#3a3a3a_0%,#202020_40%,#141414_70%,#0f0f0f_100%)]">
+        <div className="dot-grid absolute inset-0 opacity-70" />
         <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-background to-transparent" />
       </div>
       <main className="relative mx-auto -mt-16 max-w-2xl px-4 pb-16">
         <span className="flex size-24 items-center justify-center rounded-2xl border-4 border-background bg-card text-2xl font-semibold text-foreground shadow-xl shadow-black/40">{initials(p.name)}</span>
-        <h1 className="display mt-4 text-[32px] font-semibold text-foreground">{p.name}</h1>
+        <h1 className="display mt-4 text-[32px] text-foreground">{p.name}</h1>
         {p.headline && <p className="mt-1 text-[15px] text-secondary-foreground">{p.headline}</p>}
         <div className="mt-5 flex flex-wrap gap-2">
           {p.hasResume && (

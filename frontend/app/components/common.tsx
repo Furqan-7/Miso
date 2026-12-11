@@ -60,7 +60,7 @@ export function CardHeader({ title, subtitle, action }: { title: ReactNode; subt
   return (
     <div className="flex items-start justify-between gap-4 border-b px-4 py-3">
       <div className="min-w-0">
-        <h2 className="text-[13px] font-semibold text-foreground">{title}</h2>
+        <h2 className="text-[13px] font-medium tracking-[-0.01em] text-foreground">{title}</h2>
         {subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>}
       </div>
       {action}
@@ -309,7 +309,7 @@ export function Stat({ label, value, hint, icon }: { label: string; value: React
         <p className="text-xs text-muted-foreground">{label}</p>
         {icon}
       </div>
-      <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight tabular text-foreground">{value}</p>
+      <p className="mt-3 text-[28px] font-medium leading-none tracking-[-0.04em] tabular text-foreground">{value}</p>
       {hint && <p className="mt-2 text-xs text-muted-foreground">{hint}</p>}
     </UICard>
   );
@@ -319,7 +319,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
+        <h1 className="text-[22px] font-medium leading-[28px] tracking-[-0.04em] text-foreground">{title}</h1>
         {subtitle && <p className="mt-1 text-[13px] text-muted-foreground">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
