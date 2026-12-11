@@ -93,9 +93,9 @@ export function LandingNav() {
 /** Review-only pill for flipping between the three options. Not part of the final page. */
 export function OptionSwitcher({ current }: { current: "a" | "b" | "c" }) {
   const opts = [
-    { id: "a", name: "Feature stage" },
-    { id: "b", name: "Live dashboard" },
-    { id: "c", name: "Flow map" },
+    { id: "a", name: "Eclipse" },
+    { id: "b", name: "Beam" },
+    { id: "c", name: "Editorial" },
   ] as const;
   return (
     <div className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
@@ -226,3 +226,36 @@ export const FEATURES = [
   { id: "inbox", title: "Sort the replies", short: "Inbox", body: "Reads every reply, tags it (interested, resume request, referral, out of office) and drafts your answer." },
   { id: "track", title: "Track and learn", short: "Track", body: "Moves each company through your pipeline and shows who replies most, so next week goes better." },
 ] as const;
+
+/** Film grain overlay (SVG turbulence), the texture most premium dark pages add over glows. */
+const NOISE = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")";
+export function Grain({ opacity = 0.07 }: { opacity?: number }) {
+  return <div aria-hidden className="pointer-events-none absolute inset-0 z-[1] mix-blend-overlay" style={{ backgroundImage: NOISE, opacity }} />;
+}
+
+/** Deterministic pseudo-random numbers, so server and client render the same star field. */
+export function seeded(seed: number) {
+  let s = seed;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+export function Stars({ count = 60, seed = 7, className }: { count?: number; seed?: number; className?: string }) {
+  const r = seeded(seed);
+  const stars = Array.from({ length: count }, () => ({ x: r() * 100, y: r() * 100, s: r() < 0.85 ? 1 : 2, d: 2 + r() * 4, delay: r() * 4 }));
+  return (
+    <div aria-hidden className={cn("pointer-events-none absolute inset-0", className)}>
+      {stars.map((st, i) => (
+        <motion.span
+          key={i}
+          className="absolute rounded-full bg-white"
+          style={{ left: `${st.x}%`, top: `${st.y}%`, width: st.s, height: st.s }}
+          animate={{ opacity: [0.15, 0.8, 0.15] }}
+          transition={{ duration: st.d, delay: st.delay, repeat: Infinity, ease: "easeInOut" }}
+        />
+      ))}
+    </div>
+  );
+}

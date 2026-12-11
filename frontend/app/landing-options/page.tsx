@@ -4,9 +4,9 @@ import { Wordmark } from "@/app/components/landing-options/shared";
 export const metadata = { title: "Landing options", robots: { index: false } };
 
 const OPTIONS = [
-  { id: "a", name: "A · Feature stage", body: "Split hero. Six features as a stepper on the left; a dashboard-styled panel on the right plays a motion scene for each one." },
-  { id: "b", name: "B · Live dashboard", body: "Centered hero over a replica of the real dashboard. A cursor walks one application through every feature, with numbered callouts." },
-  { id: "c", name: "C · Flow map", body: "Copy beside the sign-in page's live feed, then a lane where one application travels through all six steps as a glowing token." },
+  { id: "a", name: "A · Eclipse", body: "Star field over a planet horizon with a blue rim light. A 3D carousel of glass cards rises from it, one per feature, and the front card plays its motion." },
+  { id: "b", name: "B · Beam", body: "A spotlight beam lands on a glowing Miso core. Six light paths fan out to the features and a pulse travels down each one in turn, over a moving grid floor." },
+  { id: "c", name: "C · Editorial", body: "A large serif headline, then a bento grid where every feature is a looping motion graphic: radar, people graph, writing, sun path, reply sorting and a climbing chart." },
 ];
 
 /** Review index for the three landing hero options. Not linked from the site. */
