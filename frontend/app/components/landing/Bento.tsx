@@ -151,12 +151,12 @@ function DeliverabilityVisual() {
 export function Bento() {
   return (
     <section id="product" className="mx-auto max-w-6xl scroll-mt-24 px-6 py-28">
-      <SectionHeading eyebrow="Product" title={<>Every step from job post<br className="hidden sm:block" /> to offer, handled.</>} body="Not another job board. JobPilot does the slow parts of a good outreach search: research, writing, timing and follow-up." />
+      <SectionHeading eyebrow="Product" title={<>Every step from job post<br className="hidden sm:block" /> to offer, handled.</>} body="Not another job board. Miso does the slow parts of a good outreach search: research, writing, timing and follow-up." />
       <Stagger className="mt-14 grid gap-4 md:grid-cols-6">
         <Tile className="md:col-span-3" title="Jobs scored against you" body="Roles from ten sources, merged across boards, scam-checked, and scored 0–100 with the reasons spelled out.">
           <MatchVisual />
         </Tile>
-        <Tile className="md:col-span-3" title="The right person, verified" body="Founders, CTOs and hiring managers. JobPilot learns each company's email pattern and checks the mailbox before you send.">
+        <Tile className="md:col-span-3" title="The right person, verified" body="Founders, CTOs and hiring managers. Miso learns each company's email pattern and checks the mailbox before you send.">
           <PeopleVisual />
         </Tile>
         <Tile className="md:col-span-2" title="Emails that sound like you" body="Each draft opens with something specific and ties your closest project to their product.">

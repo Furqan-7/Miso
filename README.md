@@ -1,6 +1,6 @@
-# JobPilot: AI job-search automation
+# Miso: AI job-search automation
 
-Upload a resume once. JobPilot finds jobs that fit, finds the founder / CTO / hiring manager, verifies their email, writes a personal cold email that ties your best project to their product, sends it from **your own** Gmail or Outlook at a good time in their time zone, follows up on day 3 / 7 / 14, sorts the replies, and tracks everything to the offer.
+Upload a resume once. Miso finds jobs that fit, finds the founder / CTO / hiring manager, verifies their email, writes a personal cold email that ties your best project to their product, sends it from **your own** Gmail or Outlook at a good time in their time zone, follows up on day 3 / 7 / 14, sorts the replies, and tracks everything to the offer.
 
 **Stack:** Node.js + TypeScript (Express 5, Drizzle ORM, PostgreSQL, BullMQ on Redis) for the API · Next.js 16 + TypeScript + Tailwind CSS 4 for the web app · Claude (Anthropic SDK) for AI · a Manifest V3 Chrome extension.
 
@@ -93,7 +93,7 @@ The API suite runs the real HTTP app against a real Postgres. It covers signup, 
 
 - **Real sending** needs a Google Cloud OAuth client (Gmail API) and/or an Azure app registration (Microsoft Graph). Set redirect URIs to `$API_URL/api/oauth/google/callback` and `$API_URL/api/oauth/microsoft/callback`. Gmail apps that send email need Google's OAuth verification before public launch.
 - **Gmail reply tracking** needs a Pub/Sub topic with `gmail-api-push@system.gserviceaccount.com` as publisher, plus a push subscription to `$API_URL/api/webhooks/gmail?token=<GOOGLE_PUBSUB_VERIFICATION_TOKEN>`. Outlook uses Graph change notifications (renewed by the worker), so `API_URL` must be publicly reachable over HTTPS.
-- **LinkedIn and Wellfound** have no public APIs and forbid scraping, so JobPilot doesn't scrape them. Jobs and people from those sites come in through the Chrome extension (it reads the page you're looking at) or manual entry. LinkedIn messages are generated for you to copy and send yourself. **X** posts use the official API (`X_BEARER_TOKEN`). **YC** uses the community yc-oss "hiring companies" dataset; their actual roles come in through their ATS boards.
+- **LinkedIn and Wellfound** have no public APIs and forbid scraping, so Miso doesn't scrape them. Jobs and people from those sites come in through the Chrome extension (it reads the page you're looking at) or manual entry. LinkedIn messages are generated for you to copy and send yourself. **X** posts use the official API (`X_BEARER_TOKEN`). **YC** uses the community yc-oss "hiring companies" dataset; their actual roles come in through their ATS boards.
 - **SMTP mailbox checks** need outbound port 25, which many cloud hosts block. When blocked, addresses show "unknown" with the pattern-based confidence instead of a false "valid".
 - **Billing**: `POST /api/billing/plan` switches plans directly outside production. Wire Stripe Checkout + webhooks before charging money.
 - **Mock interviews**: the prep pack produces the question list. Plugging in a mock-interview product (e.g. DevPrep) is left as an integration point.

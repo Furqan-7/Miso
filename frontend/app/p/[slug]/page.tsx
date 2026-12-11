@@ -169,7 +169,7 @@ export default async function PublicProfilePage({ params, searchParams }: { para
           </Section>
         )}
         <Link href="/" className="mx-auto mt-14 flex w-fit items-center gap-2 text-xs text-subtle-foreground transition-colors hover:text-muted-foreground">
-          <LogoMark className="size-4" /> Made with JobPilot
+          <LogoMark size={16} className="size-4" /> Made with Miso
         </Link>
       </main>
     </div>
