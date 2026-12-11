@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { BuioCustomers } from "@/app/components/buio/BuioCustomers";
 import { DeepDive } from "@/app/components/buio/deepdive/DeepDive";
+import { Extension } from "@/app/components/buio/extension/Extension";
 import { FollowUps } from "@/app/components/buio/followups/FollowUps";
 import { Safety } from "@/app/components/buio/safety/Safety";
 import { HowItWorks } from "@/app/components/buio/setup/HowItWorks";
@@ -29,6 +30,9 @@ export default function BuioLanding() {
         </div>
         <div className="pb-[160px]">
           <Safety />
+        </div>
+        <div className="pb-[160px]">
+          <Extension />
         </div>
       </main>
     </div>

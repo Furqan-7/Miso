@@ -31,8 +31,8 @@ function Brackets({ on, label }: { on: boolean; label: string }) {
   );
 }
 
-/** Option A: a scan line sweeps the careers page, locks onto the fields it reads, then the popup opens. */
-export function ExtensionScan() {
+/** Chrome extension: a scan line sweeps the careers page, locks onto the fields it reads, then the popup opens. */
+export function Extension() {
   const frame = useRef<HTMLDivElement>(null);
   const p = useScrollProgress(frame, { from: 0.85, to: 0.2 });
   const beam = Math.min(1, p / 0.5);

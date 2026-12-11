@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
-import { ExtensionCursor } from "@/app/components/buio/extension/OptionCursor";
-import { ExtensionLetters } from "@/app/components/buio/extension/OptionLetters";
-import { ExtensionScan } from "@/app/components/buio/extension/OptionScan";
+import { PricingHalftone } from "@/app/components/buio/pricing/OptionHalftone";
+import { PricingReceipts } from "@/app/components/buio/pricing/OptionReceipts";
+import { PricingStacks } from "@/app/components/buio/pricing/OptionStacks";
 
 export const metadata: Metadata = { title: { absolute: "Section options" }, robots: { index: false } };
 
 const OPTIONS = [
-  { id: "a", label: "Section 9 · Option A: scan and lock", C: ExtensionScan },
-  { id: "b", label: "Section 9 · Option B: letters from the page", C: ExtensionLetters },
-  { id: "c", label: "Section 9 · Option C: pixel cursor", C: ExtensionCursor },
+  { id: "a", label: "Section 10 · Option A: stacked plates", C: PricingStacks },
+  { id: "b", label: "Section 10 · Option B: halftone hill", C: PricingHalftone },
+  { id: "c", label: "Section 10 · Option C: receipts", C: PricingReceipts },
 ];
 
 /** Review page for section designs. Not linked from the site. */

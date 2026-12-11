@@ -9,14 +9,14 @@ export const PAGE_KINDS = [
   { key: "company", title: "Company sites", body: "On any company site, Miso finds the people worth writing to and picks the best one." },
 ] as const;
 
-export function ExtensionHeading({ center = false }: { center?: boolean }) {
+export function ExtensionHeading() {
   return (
-    <div className={center ? "text-center" : ""}>
+    <div>
       <h2 className="text-[34px] font-medium leading-[40px] tracking-[-0.045em]">
         <span className="block text-white">On the page you&apos;re reading.</span>
         <span className="block text-[#a9a9a9]">One click to a draft.</span>
       </h2>
-      <p className={`mt-[24px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc] ${center ? "mx-auto max-w-[520px]" : "max-w-[520px]"}`}>
+      <p className="mt-[24px] max-w-[520px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc]">
         The Chrome extension reads the job, profile or company in front of you, finds the right person, checks
         their email and writes the first message.
       </p>
@@ -24,7 +24,7 @@ export function ExtensionHeading({ center = false }: { center?: boolean }) {
   );
 }
 
-export const CARD = "rounded-[10px] border border-[#232323] bg-[#141414] shadow-[0_24px_70px_-20px_rgba(0,0,0,0.9)]";
+const CARD = "rounded-[10px] border border-[#232323] bg-[#141414] shadow-[0_24px_70px_-20px_rgba(0,0,0,0.9)]";
 
 export function Logo({ lit = false, className = "" }: { lit?: boolean; className?: string }) {
   return (
