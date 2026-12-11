@@ -1,12 +1,9 @@
-/* Pricing: the three plans, read from the real plan limits, plus the heading and buttons. */
+/* Pricing: the three plans (price from the real plan limits), the heading and the plan buttons. */
 
 import Link from "next/link";
 import { PLAN_LIMITS } from "shared";
 
-const free = PLAN_LIMITS.free;
 const pro = PLAN_LIMITS.pro;
-const college = PLAN_LIMITS.college;
-const n = (x: number) => x.toLocaleString("en-US");
 
 export type Tier = {
   key: "free" | "pro" | "college";
@@ -16,8 +13,6 @@ export type Tier = {
   blurb: string;
   cta: string;
   featured?: boolean;
-  sends: number;
-  items: string[];
 };
 
 export const TIERS: Tier[] = [
@@ -28,14 +23,6 @@ export const TIERS: Tier[] = [
     note: "forever",
     blurb: "For trying it on a handful of companies.",
     cta: "Start free",
-    sends: free.dailySends,
-    items: [
-      `${free.dailySends} sends a day`,
-      `${free.monthlyAiDrafts} AI drafts a month`,
-      `${free.emailVerificationsPerMonth} email checks a month`,
-      `${free.mailboxes} inbox, you approve every send`,
-      "Daily job feed and scoring",
-    ],
   },
   {
     key: "pro",
@@ -45,14 +32,6 @@ export const TIERS: Tier[] = [
     blurb: "For a steady, serious search.",
     cta: "Go Pro",
     featured: true,
-    sends: pro.dailySends,
-    items: [
-      `${pro.dailySends} sends a day`,
-      `${n(pro.monthlyAiDrafts)} AI drafts a month`,
-      `${n(pro.emailVerificationsPerMonth)} email checks a month`,
-      `${pro.mailboxes} inboxes, autopilot and bulk campaigns`,
-      "A/B subject tests and WhatsApp reply alerts",
-    ],
   },
   {
     key: "college",
@@ -61,20 +40,12 @@ export const TIERS: Tier[] = [
     note: "for placement cells",
     blurb: "One admin, every student's pipeline.",
     cta: "Set up your college",
-    sends: college.dailySends,
-    items: [
-      `Pro features, ${college.dailySends} sends a day per student`,
-      "Invite codes for each batch",
-      "Alumni referral finder",
-      "Placement dashboard",
-      `Up to ${college.seats} seats`,
-    ],
   },
 ];
 
-export function PricingHeading({ center = false }: { center?: boolean }) {
+export function PricingHeading() {
   return (
-    <div className={center ? "text-center" : ""}>
+    <div>
       <h2 className="text-[34px] font-medium leading-[40px] tracking-[-0.045em]">
         <span className="block text-white">Start free.</span>
         <span className="block text-[#a9a9a9]">Pay when it works.</span>
@@ -100,13 +71,5 @@ export function TierButton({ tier, className = "" }: { tier: Tier; className?: s
     >
       {tier.cta}
     </Link>
-  );
-}
-
-export function Tick() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden className="mt-[4px] shrink-0 text-[#cfcfcf]">
-      <path d="M2.5 6.2 5 8.5l4.5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }

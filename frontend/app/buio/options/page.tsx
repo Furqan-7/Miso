@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
-import { PricingHalftone } from "@/app/components/buio/pricing/OptionHalftone";
-import { PricingReceipts } from "@/app/components/buio/pricing/OptionReceipts";
-import { PricingStacks } from "@/app/components/buio/pricing/OptionStacks";
+import { FaqDeck } from "@/app/components/buio/faq/OptionDeck";
+import { FaqFlap } from "@/app/components/buio/faq/OptionFlap";
+import { FaqTerminal } from "@/app/components/buio/faq/OptionTerminal";
 
 export const metadata: Metadata = { title: { absolute: "Section options" }, robots: { index: false } };
 
 const OPTIONS = [
-  { id: "a", label: "Section 10 · Option A: stacked plates", C: PricingStacks },
-  { id: "b", label: "Section 10 · Option B: halftone hill", C: PricingHalftone },
-  { id: "c", label: "Section 10 · Option C: receipts", C: PricingReceipts },
+  { id: "a", label: "Section 11 · Option A: split-flap board", C: FaqFlap },
+  { id: "b", label: "Section 11 · Option B: terminal", C: FaqTerminal },
+  { id: "c", label: "Section 11 · Option C: card deck", C: FaqDeck },
 ];
 
 /** Review page for section designs. Not linked from the site. */

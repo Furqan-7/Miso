@@ -26,8 +26,8 @@ function rowsFor(key: "free" | "pro" | "college"): ReceiptRow[] {
 
 const TOTAL = { free: "$0", pro: `$${PLAN_LIMITS.pro.priceMonthlyUsd} / mo`, college: "Per seat" };
 
-/** Option C: each plan prints out as a till receipt, Pro on white paper. */
-export function PricingReceipts() {
+/** Pricing: each plan prints out as a till receipt, Pro on white paper. */
+export function Pricing() {
   const row = useRef<HTMLDivElement>(null);
   const p = useScrollProgress(row, { from: 0.9, to: 0.3 });
   return (

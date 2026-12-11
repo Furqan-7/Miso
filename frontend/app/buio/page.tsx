@@ -4,6 +4,7 @@ import { DeepDive } from "@/app/components/buio/deepdive/DeepDive";
 import { Extension } from "@/app/components/buio/extension/Extension";
 import { FollowUps } from "@/app/components/buio/followups/FollowUps";
 import { Safety } from "@/app/components/buio/safety/Safety";
+import { Pricing } from "@/app/components/buio/pricing/Pricing";
 import { HowItWorks } from "@/app/components/buio/setup/HowItWorks";
 import { BuioFeatures } from "@/app/components/buio/BuioFeatures";
 import { BuioHero } from "@/app/components/buio/BuioHero";
@@ -33,6 +34,9 @@ export default function BuioLanding() {
         </div>
         <div className="pb-[160px]">
           <Extension />
+        </div>
+        <div className="pb-[160px]">
+          <Pricing />
         </div>
       </main>
     </div>
