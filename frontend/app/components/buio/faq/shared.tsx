@@ -4,9 +4,9 @@ import { PLAN_LIMITS } from "shared";
 
 const free = PLAN_LIMITS.free;
 
-export type Faq = { q: string; a: string; short: string };
+export type FaqItem = { q: string; a: string; short: string };
 
-export const FAQS: Faq[] = [
+export const FAQS: FaqItem[] = [
   {
     q: "Does Miso send email from its own servers?",
     a: "No. You connect your own Gmail or Outlook and every email goes out from your mailbox, at a human pace, with daily limits and 90 seconds to 7 minutes between sends.",
@@ -49,9 +49,9 @@ export const FAQS: Faq[] = [
   },
 ];
 
-export function FaqHeading({ center = false }: { center?: boolean }) {
+export function FaqHeading() {
   return (
-    <div className={center ? "text-center" : ""}>
+    <div className="text-center">
       <h2 className="text-[34px] font-medium leading-[40px] tracking-[-0.045em]">
         <span className="block text-white">Questions,</span>
         <span className="block text-[#a9a9a9]">answered.</span>

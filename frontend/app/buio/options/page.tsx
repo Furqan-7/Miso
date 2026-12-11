@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
-import { FaqDeck } from "@/app/components/buio/faq/OptionDeck";
-import { FaqFlap } from "@/app/components/buio/faq/OptionFlap";
-import { FaqTerminal } from "@/app/components/buio/faq/OptionTerminal";
+import { CtaStamp } from "@/app/components/buio/cta/OptionStamp";
+import { CtaWarp } from "@/app/components/buio/cta/OptionWarp";
+import { CtaWordmark } from "@/app/components/buio/cta/OptionWordmark";
 
 export const metadata: Metadata = { title: { absolute: "Section options" }, robots: { index: false } };
 
 const OPTIONS = [
-  { id: "a", label: "Section 11 · Option A: split-flap board", C: FaqFlap },
-  { id: "b", label: "Section 11 · Option B: terminal", C: FaqTerminal },
-  { id: "c", label: "Section 11 · Option C: card deck", C: FaqDeck },
+  { id: "a", label: "Section 12 · Option A: envelope warp", C: CtaWarp },
+  { id: "b", label: "Section 12 · Option B: giant wordmark", C: CtaWordmark },
+  { id: "c", label: "Section 12 · Option C: stamp and postmark", C: CtaStamp },
 ];
 
 /** Review page for section designs. Not linked from the site. */

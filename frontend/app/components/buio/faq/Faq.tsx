@@ -20,8 +20,8 @@ function place(k: number, fan: number): React.CSSProperties {
   };
 }
 
-/** Option C: the questions as a fanned deck of cards. Flip the top card for the answer, then throw it. */
-export function FaqDeck() {
+/** FAQ: the questions as a fanned deck of cards. Flip the top card for the answer, then throw it. */
+export function Faq() {
   const deck = useRef<HTMLDivElement>(null);
   const fan = useScrollProgress(deck, { from: 0.95, to: 0.5 });
   const [top, setTop] = useState(0);
@@ -33,7 +33,7 @@ export function FaqDeck() {
 
   return (
     <section className="mx-auto max-w-[1144px] px-6 lg:px-0">
-      <FaqHeading center />
+      <FaqHeading />
       <dl className="sr-only">
         {FAQS.map((f) => (
           <div key={f.q}>
