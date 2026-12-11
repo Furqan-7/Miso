@@ -2,10 +2,14 @@
   "manifest_version": 3,
   "name": "JobPilot",
   "version": "0.1.0",
-  "description": "On any careers page or profile: find the right person's email and draft a personal message.",
+  "description": "Find the right person's email on any careers page, draft a personal message, and fill job applications with your details.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "JobPilot"
+    "default_title": "JobPilot",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
   },
   "permissions": [
     "activeTab",
@@ -17,7 +21,10 @@
     "https://*/*"
   ],
   "icons": {
-    "128": "icon.svg"
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   },
   "options_page": "options.html"
 }

@@ -9,7 +9,20 @@ import { registerTelegramWebhook } from "./services/alerts";
 async function main() {
   await runMigrations();
   const app = createApp();
-  app.listen(config.PORT, () => logger.info(`API listening on :${config.PORT}`, { ai: Boolean(config.ANTHROPIC_API_KEY) }));
+  const server = app.listen(config.PORT, () => logger.info(`API listening on :${config.PORT}`, { ai: Boolean(config.ANTHROPIC_API_KEY) }));
+
+  // On deploy (SIGTERM) stop taking new connections, let in-flight requests finish, then exit.
+  let stopping = false;
+  const shutdown = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info("shutting down", { signal });
+    server.close(() => process.exit(0));
+    server.closeIdleConnections();
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
   void registerTelegramWebhook();
 
   // Without a separate worker/Redis (e.g. quick local runs), run the light tasks in-process.

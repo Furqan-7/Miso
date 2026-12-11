@@ -1,0 +1,115 @@
+# Production stack on one server: HTTPS (Caddy), Postgres, Redis, API, worker, web app and daily backups.
+#
+#   cp deploy/.env.example deploy/.env      # fill in domains, secrets and keys
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+#
+# Point two DNS A/AAAA records at the server first (APP_DOMAIN and API_DOMAIN): Caddy gets and renews
+# Let's Encrypt certificates for both on its own. Only ports 80 and 443 are open to the internet.
+# Full guide: docs/deploy.md
+name: jobpilot
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://jobpilot:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/jobpilot
+  REDIS_URL: redis://redis:6379
+  APP_URL: https://${APP_DOMAIN:?set APP_DOMAIN}
+  API_URL: https://${API_DOMAIN:?set API_DOMAIN}
+  RATE_LIMIT_REDIS: "true"
+  UPLOAD_DIR: /app/backend/uploads
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [frontend, backend]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jobpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: jobpilot
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobpilot"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Persist BullMQ's queue so scheduled sends survive a restart.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+
+  backend:
+    build: { context: .., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    env_file: [.env]
+    environment: *backend-env
+    volumes: [uploads:/app/backend/uploads]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      retries: 5
+
+  worker:
+    build: { context: .., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    command: ["node", "backend/dist/worker.js"]
+    env_file: [.env]
+    environment: *backend-env
+    volumes: [uploads:/app/backend/uploads]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        BACKEND_URL: http://backend:3001
+    restart: unless-stopped
+    depends_on: [backend]
+
+  # Daily database dump + resume files, kept for BACKUP_KEEP_DAYS. Copy /backups off the server too
+  # (see docs/deploy.md → Backups): a backup on the same disk doesn't survive losing the disk.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: jobpilot
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: jobpilot
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - backups:/backups
+      - uploads:/uploads:ro
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  backups:
+  caddy_data:
+  caddy_config:
