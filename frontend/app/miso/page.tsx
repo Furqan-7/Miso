@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
+import { Nav } from "@/app/components/site/Nav";
+import { Hero } from "@/app/components/site/Hero";
 import { Sources } from "@/app/components/site/Sources";
-import { Closing } from "@/app/components/site/cta/Closing";
+import { Features } from "@/app/components/site/Features";
 import { DeepDive } from "@/app/components/site/deepdive/DeepDive";
-import { Extension } from "@/app/components/site/extension/Extension";
-import { Faq } from "@/app/components/site/faq/Faq";
+import { HowItWorks } from "@/app/components/site/setup/HowItWorks";
 import { FollowUps } from "@/app/components/site/followups/FollowUps";
 import { Safety } from "@/app/components/site/safety/Safety";
+import { Extension } from "@/app/components/site/extension/Extension";
 import { Pricing } from "@/app/components/site/pricing/Pricing";
-import { HowItWorks } from "@/app/components/site/setup/HowItWorks";
-import { Features } from "@/app/components/site/Features";
-import { Hero } from "@/app/components/site/Hero";
-import { Nav } from "@/app/components/site/Nav";
+import { Faq } from "@/app/components/site/faq/Faq";
+import { Closing } from "@/app/components/site/cta/Closing";
 
 export const metadata: Metadata = { title: { absolute: "Miso: stop sending forms, start conversations" } };
 
