@@ -6,6 +6,7 @@ import { db, schema } from "db";
 import { logger } from "../lib/logger";
 import { findOrCreateCompany } from "../services/companies";
 import { notify } from "../services/notify";
+import { blendScores, cosine, jobVectors, profileVector, semanticScore } from "../services/embeddings";
 import {
   configuredBoards,
   fetchAts,
@@ -113,9 +114,12 @@ export async function scoreJobsForUser(userId: string, jobIds?: string[]): Promi
     .leftJoin(schema.companies, eq(schema.jobs.companyId, schema.companies.id))
     .where(jobIds ? inArray(schema.jobs.id, jobIds.length ? jobIds : ["00000000-0000-0000-0000-000000000000"]) : gte(schema.jobs.createdAt, since))
     .limit(5000);
+  // Semantic matching (optional): one profile vector against each job's vector.
+  const pv = await profileVector(profile);
+  const jv = pv ? await jobVectors(rows.map((r) => r.job)) : new Map<string, number[]>();
   let n = 0;
   for (const { job, company } of rows) {
-    const m = scoreJob(mp, {
+    const keyword = scoreJob(mp, {
       title: job.title,
       company: job.companyName,
       description: job.description,
@@ -130,14 +134,18 @@ export async function scoreJobsForUser(userId: string, jobIds?: string[]): Promi
       companySize: company?.size ?? null,
       industry: company?.industry ?? null,
     });
+    const v = jv.get(job.id);
+    const semantic = pv && v ? semanticScore(cosine(pv, v)) : null;
+    const m = { ...keyword, score: blendScores(keyword.score, semantic), reasons: [...keyword.reasons] };
+    if (semantic != null && semantic >= 70) m.reasons.push("Close to what you've built and done (semantic match)");
     // Likely scams are pushed down hard.
     const score = job.scamScore >= 50 ? Math.min(m.score, 10) : job.scamScore >= 25 ? Math.round(m.score * 0.7) : m.score;
     await db
       .insert(schema.jobMatches)
-      .values({ userId, jobId: job.id, score, reasons: m.reasons, matchedSkills: m.matchedSkills, missingSkills: m.missingSkills })
+      .values({ userId, jobId: job.id, score, reasons: m.reasons, matchedSkills: m.matchedSkills, missingSkills: m.missingSkills, semanticScore: semantic })
       .onConflictDoUpdate({
         target: [schema.jobMatches.userId, schema.jobMatches.jobId],
-        set: { score, reasons: m.reasons, matchedSkills: m.matchedSkills, missingSkills: m.missingSkills },
+        set: { score, reasons: m.reasons, matchedSkills: m.matchedSkills, missingSkills: m.missingSkills, semanticScore: semantic },
       });
     n++;
   }
