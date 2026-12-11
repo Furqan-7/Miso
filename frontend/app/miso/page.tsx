@@ -7,6 +7,7 @@ import { DeepDive } from "@/app/components/site/deepdive/DeepDive";
 import { HowItWorks } from "@/app/components/site/setup/HowItWorks";
 import { FollowUps } from "@/app/components/site/followups/FollowUps";
 import { Safety } from "@/app/components/site/safety/Safety";
+import { Extension } from "@/app/components/site/extension/Extension";
 
 export const metadata: Metadata = { title: { absolute: "Miso: stop sending forms, start conversations" } };
 
@@ -29,6 +30,9 @@ export default function MisoLanding() {
         </div>
         <div id="safety" className="scroll-mt-[80px] pb-[160px]">
           <Safety />
+        </div>
+        <div id="extension" className="scroll-mt-[80px] pb-[160px]">
+          <Extension />
         </div>
       </main>
     </div>
