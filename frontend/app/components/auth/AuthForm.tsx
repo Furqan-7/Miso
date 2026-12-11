@@ -43,7 +43,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
   return (
     <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="flex flex-col px-6 py-6 sm:px-10">
-        <Link href="/" aria-label="JobPilot home" className="w-fit">
+        <Link href="/" aria-label="Miso home" className="w-fit">
           <Logo />
         </Link>
         <motion.div className="mx-auto flex w-full max-w-[360px] flex-1 flex-col justify-center py-12" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }}>
@@ -99,7 +99,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
           <p className="mt-6 text-center text-[13px] text-muted-foreground">
             {signin ? (
               <>
-                New to JobPilot?{" "}
+                New to Miso?{" "}
                 <Link className="font-medium text-foreground underline-offset-4 hover:underline" href="/auth/signup">
                   Create an account
                 </Link>

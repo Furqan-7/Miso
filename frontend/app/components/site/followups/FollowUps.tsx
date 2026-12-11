@@ -26,7 +26,7 @@ export function FollowUps() {
             return (
               <div
                 key={b.key}
-                className={`rounded-[10px] border p-5 transition-[opacity,transform,filter,border-color] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`rounded-[10px] border p-5 transition-[opacity,translate,filter,border-color] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   on ? "translate-y-0 opacity-100 blur-0" : "translate-y-6 opacity-0 blur-[3px]"
                 } ${cancelled ? "border-dashed border-[#2a2a2a]" : reply ? "ml-12 border-[#3a3a3a] bg-[#1a1a1a]" : "border-[#222] bg-[#141414]"}`}
               >

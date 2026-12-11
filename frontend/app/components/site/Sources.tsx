@@ -42,7 +42,7 @@ const LOGOS = [
   { name: "Y Combinator", Icon: Kalvero, nudge: "translate-y-0" },
 ];
 
-export function BuioCustomers() {
+export function Sources() {
   return (
     <section className="mx-auto max-w-[1144px] px-6 lg:px-0">
       <p className="mt-[97px] text-center text-[14.5px] leading-5 tracking-[-0.01em]">

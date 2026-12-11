@@ -47,7 +47,7 @@ const PANEL_BG = [
   "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.008) 45%, rgba(255,255,255,0.045) 72%, rgba(255,255,255,0.155) 100%)",
 ].join(",");
 
-export function BuioFeatures() {
+export function Features() {
   return (
     <section className="mx-auto max-w-[1144px] px-6 pb-24 lg:px-0">
       <h2 className="mt-[189px] text-[34px] font-medium leading-[40px] tracking-[-0.045em]">

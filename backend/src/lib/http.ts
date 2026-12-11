@@ -8,7 +8,7 @@ export class OfflineError extends Error {
   }
 }
 
-const UA = "JobPilotBot/0.1 (+job-search assistant; respects robots.txt)";
+const UA = "MisoBot/0.1 (+job-search assistant; respects robots.txt)";
 
 export class BlockedUrlError extends Error {}
 

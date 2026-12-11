@@ -57,11 +57,11 @@ $("go").addEventListener("click", async () => {
     c.querySelector(".badge").textContent = r.jobId ? "job saved" : "company";
     c.querySelector(".muted").textContent = r.company.product || r.company.domain || "";
     $("companyCard").append(c);
-    $("contactCard").textContent = r.target ? `${r.target.name}${r.target.title ? ` · ${r.target.title}` : ""}: ${r.target.email} (${r.target.emailStatus}, ${r.target.emailConfidence}%)` : "No verified contact yet. Open the company in JobPilot to find people.";
+    $("contactCard").textContent = r.target ? `${r.target.name}${r.target.title ? ` · ${r.target.title}` : ""}: ${r.target.email} (${r.target.emailStatus}, ${r.target.emailConfidence}%)` : "No verified contact yet. Open the company in Miso to find people.";
     $("subject").value = r.draft?.subject ?? "";
     $("body").value = r.draft?.body ?? "";
     $("open").href = r.appUrl;
-    $("status").textContent = r.draft ? "Draft ready. Review it, then send from JobPilot or copy it." : "";
+    $("status").textContent = r.draft ? "Draft ready. Review it, then send from Miso or copy it." : "";
   } catch (e) {
     $("status").textContent = e.message;
   } finally {

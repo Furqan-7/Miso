@@ -49,7 +49,7 @@ function Check() {
 /** The extension popup after one click. `step` reveals its rows one at a time (6 shows everything). */
 export function PopupMock({ step = 6, className = "" }: { step?: number; className?: string }) {
   const row = (i: number) =>
-    `transition-[opacity,transform] duration-500 ease-out ${step > i ? "translate-y-0 opacity-100" : "translate-y-1.5 opacity-0"}`;
+    `transition-[opacity,translate] duration-500 ease-out ${step > i ? "translate-y-0 opacity-100" : "translate-y-1.5 opacity-0"}`;
   return (
     <div className={`${CARD} w-[300px] p-3.5 ${className}`}>
       <div className="flex items-center gap-2 border-b border-[#222] pb-2.5">

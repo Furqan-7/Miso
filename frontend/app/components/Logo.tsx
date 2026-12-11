@@ -1,6 +1,6 @@
 import { cn } from "@/app/lib/utils";
 
-/** JobPilot mark: a send arrow cutting through a rounded tile. */
+/** Miso mark: a send arrow cutting through a rounded tile. */
 export function LogoMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" aria-hidden className={cn("size-7", className)}>
@@ -14,7 +14,7 @@ export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-2", className)}>
       <LogoMark />
-      <span className="text-[15px] font-semibold tracking-tight text-foreground">JobPilot</span>
+      <span className="text-[15px] font-semibold tracking-tight text-foreground">Miso</span>
     </span>
   );
 }

@@ -448,7 +448,7 @@ export async function dispatchDue(now = new Date(), opts: { minGapSeconds?: numb
           messageId: rfcId,
           inReplyTo: previous.at(-1)?.rfcMessageId ?? null,
           references: previous.map((p) => p.rfcMessageId).filter(Boolean) as string[],
-          headers: { "List-Unsubscribe": `<${config.API_URL}/api/t/u/${msg.trackingId}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click", "X-JobPilot-Id": msg.trackingId },
+          headers: { "List-Unsubscribe": `<${config.API_URL}/api/t/u/${msg.trackingId}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click", "X-Miso-Id": msg.trackingId },
           attachments: await attachmentsFor(msg, user.name),
         },
         msg.providerThreadId ?? previous.at(-1)?.providerThreadId,

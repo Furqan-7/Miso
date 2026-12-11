@@ -12,7 +12,7 @@ export function HowItWorks() {
   return (
     <section id="how" className="relative scroll-mt-24 border-y border-border/70 bg-sidebar/60 py-28">
       <div className="mx-auto max-w-6xl px-6">
-        <SectionHeading eyebrow="How it works" title="Set up in three minutes." body="Then JobPilot runs in the background. You only step in when someone answers." />
+        <SectionHeading eyebrow="How it works" title="Set up in three minutes." body="Then Miso runs in the background. You only step in when someone answers." />
         <Stagger className="mt-14 grid gap-px overflow-hidden rounded-2xl border bg-border md:grid-cols-4">
           {STEPS.map((s, i) => (
             <StaggerItem key={s.title} className="bg-card p-6">

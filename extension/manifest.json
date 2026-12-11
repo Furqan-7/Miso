@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "JobPilot",
+  "name": "Miso",
   "version": "0.1.0",
   "description": "On any careers page or profile: find the right person's email and draft a personal message.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "JobPilot"
+    "default_title": "Miso"
   },
   "permissions": [
     "activeTab",

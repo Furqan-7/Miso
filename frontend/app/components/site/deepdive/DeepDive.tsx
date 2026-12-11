@@ -140,7 +140,7 @@ export function DeepDive() {
 
         {DEEP_DIVE.map(({ key, eyebrow, title, body, Mock }, i) => {
           const on = shown > i;
-          const step = `transition-[opacity,transform,filter] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          const step = `transition-[opacity,translate,filter] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             on ? "translate-y-0 opacity-100 blur-0" : "translate-y-4 opacity-0 blur-[3px]"
           }`;
           const delay = (n: number) => ({ transitionDelay: on ? `${n * 110}ms` : "0ms" });
@@ -162,7 +162,7 @@ export function DeepDive() {
               >
                 <div className="flex size-full items-center justify-center px-8" style={{ backgroundImage: STAGE_BG, backgroundSize: "100% 100%, 8px 8px" }}>
                   <div
-                    className={`flex w-full justify-center transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? "scale-100 opacity-100" : "scale-[0.97] opacity-40"}`}
+                    className={`flex w-full justify-center transition-[opacity,scale] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? "scale-100 opacity-100" : "scale-[0.97] opacity-40"}`}
                   >
                     <Mock />
                   </div>

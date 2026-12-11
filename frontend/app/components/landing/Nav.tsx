@@ -35,7 +35,7 @@ export function Nav() {
           scrolled ? "border-border-strong bg-background/70 backdrop-blur-xl" : "border-transparent bg-transparent",
         )}
       >
-        <Link href="/" aria-label="JobPilot home">
+        <Link href="/" aria-label="Miso home">
           <Logo />
         </Link>
         <div className="hidden items-center gap-1 md:flex">

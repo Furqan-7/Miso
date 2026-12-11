@@ -49,7 +49,7 @@ export function Hero() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, delay: 0.15, ease: EASE }}
         >
-          JobPilot finds roles that fit you, finds the founder or hiring manager, writes an email that points to your best project, and follows up from your own inbox until they reply.
+          Miso finds roles that fit you, finds the founder or hiring manager, writes an email that points to your best project, and follows up from your own inbox until they reply.
         </motion.p>
 
         <motion.div

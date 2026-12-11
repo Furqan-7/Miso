@@ -4,7 +4,7 @@ import { CalendarCheck, FileText, MailOpen, Reply, Sparkles } from "lucide-react
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 
-/** Illustrative feed of what lands in your inbox once JobPilot is running (sample data). */
+/** Illustrative feed of what lands in your inbox once Miso is running (sample data). */
 const EVENTS = [
   { icon: Reply, tone: "text-success bg-success/12", title: "Riya Kapoor replied", meta: "PayNest · Interested", body: "“Would love to chat. Are you free Thursday?”" },
   { icon: FileText, tone: "text-violet bg-violet/12", title: "Sam Lee asked for your resume", meta: "Tallyhouse · Resume request", body: "Draft ready, with your resume attached." },
@@ -59,7 +59,7 @@ export function AuthShowcase() {
             </AnimatePresence>
           </div>
           <p className="mt-6 text-[13px] leading-relaxed text-muted-foreground">
-            Find the role, the person and the words. JobPilot follows up until they reply, then tells you what they said.
+            Find the role, the person and the words. Miso follows up until they reply, then tells you what they said.
           </p>
         </div>
       </div>

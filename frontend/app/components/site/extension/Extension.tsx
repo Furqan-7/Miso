@@ -18,7 +18,7 @@ function Brackets({ on, label }: { on: boolean; label: string }) {
   return (
     <span
       aria-hidden
-      className={`pointer-events-none absolute -inset-x-3 -inset-y-[6px] transition-[opacity,transform] duration-500 ease-out ${
+      className={`pointer-events-none absolute -inset-x-3 -inset-y-[6px] transition-[opacity,scale] duration-500 ease-out ${
         on ? "scale-100 opacity-100" : "scale-[1.06] opacity-0"
       }`}
     >
@@ -93,7 +93,7 @@ export function Extension() {
             </div>
 
             <div
-              className={`absolute right-6 top-3 hidden transition-[opacity,transform] duration-500 ease-out md:block ${
+              className={`absolute right-6 top-3 hidden transition-[opacity,translate] duration-500 ease-out md:block ${
                 p > 0.52 ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0"
               }`}
             >

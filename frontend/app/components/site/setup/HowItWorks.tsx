@@ -38,7 +38,7 @@ export function HowItWorks() {
                 >
                   0{i + 1}
                 </p>
-                <div className={`transition-[opacity,transform,filter] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? "translate-y-0 opacity-100 blur-0" : "translate-y-4 opacity-0 blur-[3px]"}`}>
+                <div className={`transition-[opacity,translate,filter] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? "translate-y-0 opacity-100 blur-0" : "translate-y-4 opacity-0 blur-[3px]"}`}>
                   <h3 className="mt-6 text-[20px] font-medium tracking-[-0.035em] text-white">{s.title}</h3>
                   <p className="mt-2.5 max-w-[320px] text-[14px] leading-[22px] text-[#a8a8a8]">{s.body}</p>
                   <p className="mt-5 font-mono text-[11px] text-[#666]">≈ {fmt(s.seconds)}</p>
