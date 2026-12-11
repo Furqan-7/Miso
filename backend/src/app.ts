@@ -5,6 +5,7 @@ import express, { type Request, type Response } from "express";
 import { requireAdmin, requireAuth } from "./lib/auth";
 import { queueDashboard } from "./admin";
 import { accountRouter } from "./routes/account";
+import { mockInterviewsRouter } from "./routes/mockInterviews";
 import { config } from "./config";
 import { pool } from "db";
 import { errorHandler } from "./lib/errors";
@@ -76,6 +77,7 @@ export function createApp() {
   api.use("/org", orgRouter);
   api.use("/extension", extensionRouter);
   api.use("/account", accountRouter);
+  api.use("/mock-interviews", mockInterviewsRouter);
   if (config.NODE_ENV !== "test") api.use("/admin/queues", requireAdmin, queueDashboard());
 
   app.use("/api", api);
