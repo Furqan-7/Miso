@@ -60,9 +60,9 @@ export function microsoftAuthUrl(state: string) {
   return `https://login.microsoftonline.com/${config.MICROSOFT_TENANT}/oauth2/v2.0/authorize?${p}`;
 }
 
-interface TokenResp { access_token: string; refresh_token?: string; expires_in: number; id_token?: string }
+export interface TokenResp { access_token: string; refresh_token?: string; expires_in: number; id_token?: string }
 
-async function postForm(url: string, body: Record<string, string>): Promise<TokenResp> {
+export async function postForm(url: string, body: Record<string, string>): Promise<TokenResp> {
   const res = await httpFetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body) });
   const json = (await res.json()) as TokenResp & { error?: string; error_description?: string };
   if (!res.ok) throw new ProviderError(`OAuth token error: ${json.error_description ?? json.error ?? res.status}`, json.error === "invalid_grant");
@@ -291,4 +291,16 @@ export async function gmailFindPlacement(account: EmailAccount, token: string): 
   if (!json.messages?.length) return "missing";
   const msg = await gmailFetchMessage(at, json.messages[0].id);
   return msg.labels?.includes("SPAM") ? "spam" : "inbox";
+}
+
+/** Best effort: revoke a mailbox's OAuth grant (used when an account is deleted). */
+export async function revokeMailboxGrant(account: EmailAccount): Promise<void> {
+  if (account.provider !== "gmail" || config.OFFLINE) return; // Microsoft has no per-token revocation endpoint
+  const token = account.refreshToken ?? account.accessToken;
+  if (!token) return;
+  try {
+    await httpFetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(decrypt(token))}`, { method: "POST" });
+  } catch (e) {
+    logger.warn("google revoke failed", { error: String(e) });
+  }
 }

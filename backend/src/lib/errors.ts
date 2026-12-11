@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/node";
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
 import { logger } from "./logger";
@@ -27,5 +28,6 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return res.status(err.status).json({ error: err.message, details: err.details });
   }
   logger.error("unhandled error", { error: err instanceof Error ? err.stack : String(err) });
+  Sentry.captureException(err); // no-op unless SENTRY_DSN is set
   return res.status(500).json({ error: "Internal server error" });
 }

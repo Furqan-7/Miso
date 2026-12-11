@@ -8,6 +8,8 @@ import { notify } from "./services/notify";
 import { recomputeHealth } from "./services/replies";
 import { dispatchDue } from "./services/sequencer";
 
+export const QUEUE_NAME = "jobpilot";
+
 /** Every recurring task the worker runs. Each is safe to call repeatedly (idempotent). */
 export const tasks = {
   async dispatch() {

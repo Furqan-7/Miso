@@ -39,7 +39,7 @@ describe("SSRF protection", () => {
 describe("rate limiting", () => {
   it("returns 429 after the limit", async () => {
     const app = express();
-    app.post("/x", rateLimit({ windowMs: 60_000, max: 2, key: () => "k" }), (_req, res) => res.json({ ok: true }));
+    app.post("/x", rateLimit({ name: "t", windowMs: 60_000, max: 2, key: () => "k" }), (_req, res) => res.json({ ok: true }));
     app.use(errorHandler);
     await request(app).post("/x").expect(200);
     await request(app).post("/x").expect(200);
@@ -72,7 +72,7 @@ describe("base64 polyfills vs pdf.js", () => {
     const enc = (bytes as unknown as { toBase64: (o: object) => string }).toBase64({ alphabet: "base64url", omitPadding: true });
     expect(enc).toBe("-__-Pj8");
     expect([...(Uint8Array as unknown as { fromBase64: (s: string, o: object) => Uint8Array }).fromBase64(enc, { alphabet: "base64url" })]).toEqual([...bytes]);
-    const token = await signSession("00000000-0000-0000-0000-000000000001");
+    const token = await signSession({ id: "00000000-0000-0000-0000-000000000001", sessionVersion: 0 });
     expect(await readSession(token)).toBe("00000000-0000-0000-0000-000000000001");
   });
 });

@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import type { NextFunction, Request, Response } from "express";
 import { jwtVerify, SignJWT } from "jose";
-import { config } from "../config";
+import { adminEmails, config } from "../config";
 import { db, schema } from "db";
 import { HttpError } from "./errors";
 
@@ -23,17 +23,24 @@ declare global {
 export const hashPassword = (pw: string) => bcrypt.hash(pw, 10);
 export const verifyPassword = (pw: string, hash: string) => bcrypt.compare(pw, hash);
 
-export async function signSession(userId: string): Promise<string> {
-  return new SignJWT({ sub: userId }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("30d").sign(secret);
+/** Sessions carry the user's sessionVersion; bumping it (password reset, "sign out everywhere") ends them all. */
+export async function signSession(user: { id: string; sessionVersion: number }): Promise<string> {
+  return new SignJWT({ sub: user.id, sv: user.sessionVersion }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("30d").sign(secret);
 }
 
-export async function readSession(token: string): Promise<string | null> {
+export async function readSessionClaims(token: string): Promise<{ userId: string; sessionVersion: number } | null> {
   try {
     const { payload } = await jwtVerify(token, secret);
-    return typeof payload.sub === "string" ? payload.sub : null;
+    if (typeof payload.sub !== "string") return null;
+    return { userId: payload.sub, sessionVersion: typeof payload.sv === "number" ? payload.sv : 0 };
   } catch {
     return null;
   }
+}
+
+/** User id of a valid session token (signature + expiry only; requireAuth also checks the version). */
+export async function readSession(token: string): Promise<string | null> {
+  return (await readSessionClaims(token))?.userId ?? null;
 }
 
 export function setSessionCookie(res: Response, token: string) {
@@ -54,16 +61,22 @@ function tokenFrom(req: Request): string | null {
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const token = tokenFrom(req);
-  const userId = token ? await readSession(token) : null;
-  if (!userId) return next(new HttpError(401, "Not signed in"));
-  const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
-  if (!user) return next(new HttpError(401, "Not signed in"));
+  const claims = token ? await readSessionClaims(token) : null;
+  if (!claims) return next(new HttpError(401, "Not signed in"));
+  const [user] = await db.select().from(schema.users).where(eq(schema.users.id, claims.userId));
+  if (!user || user.sessionVersion !== claims.sessionVersion) return next(new HttpError(401, "Not signed in"));
   req.user = user;
   next();
 }
 
 export function requireOrgAdmin(req: Request, _res: Response, next: NextFunction) {
   if (!req.user?.orgId || req.user.orgRole !== "admin") return next(new HttpError(403, "Organization admins only"));
+  next();
+}
+
+/** Operators listed in ADMIN_EMAILS (queue dashboard and other internal tools). */
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  if (!req.user || !adminEmails().includes(req.user.email.toLowerCase())) return next(new HttpError(403, "Admins only"));
   next();
 }
 

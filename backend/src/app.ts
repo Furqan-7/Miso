@@ -2,7 +2,9 @@ import "./lib/polyfills"; // must load before pdf.js (see file)
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { type Request, type Response } from "express";
-import { requireAuth } from "./lib/auth";
+import { requireAdmin, requireAuth } from "./lib/auth";
+import { queueDashboard } from "./admin";
+import { accountRouter } from "./routes/account";
 import { config } from "./config";
 import { pool } from "db";
 import { errorHandler } from "./lib/errors";
@@ -13,7 +15,7 @@ import { dashboardRouter } from "./routes/dashboard";
 import { gmailWebhook, inboxRouter, openPixel, outlookWebhook, unsubscribe, unsubscribePage } from "./routes/inbox";
 import { jobsRouter } from "./routes/jobs";
 import { mailboxesRouter, oauthCallback } from "./routes/mailboxes";
-import { analyticsRouter, billingRouter, extensionRouter, notificationsRouter, orgRouter, publicProfile, publicResume } from "./routes/misc";
+import { analyticsRouter, billingRouter, extensionRouter, notificationsRouter, orgRouter, publicProfile, publicResume, stripeWebhook } from "./routes/misc";
 import { campaignsRouter, outreachRouter, sendingRouter } from "./routes/outreach";
 import { profileRouter } from "./routes/profile";
 
@@ -31,6 +33,8 @@ export function createApp() {
       credentials: true,
     }),
   );
+  // Stripe signs the exact bytes it sent, so this route needs the raw body (before the JSON parser).
+  app.post("/api/webhooks/stripe", express.raw({ type: "*/*", limit: "1mb" }), stripeWebhook);
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: false, limit: "100kb" })); // one-click unsubscribe posts a form
   app.use(cookieParser());
@@ -70,6 +74,8 @@ export function createApp() {
   api.use("/billing", billingRouter);
   api.use("/org", orgRouter);
   api.use("/extension", extensionRouter);
+  api.use("/account", accountRouter);
+  if (config.NODE_ENV !== "test") api.use("/admin/queues", requireAdmin, queueDashboard());
 
   app.use("/api", api);
   app.use((_req, res) => res.status(404).json({ error: "Not found" }));

@@ -1,9 +1,11 @@
+import "./instrument";
+import * as Sentry from "@sentry/node";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { config } from "./config";
 import { runMigrations } from "db/migrate";
 import { logger } from "./lib/logger";
-import { SCHEDULE, tasks, type TaskName } from "./tasks";
+import { QUEUE_NAME, SCHEDULE, tasks, type TaskName } from "./tasks";
 
 /**
  * Background worker: BullMQ (Redis) runs each task on its schedule, with retries, and guarantees a
@@ -12,12 +14,12 @@ import { SCHEDULE, tasks, type TaskName } from "./tasks";
 async function main() {
   await runMigrations();
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
-  const queue = new Queue("jobpilot", { connection });
+  const queue = new Queue(QUEUE_NAME, { connection });
   for (const [name, pattern] of Object.entries(SCHEDULE)) {
     await queue.upsertJobScheduler(name, { pattern }, { name, opts: { removeOnComplete: 100, removeOnFail: 200, attempts: 2, backoff: { type: "exponential", delay: 30_000 } } });
   }
   const worker = new Worker(
-    "jobpilot",
+    QUEUE_NAME,
     async (job) => {
       const fn = tasks[job.name as TaskName];
       if (!fn) throw new Error(`unknown task ${job.name}`);
@@ -25,11 +27,15 @@ async function main() {
     },
     { connection, concurrency: 2 },
   );
-  worker.on("failed", (job, err) => logger.error("task failed", { task: job?.name, error: err.message }));
+  worker.on("failed", (job, err) => {
+    logger.error("task failed", { task: job?.name, error: err.message });
+    Sentry.captureException(err, { tags: { task: job?.name ?? "unknown" } });
+  });
   logger.info("worker started", { tasks: Object.keys(SCHEDULE) });
   const shutdown = async () => {
     await worker.close();
     await queue.close();
+    await Sentry.flush(2000);
     connection.disconnect();
     process.exit(0);
   };

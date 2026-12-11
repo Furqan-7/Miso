@@ -40,18 +40,61 @@ export const organizations = pgTable("organizations", {
 export const users = pgTable("users", {
   id: id(),
   email: text("email").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
+  /** Null for accounts that only sign in with Google. */
+  passwordHash: text("password_hash"),
   name: text("name").notNull(),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  googleId: text("google_id").unique(),
+  /** Bumped on password reset / "sign out everywhere"; sessions carry it and stop working when it changes. */
+  sessionVersion: integer("session_version").notNull().default(0),
   plan: text("plan").$type<"free" | "pro" | "college">().notNull().default("free"),
   orgId: uuid("org_id").references(() => organizations.id, { onDelete: "set null" }),
   orgRole: text("org_role").$type<"admin" | "member">(),
   publicSlug: text("public_slug").unique(),
   phone: text("phone"),
-  notificationPrefs: jsonb("notification_prefs").$type<{ push: boolean; whatsapp: boolean; email: boolean }>().notNull().default({ push: true, whatsapp: false, email: false }),
+  notificationPrefs: jsonb("notification_prefs").$type<NotificationPrefs>().notNull().default({ push: true, whatsapp: false, email: false }),
+  /** Instant job alerts fire for new matches at or above this score (0 turns them off). */
+  alertThreshold: integer("alert_threshold").notNull().default(85),
+  telegramChatId: text("telegram_chat_id"),
+  telegramLinkCode: text("telegram_link_code").unique(),
   pushSubscriptions: jsonb("push_subscriptions").$type<unknown[]>().notNull().default([]),
   sendingPaused: boolean("sending_paused").notNull().default(false),
   weeklyGoal: integer("weekly_goal").notNull().default(25),
   onboardedAt: timestamp("onboarded_at", { withTimezone: true }),
+  // Stripe billing
+  stripeCustomerId: text("stripe_customer_id").unique(),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  subscriptionStatus: text("subscription_status"),
+  currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export interface NotificationPrefs {
+  push: boolean;
+  whatsapp: boolean;
+  email: boolean;
+  telegram?: boolean;
+}
+
+/** One-time tokens for password resets and email verification. Only a SHA-256 hash is stored. */
+export const authTokens = pgTable(
+  "auth_tokens",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"password_reset" | "email_verify">().notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("auth_tokens_hash_idx").on(t.tokenHash), index("auth_tokens_user_idx").on(t.userId, t.kind)],
+);
+
+/** Stripe webhook events already handled (Stripe retries, so handling must be idempotent). */
+export const stripeEvents = pgTable("stripe_events", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
   createdAt: createdAt(),
 });
 
@@ -105,6 +148,9 @@ export const companies = pgTable(
     catchAll: boolean("catch_all"),
     atsType: text("ats_type"),
     atsToken: text("ats_token"),
+    careersUrl: text("careers_url"),
+    /** Last time discovery looked at the website for a careers page / job board. */
+    careersCheckedAt: timestamp("careers_checked_at", { withTimezone: true }),
     researchedAt: timestamp("researched_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
@@ -152,10 +198,31 @@ export const jobMatches = pgTable(
     matchedSkills: text("matched_skills").array().notNull().default(sql`'{}'::text[]`),
     missingSkills: text("missing_skills").array().notNull().default(sql`'{}'::text[]`),
     status: text("status").$type<"new" | "saved" | "dismissed" | "applied">().notNull().default("new"),
+    /** 0–100 cosine similarity between profile and job embeddings, when embeddings are on. */
+    semanticScore: integer("semantic_score"),
+    alertedAt: timestamp("alerted_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.jobId] }), index("job_matches_score_idx").on(t.userId, t.score)],
 );
+
+/**
+ * Semantic matching vectors, kept out of the main tables so normal queries never load them.
+ * `key` is a hash of the text that was embedded (plus the model), so unchanged text isn't re-embedded.
+ */
+export const jobEmbeddings = pgTable("job_embeddings", {
+  jobId: uuid("job_id").primaryKey().references(() => jobs.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  vector: real("vector").array().notNull(),
+  createdAt: createdAt(),
+});
+
+export const profileEmbeddings = pgTable("profile_embeddings", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  vector: real("vector").array().notNull(),
+  createdAt: createdAt(),
+});
 
 export const fundingEvents = pgTable(
   "funding_events",
@@ -367,6 +434,32 @@ export interface PrepPackContent {
   negotiation: string[];
   checklist: string[];
 }
+
+export interface MockQuestion {
+  question: string;
+  category: "technical" | "behavioral" | "company";
+  why?: string;
+}
+export interface MockAnswer {
+  index: number;
+  answer: string;
+  feedback: { score: number; strengths: string[]; improvements: string[]; betterAnswer: string; source: "ai" | "fallback" };
+  answeredAt: string;
+}
+
+/** Practice interview: questions from the prep pack (or the job), answered one by one with feedback. */
+export const mockInterviews = pgTable("mock_interviews", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
+  title: text("title").notNull(),
+  questions: jsonb("questions").$type<MockQuestion[]>().notNull(),
+  answers: jsonb("answers").$type<MockAnswer[]>().notNull().default([]),
+  status: text("status").$type<"in_progress" | "completed">().notNull().default("in_progress"),
+  summary: jsonb("summary").$type<{ overall: number; strengths: string[]; focusAreas: string[] } | null>(),
+  createdAt: createdAt(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+});
 
 export const notifications = pgTable("notifications", {
   id: id(),

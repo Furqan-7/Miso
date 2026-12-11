@@ -50,6 +50,42 @@ const Env = z.object({
   SMTP_VERIFY_FROM: z.string().default("verify@example.com"),
   SMTP_VERIFY_ENABLED: bool(true),
   DISCOVERY_COMPANIES: z.string().optional(), // comma list like greenhouse:stripe,lever:netflix
+  // System email (password resets, verification, alerts): any SMTP URL, e.g. smtps://user:pass@smtp.resend.com:465
+  SMTP_URL: z.string().optional(),
+  SYSTEM_EMAIL_FROM: z.string().default("JobPilot <no-reply@example.com>"),
+
+  // Stripe billing
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_PRICE_PRO: z.string().optional(), // price_… for the Pro monthly subscription
+
+  // Operations
+  SENTRY_DSN: z.string().optional(),
+  SENTRY_ENVIRONMENT: z.string().optional(),
+  ADMIN_EMAILS: z.string().default(""), // comma list; these accounts can open /admin/queues
+  RATE_LIMIT_REDIS: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v.trim() === "" ? undefined : ["true", "1", "yes", "on"].includes(v.trim().toLowerCase()))), // default: on in production
+
+  // Telegram job alerts
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+  TELEGRAM_BOT_USERNAME: z.string().optional(),
+  TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
+
+  // Semantic matching (Voyage AI embeddings). Without a key, matching stays keyword-based.
+  VOYAGE_API_KEY: z.string().optional(),
+  VOYAGE_MODEL: z.string().default("voyage-3.5-lite"),
+
+  // Extra job sources (all optional)
+  ADZUNA_APP_ID: z.string().optional(),
+  ADZUNA_APP_KEY: z.string().optional(),
+  ADZUNA_COUNTRIES: z.string().default("in,us,gb"),
+  JOOBLE_API_KEY: z.string().optional(),
+  SERPAPI_KEY: z.string().optional(),
+  FREE_JOB_APIS: bool(true), // Arbeitnow, Himalayas, Jobicy, The Muse (no key needed)
+  CAREERS_DISCOVERY_BATCH: z.coerce.number().int().min(0).max(1000).default(40),
+
   OFFLINE: bool(false), // skip all outbound network calls (tests)
   RUN_SCHEDULER_INLINE: bool(false), // run ticks in the API process when no worker
 });
@@ -60,5 +96,8 @@ if (config.NODE_ENV === "production" && (config.JWT_SECRET === DEFAULT_JWT || co
   throw new Error("Set JWT_SECRET and ENCRYPTION_KEY to your own random values before running in production");
 }
 export type Config = typeof config;
+
+export const adminEmails = () => config.ADMIN_EMAILS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+export const stripeEnabled = () => Boolean(config.STRIPE_SECRET_KEY && config.STRIPE_PRICE_PRO);
 
 export const aiEnabled = () => Boolean(config.ANTHROPIC_API_KEY) && !config.AI_DISABLED && !config.OFFLINE;

@@ -3,7 +3,7 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { me, requireOrgAdmin } from "../lib/auth";
-import { config } from "../config";
+import { config, stripeEnabled } from "../config";
 import { db, schema } from "db";
 import { randomToken } from "../lib/crypto";
 import { badRequest, forbidden, notFound } from "../lib/errors";
@@ -14,6 +14,7 @@ import { ingestJobs, scoreJobsForUser } from "../ingest";
 import { detectAts } from "../ingest/sources";
 import { addContact, findPeople } from "../services/people";
 import { usageSummary } from "../services/usage";
+import { createCheckoutSession, createPortalSession, handleStripeWebhook } from "../services/billing";
 import { generateEmail, loadEmailContext } from "../services/writer";
 import { readResume } from "../lib/storage";
 
@@ -59,20 +60,44 @@ notificationsRouter.put("/prefs", async (req, res) => {
 export const billingRouter = Router();
 billingRouter.get("/", async (req, res) => {
   const user = me(req);
-  res.json({ plan: user.plan, plans: PLANS.map((p) => ({ id: p, ...PLAN_LIMITS[p] })), usage: await usageSummary(user) });
+  res.json({
+    plan: user.plan,
+    plans: PLANS.map((p) => ({ id: p, ...PLAN_LIMITS[p] })),
+    usage: await usageSummary(user),
+    stripe: stripeEnabled(),
+    subscription: { status: user.subscriptionStatus, currentPeriodEnd: user.currentPeriodEnd, hasBillingAccount: Boolean(user.stripeCustomerId) },
+  });
 });
+
+/** Stripe Checkout for Pro. Returns the hosted checkout URL to redirect to. */
+billingRouter.post("/checkout", async (req, res) => {
+  res.json({ url: await createCheckoutSession(me(req)) });
+});
+
+/** Stripe customer portal (card, invoices, cancel). */
+billingRouter.post("/portal", async (req, res) => {
+  res.json({ url: await createPortalSession(me(req)) });
+});
+
 /**
- * Plan switch. In production, wire this to Stripe Checkout + webhooks; here it flips the plan directly
- * outside production so every feature can be tried.
+ * Direct plan switch for local development, when Stripe isn't configured. With Stripe on (or in
+ * production) plans only change through Checkout and webhooks.
  */
 billingRouter.post("/plan", async (req, res) => {
   const user = me(req);
   const { plan } = z.object({ plan: z.enum(["free", "pro"]) }).parse(req.body);
-  if (config.NODE_ENV === "production") throw forbidden("Plan changes go through checkout in production");
+  if (config.NODE_ENV === "production" || stripeEnabled()) throw forbidden("Plan changes go through checkout");
   if (user.plan === "college") throw badRequest("Your plan is managed by your college");
   await db.update(schema.users).set({ plan }).where(eq(schema.users.id, user.id));
   res.json({ plan });
 });
+
+/** Stripe webhook (raw body, mounted before the JSON parser in app.ts). */
+export async function stripeWebhook(req: Request, res: Response) {
+  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
+  const handled = await handleStripeWebhook(raw, req.headers["stripe-signature"] as string | undefined);
+  res.json({ received: true, duplicate: !handled });
+}
 
 // ---------------------------------------------------------------- college / placement cell
 export const orgRouter = Router();
