@@ -1,5 +1,3 @@
-import type { Solid } from "../objects/WireSolid";
-
 /* Follow-ups: one example sequence, from the first email to the reply that stops it. */
 
 export type Beat = {
@@ -8,15 +6,14 @@ export type Beat = {
   title: string;
   body: string;
   state: "sent" | "reply" | "cancelled";
-  solid: Solid;
 };
 
 export const BEATS: Beat[] = [
-  { key: "d0", day: "Day 0", title: "First email", body: "Opens with something specific to them. Sent at 10:00 in their time zone.", state: "sent", solid: "tetra" },
-  { key: "d3", day: "Day 3", title: "A new detail", body: "Same thread, one new reason to reply. Never a plain “bumping this”.", state: "sent", solid: "cube" },
-  { key: "d7", day: "Day 7", title: "A short nudge", body: "Two lines, still in the thread, still at a good hour for them.", state: "sent", solid: "octa" },
-  { key: "d8", day: "Day 8", title: "Maya replied", body: "“Would love to chat next week.” The sequence stops on its own.", state: "reply", solid: "icosa" },
-  { key: "d14", day: "Day 14", title: "Last note, cancelled", body: "Nothing more is sent once someone has answered.", state: "cancelled", solid: "torus" },
+  { key: "d0", day: "Day 0", title: "First email", body: "Opens with something specific to them. Sent at 10:00 in their time zone.", state: "sent" },
+  { key: "d3", day: "Day 3", title: "A new detail", body: "Same thread, one new reason to reply. Never a plain “bumping this”.", state: "sent" },
+  { key: "d7", day: "Day 7", title: "A short nudge", body: "Two lines, still in the thread, still at a good hour for them.", state: "sent" },
+  { key: "d8", day: "Day 8", title: "Maya replied", body: "“Would love to chat next week.” The sequence stops on its own.", state: "reply" },
+  { key: "d14", day: "Day 14", title: "Last note, cancelled", body: "Nothing more is sent once someone has answered.", state: "cancelled" },
 ];
 
 export function FollowUpHeading({ center = false }: { center?: boolean }) {

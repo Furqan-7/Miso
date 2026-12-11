@@ -59,13 +59,3 @@ export function useCanvasLoop(draw: (ctx: CanvasRenderingContext2D, size: number
 
   return ref;
 }
-
-export type Vec3 = [number, number, number];
-
-/** Rotate about Y (yaw) then X (pitch). */
-export function rotate([x, y, z]: Vec3, yaw: number, pitch: number): Vec3 {
-  const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  return [x1, y * cp - z1 * sp, y * sp + z1 * cp];
-}

@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
-import { FollowUpsMoon } from "@/app/components/buio/followups/OptionMoon";
-import { FollowUpsOrbits } from "@/app/components/buio/followups/OptionOrbits";
-import { FollowUpsSolids } from "@/app/components/buio/followups/OptionSolids";
+import { SafetyContours } from "@/app/components/buio/safety/OptionContours";
+import { SafetyGates } from "@/app/components/buio/safety/OptionGates";
+import { SafetyInstruments } from "@/app/components/buio/safety/OptionInstruments";
 
 export const metadata: Metadata = { title: { absolute: "Section options" }, robots: { index: false } };
 
 const OPTIONS = [
-  { id: "a", label: "Section 7 · Option A: timeline of wireframe solids", C: FollowUpsSolids },
-  { id: "b", label: "Section 7 · Option B: thread with a waxing moon", C: FollowUpsMoon },
-  { id: "c", label: "Section 7 · Option C: orbits around the person", C: FollowUpsOrbits },
+  { id: "a", label: "Section 8 · Option A: live instruments", C: SafetyInstruments },
+  { id: "b", label: "Section 8 · Option B: drafts through checkpoints", C: SafetyGates },
+  { id: "c", label: "Section 8 · Option C: contour map", C: SafetyContours },
 ];
 
 /** Review page for section designs. Not linked from the site. */

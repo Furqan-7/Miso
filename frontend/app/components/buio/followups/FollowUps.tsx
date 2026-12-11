@@ -6,10 +6,10 @@ import { useScrollProgress } from "../useScroll";
 import { BEATS, FollowUpHeading, StateTag } from "./shared";
 
 /**
- * Option B: the thread on the left, written out as it happens; on the right a halftone moon that
+ * Follow-ups: the thread on the left, written out as it happens; on the right a halftone moon that
  * waxes from new to full as the thread scrolls by, standing in for the two weeks.
  */
-export function FollowUpsMoon() {
+export function FollowUps() {
   const list = useRef<HTMLDivElement>(null);
   const p = useScrollProgress(list, { from: 0.7, through: true });
   const n = BEATS.length;
