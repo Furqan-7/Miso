@@ -7,7 +7,9 @@ import { notFound } from "../lib/errors";
 import { domainFromUrl } from "../lib/http";
 import { findOrCreateCompany } from "../services/companies";
 import { aiMatch, ALL_SOURCES, dailyFeed, ingestJobs, runDiscovery, scoreJobsForUser, type SourceName } from "../ingest";
+import { config } from "../config";
 import { detectAts, fetchAts } from "../ingest/sources";
+import { findCareersBoard } from "../ingest/careers";
 import { upsertApplication } from "../services/sequencer";
 
 export const jobsRouter = Router();
@@ -118,12 +120,28 @@ jobsRouter.post("/discover", async (req, res) => {
   res.json(result);
 });
 
-/** Track a company's careers page: detects Greenhouse/Lever/Ashby/Workable and pulls its jobs. */
+/**
+ * Track a company's careers page. Works with a job-board link (Greenhouse, Lever, Ashby, Workable,
+ * SmartRecruiters, Recruitee, Workday, BambooHR, Personio, Teamtailor) or with the company's own
+ * site, in which case its careers page is looked up to find the board.
+ */
 jobsRouter.post("/track-careers-page", async (req, res) => {
   const { url, companyName } = z.object({ url: z.string().url(), companyName: z.string().optional() }).parse(req.body);
-  const ats = detectAts(url);
+  let ats = detectAts(url);
+  let careersUrl: string | null = null;
+  if (!ats && !config.OFFLINE) {
+    const domain = domainFromUrl(url);
+    if (domain) {
+      const found = await findCareersBoard(domain).catch(() => null);
+      ats = found?.ats ?? null;
+      careersUrl = found?.careersUrl ?? null;
+    }
+  }
   const company = await findOrCreateCompany({ name: companyName ?? ats?.token ?? domainFromUrl(url) ?? url, domain: ats ? null : domainFromUrl(url), atsType: ats?.type, atsToken: ats?.token });
-  if (ats) await db.update(schema.companies).set({ atsType: ats.type, atsToken: ats.token }).where(eq(schema.companies.id, company.id));
+  await db
+    .update(schema.companies)
+    .set({ careersCheckedAt: new Date(), ...(careersUrl ? { careersUrl } : {}), ...(ats ? { atsType: ats.type, atsToken: ats.token } : {}) })
+    .where(eq(schema.companies.id, company.id));
   let imported = 0;
   let error: string | undefined;
   if (ats) {
@@ -136,5 +154,6 @@ jobsRouter.post("/track-careers-page", async (req, res) => {
       error = e instanceof Error ? e.message : String(e);
     }
   }
+  if (!ats && !error) error = "No job board found on this page. Paste the link of the page that lists the open roles.";
   res.json({ company, ats, imported, error });
 });

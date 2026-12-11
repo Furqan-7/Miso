@@ -18,6 +18,8 @@ import {
   type FundingItem,
   type RawJob,
 } from "./sources";
+import { config } from "../config";
+import { fetchAdzuna, fetchArbeitnow, fetchGoogleJobs, fetchHimalayas, fetchJobicy, fetchJooble, fetchMuse, popularSearches } from "./apis";
 
 export type Job = typeof schema.jobs.$inferSelect;
 
@@ -196,8 +198,8 @@ export async function ingestFunding(items: FundingItem[]): Promise<number> {
   return n;
 }
 
-export type SourceName = "ats" | "remotive" | "remoteok" | "hn" | "yc" | "x" | "funding";
-export const ALL_SOURCES: SourceName[] = ["ats", "remotive", "remoteok", "hn", "yc", "x", "funding"];
+export type SourceName = "ats" | "remotive" | "remoteok" | "hn" | "yc" | "x" | "funding" | "free_apis" | "adzuna" | "jooble" | "google_jobs";
+export const ALL_SOURCES: SourceName[] = ["ats", "remotive", "remoteok", "hn", "yc", "x", "funding", "free_apis", "adzuna", "jooble", "google_jobs"];
 
 /** Pull from every configured source, ingest, and score for all users. Each source fails independently. */
 export async function runDiscovery(sources: SourceName[] = ALL_SOURCES) {
@@ -229,6 +231,22 @@ export async function runDiscovery(sources: SourceName[] = ALL_SOURCES) {
   if (sources.includes("hn")) await run("hn", () => fetchHnWhosHiring());
   if (sources.includes("yc")) await run("yc", () => fetchYc());
   if (sources.includes("x")) await run("x", () => fetchXHiringPosts());
+  if (sources.includes("free_apis") && config.FREE_JOB_APIS) {
+    await run("arbeitnow", fetchArbeitnow);
+    await run("himalayas", fetchHimalayas);
+    await run("jobicy", fetchJobicy);
+    await run("themuse", fetchMuse);
+  }
+  // Keyed search APIs: search what users actually want, a few popular searches per run.
+  const keyed = (["adzuna", "jooble", "google_jobs"] as const).filter((s) => sources.includes(s));
+  const haveKey = { adzuna: Boolean(config.ADZUNA_APP_ID && config.ADZUNA_APP_KEY), jooble: Boolean(config.JOOBLE_API_KEY), google_jobs: Boolean(config.SERPAPI_KEY) };
+  if (keyed.some((k) => haveKey[k])) {
+    const searches = await popularSearches(12);
+    if (sources.includes("adzuna") && haveKey.adzuna) await run("adzuna", () => fetchAdzuna(searches));
+    if (sources.includes("jooble") && haveKey.jooble) await run("jooble", () => fetchJooble(searches));
+    // SerpAPI is billed per search: only the 5 most popular.
+    if (sources.includes("google_jobs") && haveKey.google_jobs) await run("google_jobs", () => fetchGoogleJobs(searches.slice(0, 5)));
+  }
   let funding = 0;
   if (sources.includes("funding")) {
     try {

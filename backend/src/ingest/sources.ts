@@ -2,6 +2,7 @@ import { detectEmploymentType, detectWorkMode, type EmploymentType } from "share
 import { XMLParser } from "fast-xml-parser";
 import { config } from "../config";
 import { domainFromUrl, getJson, getText, stripHtml } from "../lib/http";
+import { fetchBamboo, fetchPersonio, fetchRecruitee, fetchSmartRecruiters, fetchTeamtailor, fetchWorkday } from "./ats";
 
 export interface RawJob {
   source: string;
@@ -339,17 +340,57 @@ export async function fetchFundingNews(): Promise<FundingItem[]> {
 }
 
 // ---------------- ATS detection from a careers URL ----------------
-export function detectAts(url: string): { type: "greenhouse" | "lever" | "ashby" | "workable"; token: string } | null {
+export const ATS_TYPES = ["greenhouse", "lever", "ashby", "workable", "smartrecruiters", "recruitee", "workday", "bamboohr", "personio", "teamtailor"] as const;
+export type AtsType = (typeof ATS_TYPES)[number];
+
+/** Subdomains that are the ATS's own product pages, not a company's board. */
+const NOT_A_COMPANY = new Set(["www", "app", "api", "help", "support", "jobs", "careers", "career", "status", "blog", "docs", "go", "my", "login"]);
+
+export function detectAts(url: string): { type: AtsType; token: string } | null {
+  // Workday site names keep their case, so match before lowercasing.
+  const wd = url.match(/\/\/([a-z0-9-]+)\.(wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([A-Za-z0-9_-]+)/i);
+  if (wd && !/^(wday|[a-z]{2}-[A-Z]{2})$/.test(wd[3])) return { type: "workday", token: `${wd[1].toLowerCase()}.${wd[2].toLowerCase()}/${wd[3]}` };
   const u = url.toLowerCase();
-  let m = u.match(/(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_board\?for=)?([a-z0-9_-]+)/);
-  if (m) return { type: "greenhouse", token: m[1] };
+  let m = u.match(/(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_board(?:\/js)?\?for=)?([a-z0-9_-]+)/);
+  if (m && m[1] !== "embed") return { type: "greenhouse", token: m[1] };
   m = u.match(/jobs\.(?:eu\.)?lever\.co\/([a-z0-9_.-]+)/);
   if (m) return { type: "lever", token: m[1] };
   m = u.match(/jobs\.ashbyhq\.com\/([a-z0-9_.%-]+)/);
   if (m) return { type: "ashby", token: decodeURIComponent(m[1]) };
   m = u.match(/apply\.workable\.com\/([a-z0-9_-]+)/);
-  if (m) return { type: "workable", token: m[1] };
-  return null;
+  if (m && m[1] !== "api") return { type: "workable", token: m[1] };
+  m = url.match(/(?:jobs|careers)\.smartrecruiters\.com\/([A-Za-z0-9_-]+)/i);
+  if (m && !NOT_A_COMPANY.has(m[1].toLowerCase())) return { type: "smartrecruiters", token: m[1] };
+  const sub = (re: RegExp, type: AtsType) => {
+    const x = u.match(re);
+    return x && !NOT_A_COMPANY.has(x[1]) ? { type, token: x[1] } : null;
+  };
+  return (
+    sub(/\/\/([a-z0-9-]+)\.recruitee\.com/, "recruitee") ??
+    sub(/\/\/([a-z0-9-]+)\.bamboohr\.com/, "bamboohr") ??
+    sub(/\/\/([a-z0-9-]+)\.jobs\.personio\.(?:de|com)/, "personio") ??
+    sub(/\/\/([a-z0-9-]+)\.teamtailor\.com/, "teamtailor")
+  );
+}
+
+/** Public careers URL for a board, e.g. to show next to the company. */
+export function atsBoardUrl(type: string, token: string): string | null {
+  switch (type) {
+    case "greenhouse": return `https://boards.greenhouse.io/${token}`;
+    case "lever": return `https://jobs.lever.co/${token}`;
+    case "ashby": return `https://jobs.ashbyhq.com/${token}`;
+    case "workable": return `https://apply.workable.com/${token}/`;
+    case "smartrecruiters": return `https://jobs.smartrecruiters.com/${token}`;
+    case "recruitee": return `https://${token}.recruitee.com/`;
+    case "bamboohr": return `https://${token}.bamboohr.com/careers`;
+    case "personio": return `https://${token}.jobs.personio.de/`;
+    case "teamtailor": return `https://${token}.teamtailor.com/jobs`;
+    case "workday": {
+      const [host, site] = token.split("/");
+      return host && site ? `https://${host}.myworkdayjobs.com/${site}` : null;
+    }
+    default: return null;
+  }
 }
 
 export async function fetchAts(type: string, token: string): Promise<RawJob[]> {
@@ -358,6 +399,12 @@ export async function fetchAts(type: string, token: string): Promise<RawJob[]> {
     case "lever": return fetchLever(token);
     case "ashby": return fetchAshby(token);
     case "workable": return fetchWorkable(token);
+    case "smartrecruiters": return fetchSmartRecruiters(token);
+    case "recruitee": return fetchRecruitee(token);
+    case "workday": return fetchWorkday(token);
+    case "bamboohr": return fetchBamboo(token);
+    case "personio": return fetchPersonio(token);
+    case "teamtailor": return fetchTeamtailor(token);
     default: return [];
   }
 }

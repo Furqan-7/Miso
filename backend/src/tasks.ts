@@ -2,7 +2,9 @@ import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
 import { logger } from "./lib/logger";
 import { weeklyReport } from "./services/analytics";
+import { config } from "./config";
 import { runDiscovery } from "./ingest";
+import { discoverCareerBoards } from "./ingest/careers";
 import { gmailWatch, outlookSubscribe } from "./services/mail/providers";
 import { notify } from "./services/notify";
 import { recomputeHealth } from "./services/replies";
@@ -21,6 +23,12 @@ export const tasks = {
     const r = await runDiscovery();
     logger.info("discovery", { inserted: r.ingest.inserted, merged: r.ingest.merged, funding: r.funding });
     return r.ingest;
+  },
+  /** Find job boards on company websites, so the next discovery run reads their jobs. */
+  async careersDiscovery() {
+    const r = await discoverCareerBoards(config.CAREERS_DISCOVERY_BATCH);
+    if (r.checked) logger.info("careers discovery", r);
+    return r;
   },
   async reminders() {
     const due = await db
@@ -84,6 +92,7 @@ export const SCHEDULE: Record<TaskName, string> = {
   dispatch: "* * * * *",
   reminders: "*/15 * * * *",
   discovery: "17 */6 * * *",
+  careersDiscovery: "47 1-23/6 * * *",
   renewSubscriptions: "43 */12 * * *",
   health: "11 3 * * *",
   dailyDigest: "43 3 * * *",
