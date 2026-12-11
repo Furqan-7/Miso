@@ -15,7 +15,7 @@ import { dashboardRouter } from "./routes/dashboard";
 import { gmailWebhook, inboxRouter, openPixel, outlookWebhook, unsubscribe, unsubscribePage } from "./routes/inbox";
 import { jobsRouter } from "./routes/jobs";
 import { mailboxesRouter, oauthCallback } from "./routes/mailboxes";
-import { analyticsRouter, billingRouter, extensionRouter, notificationsRouter, orgRouter, publicProfile, publicResume, stripeWebhook } from "./routes/misc";
+import { analyticsRouter, billingRouter, extensionRouter, notificationsRouter, orgRouter, publicProfile, publicResume, stripeWebhook, telegramWebhook } from "./routes/misc";
 import { campaignsRouter, outreachRouter, sendingRouter } from "./routes/outreach";
 import { profileRouter } from "./routes/profile";
 
@@ -50,6 +50,7 @@ export function createApp() {
   api.get("/oauth/:provider/callback", oauthCallback);
   api.post("/webhooks/gmail", gmailWebhook);
   api.post("/webhooks/outlook", outlookWebhook);
+  api.post("/webhooks/telegram", telegramWebhook);
   api.get("/t/o/:id", openPixel);
   api.get("/t/u/:id", unsubscribePage);
   api.post("/t/u/:id", unsubscribe); // RFC 8058 one-click

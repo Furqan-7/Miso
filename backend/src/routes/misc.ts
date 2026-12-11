@@ -15,6 +15,8 @@ import { detectAts } from "../ingest/sources";
 import { addContact, findPeople } from "../services/people";
 import { usageSummary } from "../services/usage";
 import { createCheckoutSession, createPortalSession, handleStripeWebhook } from "../services/billing";
+import { handleTelegramUpdate, telegramLinkFor, unlinkTelegram } from "../services/alerts";
+import { logger } from "../lib/logger";
 import { generateEmail, loadEmailContext } from "../services/writer";
 import { readResume } from "../lib/storage";
 
@@ -50,11 +52,47 @@ notificationsRouter.post("/push-subscribe", async (req, res) => {
   res.status(201).json({ ok: true });
 });
 notificationsRouter.put("/prefs", async (req, res) => {
-  const body = z.object({ push: z.boolean(), whatsapp: z.boolean(), email: z.boolean(), phone: z.string().optional() }).parse(req.body);
-  const { phone, ...prefs } = body;
-  await db.update(schema.users).set({ notificationPrefs: prefs, ...(phone !== undefined ? { phone } : {}) }).where(eq(schema.users.id, me(req).id));
+  const user = me(req);
+  const body = z
+    .object({
+      push: z.boolean(),
+      whatsapp: z.boolean(),
+      email: z.boolean(),
+      telegram: z.boolean().optional(),
+      phone: z.string().optional(),
+      /** Instant job alerts for new matches at or above this score; 0 turns them off. */
+      alertThreshold: z.number().int().min(0).max(100).optional(),
+    })
+    .parse(req.body);
+  const { phone, alertThreshold, telegram, ...rest } = body;
+  if (telegram && !user.telegramChatId) throw badRequest("Connect Telegram first");
+  const prefs = { ...rest, telegram: telegram ?? user.notificationPrefs.telegram ?? false };
+  await db
+    .update(schema.users)
+    .set({ notificationPrefs: prefs, ...(phone !== undefined ? { phone } : {}), ...(alertThreshold !== undefined ? { alertThreshold } : {}) })
+    .where(eq(schema.users.id, user.id));
   res.json({ ok: true });
 });
+
+/** Telegram: get a t.me link that connects this account when the user presses Start. */
+notificationsRouter.post("/telegram/link", async (req, res) => {
+  if (!config.TELEGRAM_BOT_TOKEN || !config.TELEGRAM_BOT_USERNAME) throw badRequest("Telegram alerts aren't configured on this server");
+  res.json({ url: await telegramLinkFor(me(req).id) });
+});
+notificationsRouter.delete("/telegram", async (req, res) => {
+  await unlinkTelegram(me(req).id);
+  res.json({ ok: true });
+});
+notificationsRouter.get("/channels", (_req, res) => {
+  res.json({ email: true, push: Boolean(config.VAPID_PUBLIC_KEY), telegram: Boolean(config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_BOT_USERNAME), whatsapp: Boolean(config.TWILIO_ACCOUNT_SID) });
+});
+
+/** Telegram bot webhook (no session; Telegram proves itself with the secret token header). */
+export async function telegramWebhook(req: Request, res: Response) {
+  if (!config.TELEGRAM_WEBHOOK_SECRET || req.headers["x-telegram-bot-api-secret-token"] !== config.TELEGRAM_WEBHOOK_SECRET) throw forbidden("Bad secret");
+  await handleTelegramUpdate(req.body ?? {}).catch((e) => logger.warn("telegram update failed", { error: String(e) }));
+  res.json({ ok: true });
+}
 
 // ---------------------------------------------------------------- billing / plans
 export const billingRouter = Router();

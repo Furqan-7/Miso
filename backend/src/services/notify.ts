@@ -5,6 +5,7 @@ import { config } from "../config";
 import { db, schema } from "db";
 import { httpFetch } from "../lib/http";
 import { logger } from "../lib/logger";
+import { sendSystemEmail, signature } from "../lib/mailer";
 
 let vapidReady = false;
 function ensureVapid() {
@@ -25,12 +26,29 @@ export async function sendWhatsApp(to: string, body: string): Promise<boolean> {
   return res.ok;
 }
 
-/** In-app notification, plus web push and WhatsApp when the user enabled them. */
+export const telegramEnabled = () => Boolean(config.TELEGRAM_BOT_TOKEN) && !config.OFFLINE;
+
+export async function sendTelegram(chatId: string, text: string): Promise<boolean> {
+  if (!telegramEnabled()) return false;
+  const res = await httpFetch(`https://api.telegram.org/bot${config.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+  });
+  return res.ok;
+}
+
+/** Notifications worth leaving the app for. Everything else is in-app (and push) only. */
+const OFF_APP_TYPES = new Set(["reply", "interview", "job_alert", "billing"]);
+
+/** In-app notification, plus push, email, Telegram and WhatsApp when the user turned them on. */
 export async function notify(userId: string, n: { type: string; title: string; body?: string; link?: string }) {
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
   if (!user) return;
+  const prefs = user.notificationPrefs;
+  const url = `${config.APP_URL}${n.link ?? ""}`;
   const channels: string[] = ["in_app"];
-  if (user.notificationPrefs.push && user.pushSubscriptions.length && ensureVapid()) {
+  if (prefs.push && user.pushSubscriptions.length && ensureVapid()) {
     const payload = JSON.stringify({ title: n.title, body: n.body ?? "", url: n.link ?? "/" });
     const alive: unknown[] = [];
     for (const sub of user.pushSubscriptions) {
@@ -45,12 +63,24 @@ export async function notify(userId: string, n: { type: string; title: string; b
     if (alive.length !== user.pushSubscriptions.length) await db.update(schema.users).set({ pushSubscriptions: alive }).where(eq(schema.users.id, userId));
     channels.push("push");
   }
-  const important = ["reply", "interview"].includes(n.type);
-  if (important && user.notificationPrefs.whatsapp && user.phone && planAllows(user.plan, "whatsappNotifications")) {
-    try {
-      if (await sendWhatsApp(user.phone, `${n.title}\n${n.body ?? ""}\n${config.APP_URL}${n.link ?? ""}`)) channels.push("whatsapp");
-    } catch (e) {
-      logger.warn("whatsapp send failed", { error: String(e) });
+  if (OFF_APP_TYPES.has(n.type)) {
+    // Email only to confirmed addresses, so a typo'd signup can't spam a stranger.
+    if (prefs.email && user.emailVerifiedAt) {
+      if (await sendSystemEmail({ to: user.email, subject: n.title, text: `${n.body ?? ""}\n\nOpen: ${url}\n\nChange which emails you get in Settings → Notifications.${signature()}` })) channels.push("email");
+    }
+    if (prefs.telegram && user.telegramChatId) {
+      try {
+        if (await sendTelegram(user.telegramChatId, `${n.title}\n${n.body ?? ""}\n${url}`)) channels.push("telegram");
+      } catch (e) {
+        logger.warn("telegram send failed", { error: String(e) });
+      }
+    }
+    if (prefs.whatsapp && user.phone && planAllows(user.plan, "whatsappNotifications")) {
+      try {
+        if (await sendWhatsApp(user.phone, `${n.title}\n${n.body ?? ""}\n${url}`)) channels.push("whatsapp");
+      } catch (e) {
+        logger.warn("whatsapp send failed", { error: String(e) });
+      }
     }
   }
   await db.insert(schema.notifications).values({ userId, type: n.type, title: n.title, body: n.body ?? "", link: n.link, channels });

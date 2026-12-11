@@ -5,7 +5,6 @@ import { aiStructured } from "../lib/llm";
 import { db, schema } from "db";
 import { logger } from "../lib/logger";
 import { findOrCreateCompany } from "../services/companies";
-import { notify } from "../services/notify";
 import { blendScores, cosine, jobVectors, profileVector, semanticScore } from "../services/embeddings";
 import {
   configuredBoards,
@@ -152,18 +151,11 @@ export async function scoreJobsForUser(userId: string, jobIds?: string[]): Promi
   return n;
 }
 
+/** Score new jobs for every onboarded user. Strong matches are announced by sendJobAlerts(). */
 export async function scoreJobsForAllUsers(jobIds: string[]) {
   if (!jobIds.length) return;
   const users = await db.select({ id: schema.users.id }).from(schema.users).where(isNotNull(schema.users.onboardedAt));
-  for (const u of users) {
-    await scoreJobsForUser(u.id, jobIds);
-    const strong = await db
-      .select({ c: sql<number>`count(*)::int` })
-      .from(schema.jobMatches)
-      .where(and(eq(schema.jobMatches.userId, u.id), inArray(schema.jobMatches.jobId, jobIds), gte(schema.jobMatches.score, 75)));
-    const count = strong[0]?.c ?? 0;
-    if (count > 0) await notify(u.id, { type: "new_matches", title: `${count} new strong job match${count > 1 ? "es" : ""}`, body: "Fresh roles that fit your profile are in your feed.", link: "/jobs" });
-  }
+  for (const u of users) await scoreJobsForUser(u.id, jobIds);
 }
 
 const AiMatchSchema = z.object({ score: z.number().min(0).max(100), reasons: z.array(z.string()), concerns: z.array(z.string()) });

@@ -5,6 +5,7 @@ import { weeklyReport } from "./services/analytics";
 import { config } from "./config";
 import { runDiscovery } from "./ingest";
 import { discoverCareerBoards } from "./ingest/careers";
+import { sendJobAlerts } from "./services/alerts";
 import { gmailWatch, outlookSubscribe } from "./services/mail/providers";
 import { notify } from "./services/notify";
 import { recomputeHealth } from "./services/replies";
@@ -21,8 +22,13 @@ export const tasks = {
   },
   async discovery() {
     const r = await runDiscovery();
-    logger.info("discovery", { inserted: r.ingest.inserted, merged: r.ingest.merged, funding: r.funding });
+    const alerts = await sendJobAlerts();
+    logger.info("discovery", { inserted: r.ingest.inserted, merged: r.ingest.merged, funding: r.funding, alerts });
     return r.ingest;
+  },
+  /** Also catches matches scored outside discovery (profile edits, extension captures). */
+  async jobAlerts() {
+    return sendJobAlerts();
   },
   /** Find job boards on company websites, so the next discovery run reads their jobs. */
   async careersDiscovery() {
@@ -91,6 +97,7 @@ export type TaskName = keyof typeof tasks;
 export const SCHEDULE: Record<TaskName, string> = {
   dispatch: "* * * * *",
   reminders: "*/15 * * * *",
+  jobAlerts: "*/10 * * * *",
   discovery: "17 */6 * * *",
   careersDiscovery: "47 1-23/6 * * *",
   renewSubscriptions: "43 */12 * * *",
