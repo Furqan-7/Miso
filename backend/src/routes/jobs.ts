@@ -11,6 +11,7 @@ import { config } from "../config";
 import { detectAts, fetchAts } from "../ingest/sources";
 import { findCareersBoard } from "../ingest/careers";
 import { upsertApplication } from "../services/sequencer";
+import { tailorResume } from "../services/tailor";
 
 export const jobsRouter = Router();
 
@@ -67,6 +68,11 @@ jobsRouter.post("/:id/status", async (req, res) => {
     application = await upsertApplication({ userId: user.id, companyId: job.companyId, jobId: job.id, roleTitle: job.title, source: status === "applied" ? "manual" : "auto", appliedVia: status === "applied" ? job.url : null });
   }
   res.json({ ok: true, application });
+});
+
+/** Resume content tailored to this job (reordered and reworded, never invented). */
+jobsRouter.post("/:id/tailored-resume", async (req, res) => {
+  res.json({ resume: await tailorResume(me(req), req.params.id) });
 });
 
 jobsRouter.post("/:id/ai-match", async (req, res) => {
