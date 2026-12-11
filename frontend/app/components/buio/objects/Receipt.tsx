@@ -42,38 +42,44 @@ export function Receipt({
   className?: string;
 }) {
   const e = 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 2);
-  const ink = light ? "text-[#1a1a1a]" : "text-[#bdbdbd]";
-  const faint = light ? "text-[#6a6a66]" : "text-[#5f5f5f]";
-  const rule = light ? "border-[#b9b8b2]" : "border-[#333]";
+  const ink = light ? "text-[#141414]" : "text-[#ededed]";
+  const label = light ? "text-[#3d3d3a]" : "text-[#b5b5b5]";
+  const faint = light ? "text-[#6a6a66]" : "text-[#7a7a7a]";
+  const rule = light ? "border-[#c9c8c2]" : "border-[#383838]";
   return (
     <div className={className}>
       <div className="relative z-10 mx-auto h-[10px] rounded-full border border-[#2a2a2a] bg-[#070707] shadow-[inset_0_2px_4px_rgba(0,0,0,0.9)]" />
-      <div className="-mt-[5px] overflow-hidden px-[14px]">
+      <div className="-mt-[5px] overflow-hidden px-[12px]">
         <div
-          className={`px-5 pb-8 pt-6 font-mono text-[11px] leading-[19px] ${light ? "bg-[#ecebe7]" : "border-x border-[#232323] bg-[#151515]"} ${ink}`}
+          className={`px-6 pb-9 pt-6 font-mono text-[13px] leading-[26px] ${light ? "bg-[#efeee9]" : "border-x border-[#262626] bg-[#171717]"} ${ink}`}
           style={{ ...ZIGZAG, transform: `translateY(${(-(1 - e) * 100).toFixed(2)}%)` }}
         >
-          <p className="text-center tracking-[0.2em]">MISO</p>
-          <p className={`text-center text-[10px] ${faint}`}>{title}</p>
-          <div className={`my-3 border-t border-dashed ${rule}`} />
-          {rows.map(([k, v]) => (
-            <div key={k} className="flex items-baseline gap-1.5">
-              <span>{k}</span>
-              <span className={`mb-[4px] flex-1 border-b border-dotted ${rule}`} />
-              <span>{v}</span>
-            </div>
-          ))}
-          <div className={`my-3 border-t border-dashed ${rule}`} />
-          <div className="flex justify-between text-[13px] font-semibold">
-            <span>TOTAL</span>
-            <span>{total}</span>
+          <div className="flex items-baseline justify-between">
+            <span className="text-[12px] tracking-[0.25em]">MISO</span>
+            <span className={`text-[11.5px] ${faint}`}>{title}</span>
           </div>
-          <svg viewBox="0 0 111 26" className="mt-5 h-[26px] w-full" preserveAspectRatio="none" aria-hidden>
+          <div className={`mb-2 mt-3 border-t border-dashed ${rule}`} />
+          {rows.map(([k, v]) => {
+            const off = v === "No";
+            return (
+              <div key={k} className="flex items-baseline gap-2">
+                <span className={label}>{k}</span>
+                <span className={`mb-[6px] flex-1 border-b border-dotted ${rule}`} />
+                <span className={`font-semibold ${off ? faint : ""}`}>{v}</span>
+              </div>
+            );
+          })}
+          <div className={`mb-3 mt-2 border-t border-dashed ${rule}`} />
+          <div className="flex items-baseline justify-between">
+            <span className={`text-[12px] tracking-[0.15em] ${label}`}>TOTAL</span>
+            <span className="text-[20px] font-semibold tracking-[-0.02em]">{total}</span>
+          </div>
+          <svg viewBox="0 0 111 26" className="mt-5 h-[22px] w-full opacity-70" preserveAspectRatio="none" aria-hidden>
             {bars(title).map(([bx, bw]) => (
               <rect key={bx} x={bx} y={0} width={bw} height={26} fill="currentColor" />
             ))}
           </svg>
-          <p className={`mt-2 text-center text-[9.5px] ${faint}`}>Sent from your own inbox.</p>
+          <p className={`mt-2 text-center text-[11px] ${faint}`}>Sent from your own inbox.</p>
         </div>
       </div>
     </div>
