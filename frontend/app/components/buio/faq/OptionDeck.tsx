@@ -14,7 +14,8 @@ function place(k: number, fan: number): React.CSSProperties {
   const side = k % 2 ? -1 : 1;
   return {
     transform: `translateY(${k * 20 * fan}px) rotate(${k ? side * (1 + k) * 1.4 * fan : 0}deg) scale(${1 - k * 0.04})`,
-    opacity: shown ? 1 - k * 0.14 : 0,
+    opacity: shown ? 1 : 0,
+    filter: `brightness(${1 - k * 0.16})`,
     zIndex: N - k,
   };
 }
