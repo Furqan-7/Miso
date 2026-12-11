@@ -3,7 +3,7 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { me, requireOrgAdmin } from "../lib/auth";
-import { config, stripeEnabled } from "../config";
+import { aiEnabled, config, stripeEnabled } from "../config";
 import { db, schema } from "db";
 import { randomToken } from "../lib/crypto";
 import { badRequest, forbidden, notFound } from "../lib/errors";
@@ -13,12 +13,13 @@ import { findOrCreateCompany } from "../services/companies";
 import { ingestJobs, scoreJobsForUser } from "../ingest";
 import { detectAts } from "../ingest/sources";
 import { addContact, findPeople } from "../services/people";
-import { usageSummary } from "../services/usage";
+import { assertQuota, incrementUsage, usageSummary } from "../services/usage";
 import { createCheckoutSession, createPortalSession, handleStripeWebhook } from "../services/billing";
 import { handleTelegramUpdate, telegramLinkFor, unlinkTelegram } from "../services/alerts";
 import { logger } from "../lib/logger";
 import { generateEmail, loadEmailContext } from "../services/writer";
 import { readResume } from "../lib/storage";
+import { aiStructured } from "../lib/llm";
 
 // ---------------------------------------------------------------- analytics
 export const analyticsRouter = Router();
@@ -301,4 +302,112 @@ extensionRouter.post("/capture", async (req, res) => {
     draft = { subject: gen.subject, subjects: gen.subjects, body: gen.body };
   }
   res.json({ company, jobId, contacts, target: target ?? null, draft, appUrl: `${config.APP_URL}/companies/${company.id}` });
+});
+
+// ---------------------------------------------------------------- extension: application form autofill
+
+function splitName(full: string) {
+  const parts = full.trim().split(/\s+/);
+  return { first: parts[0] ?? "", last: parts.length > 1 ? parts.slice(1).join(" ") : "" };
+}
+
+/**
+ * What the extension may type into a job application form. Only facts the user gave us; nothing
+ * sensitive (visa, demographics, salary) is ever included: the user answers those themselves.
+ */
+extensionRouter.get("/autofill", async (req, res) => {
+  const user = me(req);
+  const [p] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, user.id));
+  const { first, last } = splitName(user.name);
+  const edu = p?.education?.[0];
+  const current = p?.experience?.find((e) => !e.end || /present|current|now/i.test(e.end)) ?? null;
+  res.json({
+    fields: {
+      firstName: first,
+      lastName: last,
+      fullName: user.name,
+      email: user.email,
+      phone: user.phone ?? "",
+      linkedin: p?.links?.linkedin ?? "",
+      github: p?.links?.github ?? "",
+      portfolio: p?.links?.portfolio ?? (user.publicSlug && p?.publicVisible ? `${config.APP_URL}/p/${user.publicSlug}` : ""),
+      location: p?.preferences?.cities?.[0] ?? "",
+      currentCompany: current?.company ?? "",
+      currentTitle: current?.title ?? p?.headline ?? "",
+      school: edu?.institution ?? p?.college ?? "",
+      degree: edu?.degree ?? "",
+      discipline: edu?.field ?? "",
+      graduationYear: edu?.end?.match(/\d{4}/)?.[0] ?? "",
+      yearsExperience: p ? String(p.yearsExperience) : "",
+    },
+    resume: p?.resumeFileName ? { fileName: p.resumeFileName, url: "/extension/resume.pdf" } : null,
+  });
+});
+
+/** The user's own uploaded resume, for attaching to an application form. */
+extensionRouter.get("/resume.pdf", async (req, res) => {
+  const user = me(req);
+  const buf = await readResume(user.id);
+  if (!buf) throw notFound("No resume uploaded");
+  const [p] = await db.select({ name: schema.profiles.resumeFileName }).from(schema.profiles).where(eq(schema.profiles.userId, user.id));
+  res.set({ "content-type": "application/pdf", "content-disposition": `attachment; filename="${(p?.name ?? "resume.pdf").replace(/["\\\r\n]/g, "")}"`, "cache-control": "private, no-store" }).send(buf);
+});
+
+/** Fit text into a form's character limit, ending at a sentence (or at least a word) boundary. */
+export function fitLength(text: string, max?: number): string {
+  if (!max || text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const sentence = cut.match(/^[\s\S]*[.!?](?=\s|$)/)?.[0];
+  if (sentence && sentence.length >= max * 0.5) return sentence.trim();
+  const word = /\s/.test(text[max] ?? "") ? cut : cut.replace(/\s+\S*$/, "");
+  return (word.length ? word : cut).replace(/[,;:\s]+$/, "").trim();
+}
+
+const SENSITIVE_QUESTION = /salary|compensation|ctc|stipend|visa|sponsor|authori[sz]ed|citizen|gender|sex\b|race|ethnic|veteran|disab|pronoun|birth|age\b|religio|criminal|convict|ssn|social security|aadhaar|pan\b|passport/i;
+
+/** Draft answers to an application's open questions ("Why do you want to work here?"). */
+extensionRouter.post("/autofill/answers", async (req, res) => {
+  const user = me(req);
+  const body = z
+    .object({
+      url: z.string().url(),
+      company: z.string().max(200).default(""),
+      jobTitle: z.string().max(300).default(""),
+      jobText: z.string().max(20000).default(""),
+      questions: z.array(z.object({ label: z.string().min(3).max(500), maxLength: z.number().int().positive().optional() })).max(15),
+    })
+    .parse(req.body);
+  const questions = body.questions.filter((q) => !SENSITIVE_QUESTION.test(q.label));
+  if (!questions.length) return res.json({ answers: [] });
+  const [p] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, user.id));
+  const best = p ? rankProjects(p.projects, `${body.jobTitle} ${body.jobText}`)[0]?.project : undefined;
+  const company = body.company || "your team";
+  const fallback = () => ({
+    answers: questions.map((q) => {
+      const l = q.label.toLowerCase();
+      let answer = "";
+      if (/why .*(you|us|company|join|work|interested|role|position)|interest(ed)? in/.test(l)) answer = `I'm excited about what ${company} is building${body.jobTitle ? `, and the ${body.jobTitle} role fits what I've been doing` : ""}${best ? `: I recently built ${best.name} (${best.technologies.slice(0, 3).join(", ")}), which is close to this work` : ""}. I'd like to learn from the team and ship things users notice.`;
+      else if (/about (yourself|you)|introduce|summary|background/.test(l)) answer = [p?.headline, p?.summary, best ? `A project I'm proud of: ${best.name}, ${best.description}` : ""].filter(Boolean).join(" ");
+      else if (/project|built|proud/.test(l) && best) answer = `${best.name}: ${best.description} Built with ${best.technologies.join(", ")}.`;
+      return { label: q.label, answer: fitLength(answer, q.maxLength) };
+    }),
+  });
+  if (aiEnabled()) await assertQuota(user, "ai_drafts");
+  const { data, source } = await aiStructured({
+    task: "autofill_answers",
+    schema: z.object({ answers: z.array(z.object({ label: z.string(), answer: z.string() })) }),
+    system: "You draft answers to a job application's open questions for the candidate to review before submitting. Use ONLY facts in <candidate>; never invent experience, numbers or employers. Sound like a person, not a cover letter: specific, warm, plain. Respect each maxLength (characters). If a question can't be answered from the facts, return an empty answer.",
+    prompt: `<job company="${body.company}" title="${body.jobTitle}">${body.jobText.slice(0, 6000)}</job>
+<candidate>${JSON.stringify({ name: user.name, headline: p?.headline, summary: p?.summary, skills: p?.skills, projects: p?.projects, experience: p?.experience, education: p?.education })}</candidate>
+<questions>${JSON.stringify(questions)}</questions>`,
+    effort: "low",
+    maxTokens: 4000,
+    fallback,
+  });
+  if (source === "ai") await incrementUsage(user.id, "ai_drafts");
+  const answers = questions.map((q) => {
+    const a = data.answers.find((x) => x.label === q.label)?.answer ?? "";
+    return { label: q.label, answer: fitLength(a, q.maxLength) };
+  });
+  res.json({ answers, source });
 });
