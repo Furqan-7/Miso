@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
-import { SafetyContours } from "@/app/components/buio/safety/OptionContours";
-import { SafetyGates } from "@/app/components/buio/safety/OptionGates";
-import { SafetyInstruments } from "@/app/components/buio/safety/OptionInstruments";
+import { ExtensionCursor } from "@/app/components/buio/extension/OptionCursor";
+import { ExtensionLetters } from "@/app/components/buio/extension/OptionLetters";
+import { ExtensionScan } from "@/app/components/buio/extension/OptionScan";
 
 export const metadata: Metadata = { title: { absolute: "Section options" }, robots: { index: false } };
 
 const OPTIONS = [
-  { id: "a", label: "Section 8 · Option A: live instruments", C: SafetyInstruments },
-  { id: "b", label: "Section 8 · Option B: drafts through checkpoints", C: SafetyGates },
-  { id: "c", label: "Section 8 · Option C: contour map", C: SafetyContours },
+  { id: "a", label: "Section 9 · Option A: scan and lock", C: ExtensionScan },
+  { id: "b", label: "Section 9 · Option B: letters from the page", C: ExtensionLetters },
+  { id: "c", label: "Section 9 · Option C: pixel cursor", C: ExtensionCursor },
 ];
 
 /** Review page for section designs. Not linked from the site. */

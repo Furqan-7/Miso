@@ -5,8 +5,8 @@ import { HealthDial, PulseLine, RampBars } from "../objects/Instruments";
 import { useScrollProgress } from "../useScroll";
 import { SAFEGUARDS, SafetyHeading } from "./shared";
 
-/** Option A: three live instruments (warm-up, spacing, health) over the full list of safeguards. */
-export function SafetyInstruments() {
+/** Inbox safety: three live instruments (warm-up, spacing, health) over the rest of the safeguards. */
+export function Safety() {
   const panel = useRef<HTMLDivElement>(null);
   const p = useScrollProgress(panel, { from: 0.9, to: 0.35 });
   const cells = [

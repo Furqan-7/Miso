@@ -9,9 +9,9 @@ export const SAFEGUARDS = [
   { key: "pause", title: "One-click pause", body: "Stop every send at once. A bounced address is never emailed again." },
 ] as const;
 
-export function SafetyHeading({ center = false }: { center?: boolean }) {
+export function SafetyHeading() {
   return (
-    <div className={center ? "text-center" : ""}>
+    <div>
       <h2 className="text-[34px] font-medium leading-[40px] tracking-[-0.045em]">
         <span className="block text-white">Your inbox, protected.</span>
         <span className="block text-[#a9a9a9]">Every send, checked.</span>
@@ -22,26 +22,3 @@ export function SafetyHeading({ center = false }: { center?: boolean }) {
     </div>
   );
 }
-
-export function SafeguardGrid({ cols = 3 }: { cols?: 2 | 3 }) {
-  return (
-    <div className={`grid border-y border-[#191919] sm:grid-cols-2 ${cols === 3 ? "md:grid-cols-3" : ""}`}>
-      {SAFEGUARDS.map((s, i) => (
-        <div
-          key={s.key}
-          className={`border-[#191919] px-8 py-8 ${i >= (cols === 3 ? 3 : 2) ? "md:border-t" : ""} ${i % cols ? "md:border-l" : ""} max-md:border-t max-md:first:border-t-0`}
-        >
-          <p className="font-mono text-[11px] text-[#555]">0{i + 1}</p>
-          <h3 className="mt-3 text-[17px] font-medium tracking-[-0.03em] text-white">{s.title}</h3>
-          <p className="mt-2 text-[13px] leading-[20px] text-[#a8a8a8]">{s.body}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export const PANEL_BG = {
-  backgroundImage:
-    "radial-gradient(60% 55% at 50% 100%, rgba(255,255,255,0.06), rgba(255,255,255,0) 100%), radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)",
-  backgroundSize: "100% 100%, 8px 8px",
-};
