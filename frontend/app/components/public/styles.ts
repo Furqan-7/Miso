@@ -3,8 +3,8 @@
  * page so they look the same. See components/site/README.md for where each one comes from.
  */
 
-/** Where the logo and "Home" links go. The new landing page lives at /miso for now. */
-export const HOME = "/miso";
+/** Where the logo and "Home" links go: the landing page. */
+export const HOME = "/";
 
 /** Page canvas and type: the landing's background, Inter at its text size, no optical sizing. */
 export const PAGE = "min-h-dvh bg-[#0f0f0f] font-sans text-[#ededed] antialiased [font-optical-sizing:none]";
