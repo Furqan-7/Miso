@@ -10,6 +10,7 @@ import { Safety } from "@/app/components/site/safety/Safety";
 import { Extension } from "@/app/components/site/extension/Extension";
 import { Pricing } from "@/app/components/site/pricing/Pricing";
 import { Faq } from "@/app/components/site/faq/Faq";
+import { Closing } from "@/app/components/site/cta/Closing";
 
 export const metadata: Metadata = { title: { absolute: "Miso: stop sending forms, start conversations" } };
 
@@ -43,6 +44,7 @@ export default function MisoLanding() {
           <Faq />
         </div>
       </main>
+      <Closing />
     </div>
   );
 }
