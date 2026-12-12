@@ -1,0 +1,20 @@
+import type { Metadata } from "next";
+import { Nav } from "@/app/components/site/Nav";
+import { Hero } from "@/app/components/site/Hero";
+import { Sources } from "@/app/components/site/Sources";
+import { Features } from "@/app/components/site/Features";
+
+export const metadata: Metadata = { title: { absolute: "Miso: stop sending forms, start conversations" } };
+
+export default function MisoLanding() {
+  return (
+    <div className="min-h-screen overflow-x-clip bg-[#0f0f0f] font-sans antialiased [font-optical-sizing:none]">
+      <Nav />
+      <main>
+        <Hero />
+        <Sources />
+        <Features />
+      </main>
+    </div>
+  );
+}
