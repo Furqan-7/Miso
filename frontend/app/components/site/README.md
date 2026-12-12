@@ -1,10 +1,10 @@
 # Miso landing UI
 
-This guide covers the dark, monochrome landing page served at `/miso`: its look, tokens, building
+This guide covers the dark, monochrome landing page served at `/`: its look, tokens, building
 blocks, motion system, illustrations and every section. It gives the exact values from the code, so
 the same UI can be rebuilt in another project.
 
-- Code: `frontend/app/components/site/` (this folder) and the page at `frontend/app/miso/page.tsx`.
+- Code: `frontend/app/components/site/` (this folder) and the page at `frontend/app/page.tsx`.
 - No UI library, animation library, icon set or canvas library is used. It needs only React, Tailwind
   and the Inter font.
 
@@ -83,7 +83,7 @@ theme variables.
 ## 3. Page shell
 
 ```tsx
-// app/miso/page.tsx (server component)
+// app/page.tsx (server component)
 export default function MisoLanding() {
   return (
     <div className="min-h-screen overflow-x-clip bg-[#0f0f0f] font-sans antialiased [font-optical-sizing:none]">
@@ -746,5 +746,5 @@ components/site/
 ├── faq/                      FAQ deck (Faq.tsx, shared.tsx)
 └── cta/                      closing + footer (Closing.tsx, shared.tsx)
 
-app/miso/page.tsx             assembles the page
+app/page.tsx                  assembles the page
 ```

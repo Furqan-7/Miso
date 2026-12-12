@@ -5,37 +5,39 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Miso dark theme. Near-black canvas, layered surfaces, hairline borders, white primary
- * actions, one blue accent. Components use the semantic names below, never raw hex.
+ * Miso dark theme, in the landing page's palette (see components/site/README.md): a #0f0f0f canvas,
+ * #141414 cards, hairline greys, near-white text and white metal buttons. There is no colour accent;
+ * the only colours are the status and chart colours below, which carry meaning.
+ * Components use the semantic names below, never raw hex.
  */
 :root {
   --radius: 0.625rem;
 
-  --background: #0a0a0b; /* page canvas */
-  --sidebar: #0e0e10; /* app chrome */
-  --card: #131315; /* panels */
-  --popover: #18181b; /* menus, dialogs */
-  --muted: #1a1a1d; /* inset fills, tracks */
-  --accent: #1e1e22; /* hover */
-  --border: #232327; /* hairlines */
-  --border-strong: #303036;
-  --input: #2a2a2f;
+  --background: #0f0f0f; /* page canvas, as on the landing page */
+  --sidebar: #121212; /* app chrome */
+  --card: #141414; /* panels: the landing's card */
+  --popover: #1a1a1a; /* menus, dialogs */
+  --muted: #1a1a1a; /* inset fills, tracks */
+  --accent: #1d1d1d; /* hover: the landing's control fill */
+  --border: #222222; /* hairlines: the landing's card border */
+  --border-strong: #2b2b2b; /* control border */
+  --input: #2b2b2b;
 
-  --foreground: #ededef;
-  --card-foreground: #ededef;
-  --popover-foreground: #ededef;
-  --secondary-foreground: #c9c9cf;
-  --muted-foreground: #8a8a93;
-  --subtle-foreground: #5e5e66;
-  --accent-foreground: #ededef;
-  --sidebar-foreground: #c9c9cf;
+  --foreground: #ededed;
+  --card-foreground: #ededed;
+  --popover-foreground: #ededed;
+  --secondary-foreground: #bcbcbc; /* the landing's lead text */
+  --muted-foreground: #8a8a8a;
+  --subtle-foreground: #5f5f5f;
+  --accent-foreground: #ededed;
+  --sidebar-foreground: #bcbcbc;
 
-  --primary: #f4f4f5; /* white actions, like the reference */
-  --primary-foreground: #0a0a0b;
-  --secondary: #1c1c20;
-  --brand: #4c8dff; /* links, focus, verified */
-  --brand-foreground: #ffffff;
-  --ring: #4c8dff;
+  --primary: #ededed; /* white actions */
+  --primary-foreground: #161616;
+  --secondary: #1d1d1d;
+  --brand: #e8e8e8; /* links, focus, selection: near-white, like the landing */
+  --brand-foreground: #161616;
+  --ring: #8a8a8a;
 
   --success: #3ecf8e;
   --warning: #f5a524;
@@ -127,7 +129,8 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "cv11", "ss01", "ss03";
-    font-optical-sizing: auto;
+    /* Inter at its text cut at every size, as on the landing page */
+    font-optical-sizing: none;
   }
   ::selection {
     background: color-mix(in oklab, var(--brand) 35%, transparent);
@@ -138,11 +141,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Tight display type for headlines (Inter's optical size axis does the rest) */
+/* Display type for headlines, as the landing page sets its headings */
 @utility display {
-  letter-spacing: -0.035em;
-  line-height: 1.02;
-  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+  font-weight: 500;
+}
+
+/* The landing page's tracking for interface text; set on the app's page roots */
+@utility ui-type {
+  letter-spacing: -0.01em;
 }
 
 /* Diagonal hatch used for chart tracks, like the reference */

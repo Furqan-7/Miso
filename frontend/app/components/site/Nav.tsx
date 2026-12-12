@@ -13,7 +13,7 @@ export function Nav() {
   return (
     <header className="relative z-20">
       <div className="relative mx-auto flex h-[62px] max-w-[1144px] items-center justify-between px-6 lg:px-0">
-        <Link href="/miso" aria-label="Miso home" className="flex items-center gap-[9px] text-[22px] font-[450] leading-none tracking-[-0.03em] text-white">
+        <Link href="/" aria-label="Miso home" className="flex items-center gap-[9px] text-[22px] font-[450] leading-none tracking-[-0.03em] text-white">
           <Mark size={26} />
           miso
         </Link>

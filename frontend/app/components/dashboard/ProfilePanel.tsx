@@ -59,8 +59,8 @@ export function ProfilePanel({ user, profile, data, onRecap }: { user: User; pro
   return (
     <div className="flex flex-col gap-4">
       <div className="overflow-hidden rounded-xl border bg-card">
-        <div className="relative h-24 bg-[radial-gradient(120%_140%_at_0%_0%,#f7c6e9_0%,#c3b3ff_38%,#8fd0ff_68%,#c8f2df_100%)]">
-          <div className="absolute inset-0 bg-[radial-gradient(60%_80%_at_80%_100%,rgba(255,255,255,0.35),transparent)]" />
+        <div className="relative h-24 bg-[radial-gradient(120%_140%_at_0%_0%,#3a3a3a_0%,#232323_45%,#181818_100%)]">
+          <div className="dot-grid absolute inset-0 opacity-80 [mask-image:linear-gradient(90deg,black,transparent)]" />
           <Link href="/settings" aria-label="Edit profile" className="absolute right-2.5 top-2.5 flex size-7 items-center justify-center rounded-md bg-black/25 text-white backdrop-blur transition hover:bg-black/40">
             <Pencil className="size-3.5" />
           </Link>
@@ -131,8 +131,8 @@ export function ProfilePanel({ user, profile, data, onRecap }: { user: User; pro
           <span className="font-semibold tabular text-foreground">{progress}%</span>
         </div>
         <div className="relative mt-2.5 h-1.5 rounded-full bg-[repeating-linear-gradient(90deg,var(--border-strong)_0_3px,transparent_3px_6px)]">
-          <motion.div className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#f5a6d6] via-[#a48bff] to-[#3ecf8e]" initial={{ width: 0 }} animate={{ width: `${progress}%` }} transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }} />
-          {progress > 0 && <motion.span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-[#3ecf8e]" initial={{ left: 0 }} animate={{ left: `${progress}%` }} transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }} />}
+          <motion.div className="absolute inset-y-0 left-0 rounded-full bg-[linear-gradient(90deg,#5a5a5e,#e8e8e8)]" initial={{ width: 0 }} animate={{ width: `${progress}%` }} transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }} />
+          {progress > 0 && <motion.span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-white" initial={{ left: 0 }} animate={{ left: `${progress}%` }} transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }} />}
         </div>
       </Link>
 
@@ -193,7 +193,7 @@ function RecapCard({ data, onRecap }: { data: DashboardData; onRecap: () => void
   const r = data.recap;
   return (
     <div className="relative overflow-hidden rounded-xl border bg-card p-4">
-      <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 size-48 rounded-full bg-[radial-gradient(closest-side,rgba(164,139,255,0.25),transparent)]" />
+      <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 size-48 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.08),transparent)]" />
       <span className="relative flex size-8 items-center justify-center rounded-lg border bg-muted">
         <Sparkles className="size-4 text-foreground" />
       </span>

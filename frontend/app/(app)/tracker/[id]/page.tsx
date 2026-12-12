@@ -106,7 +106,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
         <div className="flex items-center gap-3.5">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-gradient-to-br from-muted to-card text-sm font-semibold text-foreground">{initials(company.name)}</span>
           <div className="min-w-0">
-            <h1 className="display flex flex-wrap items-center gap-2.5 text-[22px] font-semibold text-foreground">
+            <h1 className="display flex flex-wrap items-center gap-2.5 text-[22px] text-foreground">
               {company.name}
               <StatusPill tone={STAGE_TONE[app.stage as keyof typeof STAGE_TONE] ?? "neutral"}>{STAGE_LABEL[app.stage] ?? app.stage}</StatusPill>
             </h1>

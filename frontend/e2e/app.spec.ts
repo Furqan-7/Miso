@@ -16,7 +16,7 @@ async function loginDemo(page: Page) {
 
 test("landing page explains the product", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /on autopilot/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Stop sending forms/ })).toBeVisible();
   await shot(page, "01-landing");
 });
 
