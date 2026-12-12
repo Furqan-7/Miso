@@ -142,7 +142,7 @@ export async function startPlacementTest(account: EmailAccount, seedEmail: strin
     from: account.email,
     to: seedEmail,
     subject: `Quick question about your team (${token})`,
-    text: `Hi,\n\nThis is a deliverability test from JobPilot (${token}). You can delete it.\n\nThanks`,
+    text: `Hi,\n\nThis is a deliverability test from Miso (${token}). You can delete it.\n\nThanks`,
   });
   const [row] = await db.insert(schema.placementTests).values({ emailAccountId: account.id, seedEmail, token }).returning();
   return row;

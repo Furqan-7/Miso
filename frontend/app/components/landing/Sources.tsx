@@ -4,7 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 
 const SOURCES = ["Greenhouse", "Lever", "Ashby", "Workable", "Y Combinator", "Hacker News · Who's Hiring", "Remotive", "RemoteOK", "Funding news", "X hiring posts"];
 
-/** Infinite marquee of the job sources JobPilot pulls from. */
+/** Infinite marquee of the job sources Miso pulls from. */
 export function Sources() {
   const reduce = useReducedMotion();
   const row = [...SOURCES, ...SOURCES];

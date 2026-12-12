@@ -24,7 +24,7 @@ export function DashboardPreview() {
     <div className="grid h-full grid-cols-[38px_1fr] overflow-hidden rounded-[14px] border border-border-strong bg-background text-[10px] text-secondary-foreground sm:grid-cols-[38px_150px_1fr] lg:grid-cols-[38px_150px_1fr_190px]">
       {/* rail */}
       <div className="flex flex-col items-center gap-3 border-r bg-sidebar py-3">
-        <LogoMark className="size-5" />
+        <LogoMark size={20} className="size-5" />
         {[LayoutDashboard, Briefcase, Send, Inbox, SquareKanban, BarChart3].map((I, i) => (
           <I key={i} className={i === 0 ? "size-3.5 text-foreground" : "size-3.5 text-subtle-foreground"} />
         ))}

@@ -1,6 +1,6 @@
 // Web push for reply notifications.
 self.addEventListener("push", (event) => {
-  const data = event.data ? event.data.json() : { title: "JobPilot", body: "" };
+  const data = event.data ? event.data.json() : { title: "Miso", body: "" };
   event.waitUntil(self.registration.showNotification(data.title, { body: data.body, data: { url: data.url || "/" } }));
 });
 self.addEventListener("notificationclick", (event) => {

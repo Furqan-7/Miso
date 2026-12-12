@@ -84,7 +84,7 @@ inboxRouter.get("/:id/booking-links", async (req, res) => {
   start.setUTCMinutes(0, 0, 0);
   const end = new Date(start.getTime() + 30 * 60000);
   const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const gcal = `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: `Call: ${reply.subject.replace(/^re:\s*/i, "")}`, dates: `${fmt(start)}/${fmt(end)}`, add: reply.fromEmail, details: "Booked from JobPilot" })}`;
+  const gcal = `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: `Call: ${reply.subject.replace(/^re:\s*/i, "")}`, dates: `${fmt(start)}/${fmt(end)}`, add: reply.fromEmail, details: "Booked from Miso" })}`;
   res.json({ calCom: config.CAL_COM_LINK ?? null, googleCalendar: gcal });
 });
 

@@ -113,7 +113,7 @@ function Rail({ user, profile, onSignOut, unread, notifications, onOpenNotes, on
   const pathname = usePathname();
   return (
     <nav aria-label="Primary" className="hidden w-[52px] shrink-0 flex-col items-center gap-1 py-3 md:flex">
-      <Link href="/dashboard" aria-label="JobPilot dashboard" className="mb-3">
+      <Link href="/dashboard" aria-label="Miso dashboard" className="mb-3">
         <LogoMark className="size-7" />
       </Link>
       {RAIL.map((r) => (
@@ -331,7 +331,7 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
     const esc = (v: string) => `"${(v ?? "").replace(/"/g, '""')}"`;
     const csv = ["Company,Role,Contact,Stage,Source,Updated,Link", ...rows.map((r) => [r.company.name, r.job?.title ?? "", r.contact?.name ?? "", r.stage, r.source, r.updatedAt, r.job?.url ?? ""].map(esc).join(","))].join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `jobpilot-pipeline-${new Date().toISOString().slice(0, 10)}.csv` });
+    const a = Object.assign(document.createElement("a"), { href: url, download: `miso-pipeline-${new Date().toISOString().slice(0, 10)}.csv` });
     a.click();
     URL.revokeObjectURL(url);
     toast(`Exported ${rows.length} applications`);
@@ -355,7 +355,7 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
         <Menu className="size-4" />
       </button>
       <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-[13px] sm:flex">
-        <span className="text-muted-foreground">JobPilot</span>
+        <span className="text-muted-foreground">Miso</span>
         <span className="text-subtle-foreground">/</span>
         <span className="truncate font-medium text-foreground">{section}</span>
       </nav>
@@ -395,7 +395,7 @@ function ExtensionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
           <DialogDescription>One click on any careers page or profile finds the right email and drafts a message.</DialogDescription>
         </DialogHeader>
         <ol className="grid gap-3 text-[13px] text-secondary-foreground">
-          {["Run pnpm build:extension in the project (or use the extension/ folder as is).", "Open chrome://extensions, turn on Developer mode, and choose Load unpacked.", "Pick the extension folder, pin JobPilot, and sign in from its popup."].map((t, i) => (
+          {["Run pnpm build:extension in the project (or use the extension/ folder as is).", "Open chrome://extensions, turn on Developer mode, and choose Load unpacked.", "Pick the extension folder, pin Miso, and sign in from its popup."].map((t, i) => (
             <li key={t} className="flex gap-3">
               <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-muted text-[11px] tabular text-foreground">{i + 1}</span>
               {t}
@@ -418,7 +418,7 @@ function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Help &amp; shortcuts</DialogTitle>
-          <DialogDescription>A few things that make JobPilot faster.</DialogDescription>
+          <DialogDescription>A few things that make Miso faster.</DialogDescription>
         </DialogHeader>
         <ul className="divide-y rounded-lg border">
           {rows.map(([k, v]) => (

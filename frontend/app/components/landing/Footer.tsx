@@ -29,7 +29,7 @@ export function Footer() {
           </div>
         ))}
       </div>
-      <div className="border-t border-border/70 py-6 text-center text-[12px] text-subtle-foreground">© {new Date().getFullYear()} JobPilot</div>
+      <div className="border-t border-border/70 py-6 text-center text-[12px] text-subtle-foreground">© {new Date().getFullYear()} Miso</div>
     </footer>
   );
 }
