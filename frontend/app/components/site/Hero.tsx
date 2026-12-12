@@ -4,7 +4,7 @@ import { DitherGlobe } from "./DitherGlobe";
 export function Hero() {
   return (
     <section className="relative overflow-hidden">
-      <div className="relative z-10 flex flex-col items-center px-6 pt-[clamp(140px,18.6vw,268px)] text-center">
+      <div className="relative z-10 flex flex-col items-center px-6 pt-[clamp(72px,8.4vw,128px)] text-center">
         <h1 className="text-[clamp(32px,3.2vw,46px)] font-medium leading-[1.04] tracking-[-0.045em]">
           <span className="block text-white">Stop sending forms.</span>
           <span className="block text-[#a9a9a9]">Start conversations.</span>
