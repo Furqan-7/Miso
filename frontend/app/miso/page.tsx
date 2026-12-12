@@ -9,6 +9,7 @@ import { FollowUps } from "@/app/components/site/followups/FollowUps";
 import { Safety } from "@/app/components/site/safety/Safety";
 import { Extension } from "@/app/components/site/extension/Extension";
 import { Pricing } from "@/app/components/site/pricing/Pricing";
+import { Faq } from "@/app/components/site/faq/Faq";
 
 export const metadata: Metadata = { title: { absolute: "Miso: stop sending forms, start conversations" } };
 
@@ -37,6 +38,9 @@ export default function MisoLanding() {
         </div>
         <div id="pricing" className="scroll-mt-[80px] pb-[160px]">
           <Pricing />
+        </div>
+        <div id="faq" className="scroll-mt-[80px] pb-[160px]">
+          <Faq />
         </div>
       </main>
     </div>
