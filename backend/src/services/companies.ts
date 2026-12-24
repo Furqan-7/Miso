@@ -1,5 +1,5 @@
 import { knownTimezone, normalizeCompany, singleLine, type CompanySize } from "shared";
-import { eq, ilike, or, sql } from "drizzle-orm";
+import { and, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { getDomain } from "tldts";
 import { db, schema } from "db";
 
@@ -52,6 +52,12 @@ export function companyDomain(urlOrHost: string | null | undefined, companyName 
   const host = [main, getDomain(address)].find((d) => d && SHARED_HOSTS.has(d));
   if (host && compact(companyName) !== host.split(".")[0]) return null;
   return main;
+}
+
+/** Is this name just that of the job board or social site the address is on? */
+export function isJobBoard(url: string, name: string): boolean {
+  const main = getDomain(url.toLowerCase());
+  return main !== null && SHARED_HOSTS.has(main) && compact(name).startsWith(main.split(".")[0]);
 }
 
 /** "acme.co.uk" → "Acme", for when a web address is all we have. */
@@ -120,4 +126,15 @@ export async function findOrCreateCompany(input: CompanyInput): Promise<Company>
       .returning();
     return created;
   });
+}
+
+/** Which company does this hiring board belong to? What a user typed only counts when the board agrees. */
+export async function companyForBoard(ats: { type: string; token: string }, jobs: { company: string; companyDomain?: string | null }[], typed?: string): Promise<Company> {
+  const [linked] = await db.select().from(schema.companies).where(and(eq(schema.companies.atsType, ats.type), eq(schema.companies.atsToken, ats.token))).limit(1);
+  if (linked) return linked;
+  const own = jobs[0]?.company ?? nameFromDomain(ats.token);
+  const name = typed && sameName(typed, own) ? typed : own;
+  const company = await findOrCreateCompany({ name, domain: jobs.find((j) => j.companyDomain)?.companyDomain, atsType: ats.type, atsToken: ats.token, byUser: true });
+  const [linkedNow] = await db.update(schema.companies).set({ atsType: ats.type, atsToken: ats.token }).where(and(eq(schema.companies.id, company.id), isNull(schema.companies.atsToken))).returning();
+  return linkedNow ?? company;
 }

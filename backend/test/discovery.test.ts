@@ -476,3 +476,54 @@ describe("an email about a job", () => {
     expect(await db.select({ one: sql`1` }).from(schema.messages).where(eq(schema.messages.contactId, riya.id))).toEqual([]);
   });
 });
+
+describe("a posting opened with the Chrome extension", () => {
+  it("is read from the hiring system, not from what the form's page happens to show", async () => {
+    const user = await seeker();
+    const own = posting("formly", { title: "Backend Engineer", company: "Formly Labs" });
+    board("formly", [posting("formly", { company: "Formly Labs" }), own]);
+    const id = own.externalId.split(":")[2];
+    const formUrl = `https://job-boards.greenhouse.io/embed/job_app?for=formly&token=${id}`;
+    // Their own careers page, with the form in a frame
+    const res = await user.agent.post("/api/extension/capture").send({ url: `https://formlylabs.com/careers?gh_jid=${id}`, formUrl, kind: "job", job: { title: "Apply now" }, draft: false });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ company: { name: "Formly Labs", domain: "formlylabs.com" }, draft: null });
+    expect(await jobRow(res.body.jobId)).toMatchObject({ title: "Backend Engineer", externalId: own.externalId, source: "greenhouse", description: WORK });
+    expect(await companyRow(res.body.company.id)).toMatchObject({ atsType: "greenhouse", atsToken: "formly" });
+    expect(await jobsAt("Formly Labs")).toHaveLength(1); // only the one they opened
+    // Every address of it is that job from now on
+    for (const url of [own.url, formUrl, `https://formlylabs.com/careers?gh_jid=${id}`]) expect((await user.agent.get("/api/extension/kit").query({ url })).body.job, url).toMatchObject({ id: res.body.jobId, title: "Backend Engineer" });
+    expect((await user.agent.post("/api/extension/capture").send({ url: own.url, draft: false })).body.jobId).toBe(res.body.jobId);
+  });
+
+  it("falls back to the page when the hiring system doesn't answer, and never trusts a stranger's site for the company", async () => {
+    const user = await seeker();
+    web.down("https://boards-api.greenhouse.io/v1/boards/quietco/jobs?content=true");
+    const res = await user.agent.post("/api/extension/capture").send({ url: "https://job-boards.greenhouse.io/quietco/jobs/77", job: { title: "Data Engineer", description: WORK }, draft: false });
+    expect(res.body.company.name).toBe("Quietco");
+    expect(await jobRow(res.body.jobId)).toMatchObject({ title: "Data Engineer", source: "extension" });
+    // A job site that shows Quietly Inc's form is not Quietly Inc's own site
+    const own = posting("quietly", { company: "Quietly" });
+    board("quietly", [own]);
+    const id = own.externalId.split(":")[2];
+    const other = await user.agent.post("/api/extension/capture").send({ url: "https://talentboard.dev/jobs/9", formUrl: `https://boards.greenhouse.io/embed/job_app?for=quietly&token=${id}`, draft: false });
+    expect(other.body.company).toMatchObject({ name: "Quietly", domain: null });
+    // Nothing to call the job by: no job rather than one named "Careers"
+    const nameless = await user.agent.post("/api/extension/capture").send({ url: "https://hushco.dev/careers", formUrl: "https://boards.greenhouse.io/embed/job_app?for=hushco&token=5", kind: "job", title: "Careers | Hushco", job: { company: "Hushco" }, draft: false });
+    expect(nameless.body).toMatchObject({ company: { name: "Hushco", domain: "hushco.dev" }, jobId: null });
+  });
+
+  it("a job site's address is never the company's", async () => {
+    const user = await seeker();
+    const capture = async (o: object) => (await user.agent.post("/api/extension/capture").send({ draft: false, ...o })).body.company;
+    const job = { title: "Frontend Engineer", description: WORK };
+    expect(await capture({ url: "https://talentboard.dev/openings/12", job: { ...job, company: "Harborline" } })).toMatchObject({ name: "Harborline", domain: null });
+    // The posting itself says where the company lives, or the page is on the company's site
+    expect(await capture({ url: "https://talentboard.dev/openings/13", job: { ...job, company: "Harborline Two" }, companyWebsite: "https://www.harborline-two.com/about" })).toMatchObject({ domain: "harborline-two.com" });
+    expect(await capture({ url: "https://jobs.harborthree.dev/openings/1", job: { ...job, company: "Harborthree" } })).toMatchObject({ name: "Harborthree", domain: "harborthree.dev" });
+    expect(await capture({ url: "https://harborfour.dev/openings/1", job })).toMatchObject({ name: "Harborfour", domain: "harborfour.dev" });
+    // The board's own name on the page is not the company that's hiring
+    for (const [url, company] of [["https://in.indeed.com/viewjob?jk=1", "Indeed"], ["https://www.naukri.com/job-listings-9", "Naukri.com"]])
+      expect((await user.agent.post("/api/extension/capture").send({ url, kind: "job", job: { ...job, company }, draft: false })).status, company).toBe(400);
+  });
+});

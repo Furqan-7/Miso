@@ -1,8 +1,9 @@
 import { contactPriority } from "shared";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import type { SessionUser } from "../lib/auth";
 import { db, schema } from "db";
 import { notFound } from "../lib/errors";
+import { likeText } from "../lib/sql";
 import { readResume } from "../lib/storage";
 import { atsRef } from "../ingest/jobCheck";
 import { logEvent, upsertApplication } from "./applications";
@@ -114,22 +115,54 @@ export async function resumeFileFor(user: SessionUser, jobId?: string | null): P
   return file ? { file, name, tailored: false } : null;
 }
 
+/** Parts of an address that only say where the visitor came from. */
+const TRACKING = /^(?:utm_\w+|utm|gh_src|lever-\w+|src|source|ref|referr?er|fbclid|gclid|trk|refid|trackingid|embed)$/i;
+/** Parts that pick one posting on a page that shows them all. */
+const PICKS = /(?:^|&)[^=&]*(?:id|job|posting|position|opening|vacancy|slug|req)[^=&]*=/i;
+
+interface PageKey {
+  path: string;
+  query: string;
+  like: string;
+  /** On a hiring system: which one, whose board if the address says so, and the posting's number there */
+  board?: { system: string; token?: string; id: string };
+}
+
+/** What stays the same when the same posting is opened from another link, or on its form's own page. */
+function pageKey(url: string): PageKey {
+  const u = new URL(url);
+  const number = (system: string, id: string, token?: string): PageKey => ({ path: `${system}:${id.toLowerCase()}`, query: "", like: `%${id}%`, board: { system, id, token: token?.toLowerCase() } });
+  const ref = atsRef({ externalId: null, url, sources: [] });
+  if (ref) return number(ref.type, ref.id, ref.token);
+  const jid = u.searchParams.get("gh_jid"); // a Greenhouse posting on the company's own site
+  if (jid && /^\d+$/.test(jid)) return number("greenhouse", jid);
+  const seen = /(?:^|\.)linkedin\.com$/.test(u.hostname) ? (u.searchParams.get("currentJobId") ?? u.pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)/)?.[1]) : null;
+  if (seen && /^\d+$/.test(seen)) return number("linkedin", seen);
+  const path = `${u.origin}${u.pathname.replace(/\/(?:apply|application)\/?$/, "")}`.replace(/\/$/, "");
+  const query = [...u.searchParams].filter(([k]) => !TRACKING.test(k)).map(([k, v]) => `${k}=${v}`).sort().join("&");
+  return { path, query, like: likeText(path) };
+}
+
 /** Which job is this page? By its number on the hiring system, else by the address we saved. */
 export async function jobAt(url: string): Promise<typeof schema.jobs.$inferSelect | null> {
-  const ref = atsRef({ externalId: null, url, sources: [] });
-  if (ref) {
-    const prefix = ref.type === "greenhouse" ? "gh" : ref.type;
-    const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.externalId, `${prefix}:${ref.token}:${ref.id}`)).limit(1);
-    if (job) return job;
-  }
-  const page = new URL(url);
-  page.hash = "";
-  const bare = `${page.origin}${page.pathname.replace(/\/(?:apply|application)\/?$/, "")}`.replace(/\/$/, "");
-  const [job] = await db
+  const { jobs } = schema;
+  const page = pageKey(url);
+  const system = page.board?.system === "greenhouse" ? "gh" : page.board?.system;
+  const rows = await db
     .select()
-    .from(schema.jobs)
-    .where(sql`exists (select 1 from jsonb_array_elements(${schema.jobs.sources}) s where rtrim(split_part(s->>'url', '?', 1), '/') = ${bare} or s->>'url' = ${page.toString()})`)
-    .orderBy(desc(schema.jobs.createdAt))
-    .limit(1);
-  return job ?? null;
+    .from(jobs)
+    .where(or(system ? like(jobs.externalId, `${system}:%:${page.board!.id}`) : undefined, sql`exists (select 1 from jsonb_array_elements(${jobs.sources}) s where s->>'url' like ${page.like})`))
+    .orderBy(desc(jobs.createdAt))
+    .limit(500);
+  const samePlace = (k: Pick<PageKey, "path" | "board">) => k.path === page.path && (!k.board?.token || !page.board?.token || k.board.token === page.board.token);
+  const here = rows
+    .map((job) => {
+      const ref = atsRef({ ...job, sources: [] });
+      const own = ref ? [{ path: `${ref.type}:${ref.id.toLowerCase()}`, query: "", board: { system: ref.type, id: ref.id, token: ref.token.toLowerCase() } }] : [];
+      return { job, keys: [...own, ...[job.url, ...job.sources.map((s) => s.url)].filter((x) => URL.canParse(x)).map(pageKey)].filter(samePlace) };
+    })
+    .filter((x) => x.keys.length > 0);
+  // Some sites show every posting at one address and tell them apart after the question mark
+  const same = here.find((x) => x.keys.some((k) => k.query === page.query)) ?? (PICKS.test(page.query) ? undefined : here.find((x) => x.keys.some((k) => !k.query)));
+  return same?.job ?? null;
 }

@@ -235,6 +235,22 @@ describe("apply and write to the hiring manager together", () => {
     for (const url of ["https://job-boards.greenhouse.io/findme/jobs/987?gh_src=abc#app", "https://boards.greenhouse.io/findme/jobs/987/"]) expect((await jobAt(url))?.id, url).toBe(own.id);
     for (const url of ["https://careers.findme.dev/jobs/12", "https://careers.findme.dev/jobs/12/apply?x=1", "https://careers.findme.dev/jobs/12?ref=x#top"]) expect((await jobAt(url))?.id, url).toBe(page.id);
     for (const url of ["https://careers.findme.dev/jobs/1", "https://careers.findme.dev/jobs/123", "https://boards.greenhouse.io/other/jobs/987"]) expect(await jobAt(url), url).toBeNull();
+    // The form in a frame on the company's own site, and the page around it
+    for (const url of ["https://boards.greenhouse.io/embed/job_app?for=findme&token=987", "https://job-boards.greenhouse.io/embed/job_app?token=987&for=findme", "https://findme.dev/careers?gh_jid=987&gh_src=x"]) expect((await jobAt(url))?.id, url).toBe(own.id);
+  });
+
+  it("tells postings apart that share one address", async () => {
+    const { company } = await person();
+    const saved = (url: string) => job(company.id, company.name, { url, externalId: `extension:${url}`, sources: [{ source: "extension", url }] });
+    const [five, six, seen, plain] = [await saved("https://many.dev/careers?job=5"), await saved("https://many.dev/careers?job=6&utm_source=x"), await saved("https://www.linkedin.com/jobs/view/4001"), await saved("https://one.dev/openings/designer")];
+    const at = async (url: string) => (await jobAt(url))?.id ?? null;
+    expect(await at("https://many.dev/careers?ref=a&job=5")).toBe(five.id);
+    expect(await at("https://many.dev/careers?job=6")).toBe(six.id);
+    expect(await at("https://www.linkedin.com/jobs/search/?currentJobId=4001&keywords=react")).toBe(seen.id);
+    expect(await at("https://in.linkedin.com/jobs/view/frontend-engineer-at-many-4001/")).toBe(seen.id);
+    expect(await at("https://one.dev/openings/designer/apply?utm_medium=mail&lang=en")).toBe(plain.id);
+    // The page that lists them all is none of them, and neither is one we never saw
+    for (const url of ["https://many.dev/careers", "https://many.dev/careers?job=7", "https://www.linkedin.com/jobs/search/?currentJobId=4002", "https://one.dev/openings/designer?job_id=9", "https://one.dev/openings/design%"]) expect(await at(url), url).toBeNull();
   });
 });
 

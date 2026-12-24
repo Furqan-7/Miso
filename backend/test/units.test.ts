@@ -69,6 +69,10 @@ describe("job source parsers", () => {
     expect(detectAts("https://jobs.lever.co/netflix")).toEqual({ type: "lever", token: "netflix" });
     expect(detectAts("https://jobs.ashbyhq.com/Linear")).toEqual({ type: "ashby", token: "linear" });
     expect(detectAts("https://example.com/careers")).toBeNull();
+    // Forms and boards shown inside a company's own site
+    for (const url of ["https://boards.greenhouse.io/embed/job_app?for=acme&token=123", "https://job-boards.greenhouse.io/embed/job_app?token=123&for=acme", "https://boards.greenhouse.io/embed/job_board/js?for=acme", 'href="https://boards.greenhouse.io/embed/job_board?b=x&amp;for=acme"']) expect(detectAts(url), url).toEqual({ type: "greenhouse", token: "acme" });
+    expect(detectAts("https://boards.greenhouse.io/embed/job_app?token=123")).toBeNull();
+    expect(detectAts("https://job-boards.greenhouse.io/embedded/jobs/1")).toEqual({ type: "greenhouse", token: "embedded" });
     expect(parseSalary("₹6 LPA - ₹9 LPA")).toEqual({ min: 600000, max: 900000, currency: "INR" });
   });
 });

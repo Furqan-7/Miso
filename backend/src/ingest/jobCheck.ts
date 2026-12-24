@@ -3,7 +3,7 @@ import { db, schema } from "db";
 import { mapLimit } from "../lib/async";
 import { getJson, httpFetch, HttpStatusError, readLimited, stripHtml } from "../lib/http";
 import { logger } from "../lib/logger";
-import { detectAts, fetchAts } from "./sources";
+import { detectAts, fetchAts, type RawJob } from "./sources";
 
 type Job = typeof schema.jobs.$inferSelect;
 /** unknown = we couldn't tell, which never counts as closed */
@@ -23,10 +23,21 @@ export function atsRef(job: Pick<Job, "externalId" | "url" | "sources">): AtsRef
   if (m) return { type: m[1] === "gh" ? "greenhouse" : m[1], token: m[2], id: m[3] };
   for (const url of [job.url, ...job.sources.map((s) => s.url)]) {
     const board = detectAts(url);
-    const id = board && (url.match(/\/jobs\/(\d+)/) ?? url.match(/[?&]gh_jid=(\d+)/) ?? url.match(/\/([0-9a-f]{8}-[0-9a-f-]{27})/i) ?? url.match(/\/j\/([A-Z0-9]+)/i))?.[1];
+    const id = board && (url.match(/\/jobs\/(\d+)/) ?? url.match(/[?&](?:gh_jid|token)=(\d+)/) ?? url.match(/\/([0-9a-f]{8}-[0-9a-f-]{27})/i) ?? url.match(/\/j\/([A-Z0-9]+)/i))?.[1];
     if (board && id) return { ...board, id };
   }
   return null;
+}
+
+/** One posting as the hiring system itself describes it, or null when it isn't there or we can't tell. */
+export async function readPosting(url: string): Promise<RawJob | null> {
+  const ref = atsRef({ externalId: null, url, sources: [] });
+  if (!ref) return null;
+  try {
+    return (await fetchAts(ref.type, ref.token)).find((j) => atsRef({ ...j, sources: [] })?.id.toLowerCase() === ref.id.toLowerCase()) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Boards we read in the last ten minutes, so checking fifty jobs at one company is one request. */

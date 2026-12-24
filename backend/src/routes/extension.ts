@@ -8,9 +8,10 @@ import { me } from "../lib/auth";
 import { badRequest, HttpError, notFound } from "../lib/errors";
 import { stripHtml } from "../lib/http";
 import { addUserJobs } from "../ingest";
+import { readPosting } from "../ingest/jobCheck";
 import { detectAts } from "../ingest/sources";
 import { applyKit, bestContact, formFields, jobAt, markApplied, resumeFileFor } from "../services/applyKit";
-import { companyDomain, findOrCreateCompany, nameFromDomain, type Company } from "../services/companies";
+import { companyDomain, companyForBoard, domainFitsName, findOrCreateCompany, isJobBoard, nameFromDomain, type Company } from "../services/companies";
 import { contactsFor, type Contact } from "../services/contacts";
 import { addContact, findPeople } from "../services/people";
 import { draftEmail, type Message } from "../services/sequencer";
@@ -22,26 +23,39 @@ export const extensionRouter = Router();
 const PageUrl = z.url({ protocol: /^https?$/ }).max(2000);
 const Capture = z.object({
   url: PageUrl,
+  /** The application form's own address, when the company's site shows it in a frame. */
+  formUrl: PageUrl.optional(),
   title: z.string().max(1000).default(""),
   text: z.string().max(200_000).default(""),
   kind: z.enum(["auto", "job", "profile", "company"]).default("auto"),
   person: z.object({ name: z.string().max(300), title: z.string().max(500).optional(), company: z.string().max(300).optional() }).optional(),
-  job: z.object({ title: z.string().max(500), company: z.string().max(300), location: z.string().max(500).optional(), description: z.string().max(100_000).optional() }).optional(),
+  job: z.object({ title: z.string().max(500).optional(), company: z.string().max(300).optional(), location: z.string().max(500).optional(), description: z.string().max(100_000).optional() }).optional(),
   companyWebsite: z.string().max(500).optional(),
+  /** false = just save the job */
   draft: z.boolean().default(true),
 });
 
+const jobById = async (id: string | undefined) => (id ? ((await db.select().from(schema.jobs).where(eq(schema.jobs.id, id)))[0] ?? null) : null);
+
 const isOn = (host: string, ...sites: string[]) => sites.some((s) => host === s || host.endsWith(`.${s}`));
+
+/** The page's own site, when it's this company's. A job site shows other people's openings, and nobody works at its address. */
+function ownSite(pageUrl: string, name: string): string | null {
+  const domain = companyDomain(pageUrl, name);
+  return domain && (!name || domainFitsName(domain, name)) ? domain : null;
+}
 
 /** Whose page is this? The hiring system's own link to a company comes first, then the name on the page, then the site. */
 async function companyOf(page: z.output<typeof Capture>): Promise<Company> {
   const { companies: c } = schema;
-  const ats = detectAts(page.url);
+  const ats = detectAts(page.formUrl ?? page.url);
   const [linked] = ats ? await db.select().from(c).where(and(eq(c.atsType, ats.type), eq(c.atsToken, ats.token))).limit(1) : [];
   if (linked && !page.person) return linked;
-  const named = singleLine(page.job?.company || page.person?.company || "", 120);
-  const domain = companyDomain(page.companyWebsite, named) ?? companyDomain(page.url, named);
-  const name = named || (ats ? nameFromDomain(ats.token) : domain ? nameFromDomain(domain) : "");
+  const told = singleLine(page.job?.company || page.person?.company || "", 120);
+  // A job board puts its own name on every page: "Indeed" isn't the one hiring
+  const named = (told && !page.person && isJobBoard(page.url, told) ? "" : told) || (ats ? nameFromDomain(ats.token) : "");
+  const domain = companyDomain(page.companyWebsite, named) ?? ownSite(page.url, named);
+  const name = named || (domain ? nameFromDomain(domain) : "");
   if (!name) throw badRequest("We can't tell which company this page is about. Add it in Miso by hand.");
   return findOrCreateCompany({ name, domain, byUser: true });
 }
@@ -55,26 +69,35 @@ extensionRouter.post("/capture", async (req, res) => {
   const page = Capture.parse(req.body);
   const { hostname, pathname } = new URL(page.url);
   const linkedin = isOn(hostname, "linkedin.com");
-  let job = page.person ? null : await jobAt(page.url);
+  const at = page.formUrl ?? page.url;
+  let job = page.person ? null : ((await jobAt(at)) ?? (page.formUrl ? await jobAt(page.url) : null));
+  // The hiring system's own words are better than what an application form's page happens to show
+  const posting = job || page.person ? null : await readPosting(at);
+  if (posting) posting.companyDomain ??= ownSite(page.url, posting.company);
   const [known] = job?.companyId ? await db.select().from(schema.companies).where(eq(schema.companies.id, job.companyId)) : [];
-  const company = known ?? (await companyOf(page));
+  const company = known ?? (posting ? await companyForBoard(detectAts(at)!, [posting], page.job?.company) : await companyOf(page));
 
-  const boardFrontPage = detectAts(page.url) !== null && pathname.split("/").filter(Boolean).length < 2;
-  if (!job && !page.person && !boardFrontPage && (page.job || page.kind === "job")) {
+  // A form in a frame says nothing about itself: the page around it may be called just "Careers"
+  const jobTitle = page.job?.title || (page.kind === "job" && !page.formUrl ? page.title.split(/[|–-]/)[0].trim() : "");
+  const boardFrontPage = detectAts(at) !== null && new URL(at).pathname.split("/").filter(Boolean).length < 2;
+  if (posting) {
+    const { jobs } = await addUserJobs(user.id, [{ ...posting, company: company.name, companyDomain: company.domain ?? posting.companyDomain }]);
+    job = await jobById(jobs[0]?.id);
+  } else if (!job && !page.person && !boardFrontPage && jobTitle) {
     const source = linkedin ? "linkedin" : isOn(hostname, "wellfound.com", "angel.co") ? "wellfound" : "extension";
     const { jobs } = await addUserJobs(user.id, [
       {
         source,
         externalId: `${source}:${page.url}`,
         url: page.url,
-        title: page.job?.title || page.title.split(/[|–-]/)[0].trim(),
+        title: jobTitle,
         company: company.name,
         companyDomain: company.domain,
         location: page.job?.location,
         description: page.job?.description ?? stripHtml(page.text).slice(0, 20_000),
       },
     ]);
-    job = jobs[0] ? ((await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobs[0].id)))[0] ?? null) : null;
+    job = await jobById(jobs[0]?.id);
   }
 
   let contacts = await contactsFor(user.id, company.id);
@@ -87,7 +110,7 @@ extensionRouter.post("/capture", async (req, res) => {
     contacts = [saved, ...contacts.filter((c) => c.id !== saved.id && c.name !== saved.name)];
     target = saved;
   } else {
-    if (!contacts.length && company.domain && !config.OFFLINE) {
+    if (page.draft && !contacts.length && company.domain && !config.OFFLINE) {
       await spendQuota(user, "ai_actions");
       ({ contacts, note } = await findPeople(company, user));
     }

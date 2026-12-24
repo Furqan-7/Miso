@@ -475,7 +475,7 @@ function ExtensionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
           <DialogDescription>On a careers page it saves the job, finds who to email and fills in the application form. You press submit.</DialogDescription>
         </DialogHeader>
         <ol className="grid gap-3 text-[13px] text-secondary-foreground">
-          {["Run pnpm build:extension in the project (or use the extension/ folder as is).", "Open chrome://extensions, turn on Developer mode, and choose Load unpacked.", "Pick the extension folder, pin Miso, and click Connect. You sign in on this site, never in the extension."].map((t, i) => (
+          {["Run pnpm build:extension in the project (or use the extension/ folder as is).", "Open chrome://extensions, turn on Developer mode, and choose Load unpacked.", "Pick the extension folder, pin Miso, click its icon and choose Sign in. You sign in on this site, never in the extension."].map((t, i) => (
             <li key={t} className="flex gap-3">
               <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-muted text-[11px] tabular text-foreground">{i + 1}</span>
               {t}

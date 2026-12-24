@@ -19,6 +19,11 @@ export class ApiError extends Error {
   }
 }
 
+// Off to the sign-in page, once: a second redirect cuts off the first, and the window the browser
+// opens for the extension's sign-in takes that for a page that failed to load
+let leaving = false;
+if (typeof window !== "undefined") window.addEventListener("pageshow", (e) => e.persisted && leaving && window.location.reload()); // back again with the Back button
+
 /** The request itself. Throws ApiError with the server's own words when it says no. */
 async function request(path: string, init: RequestInit & { json?: unknown }): Promise<Response> {
   const { json, ...rest } = init;
@@ -32,7 +37,8 @@ async function request(path: string, init: RequestInit & { json?: unknown }): Pr
   });
   if (res.ok) return res;
   if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/auth")) {
-    window.location.href = new URL(`/auth/signin?next=${encodeURIComponent(location.pathname + location.search)}`, window.location.origin).toString();
+    if (!leaving) window.location.href = new URL(`/auth/signin?next=${encodeURIComponent(location.pathname + location.search)}`, window.location.origin).toString();
+    leaving = true;
     // The page is on its way out: nothing to show, and nothing should run after this
     return new Promise(() => undefined);
   }

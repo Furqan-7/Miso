@@ -380,7 +380,8 @@ export async function fetchFundingNews(): Promise<FundingItem[]> {
 // ---------------- ATS detection from a careers URL ----------------
 export function detectAts(url: string): { type: "greenhouse" | "lever" | "ashby" | "workable"; token: string } | null {
   const u = url.toLowerCase();
-  let m = u.match(/(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_board\?for=)?([a-z0-9_-]+)/);
+  // A form shown inside a company's own site has the address greenhouse.io/embed/job_app?for=acme&token=123
+  let m = u.match(/(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/[^?\s"']*\?(?:[^\s"']*(?:&|&amp;))?for=|(?!embed\b))([a-z0-9_-]+)/);
   if (m) return { type: "greenhouse", token: m[1] };
   m = u.match(/jobs\.(?:eu\.)?lever\.co\/([a-z0-9_.-]+)/);
   if (m) return { type: "lever", token: m[1] };

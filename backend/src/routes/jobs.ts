@@ -6,7 +6,7 @@ import { me } from "../lib/auth";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
 import { likeText } from "../lib/sql";
-import { companyDomain, findOrCreateCompany, nameFromDomain, sameName, type Company } from "../services/companies";
+import { companyDomain, companyForBoard, findOrCreateCompany, nameFromDomain } from "../services/companies";
 import { contactsFor } from "../services/contacts";
 import { addUserJobs, aiMatch, ALL_SOURCES, dailyFeed, ingestJobs, runDiscovery, scoreJobsForUser, shownMatch, yearlyPay, type SourceName } from "../ingest";
 import { needsCheck, recheckJob } from "../ingest/jobCheck";
@@ -161,17 +161,6 @@ jobsRouter.post("/discover", async (req, res) => {
   const scored = await scoreJobsForUser(user.id);
   res.json({ ...result, fresh: Boolean(fresh), scored });
 });
-
-/** Which company does this hiring board belong to? What a user typed only counts when the board agrees. */
-async function companyForBoard(ats: { type: string; token: string }, jobs: RawJob[], typed?: string): Promise<Company> {
-  const [linked] = await db.select().from(schema.companies).where(and(eq(schema.companies.atsType, ats.type), eq(schema.companies.atsToken, ats.token))).limit(1);
-  if (linked) return linked;
-  const own = jobs[0]?.company ?? nameFromDomain(ats.token);
-  const name = typed && sameName(typed, own) ? typed : own;
-  const company = await findOrCreateCompany({ name, domain: jobs.find((j) => j.companyDomain)?.companyDomain, atsType: ats.type, atsToken: ats.token, byUser: true });
-  const [linkedNow] = await db.update(schema.companies).set({ atsType: ats.type, atsToken: ats.token }).where(and(eq(schema.companies.id, company.id), isNull(schema.companies.atsToken))).returning();
-  return linkedNow ?? company;
-}
 
 /** Track a company's careers page: detects Greenhouse/Lever/Ashby/Workable and pulls its jobs. */
 jobsRouter.post("/track-careers-page", async (req, res) => {
