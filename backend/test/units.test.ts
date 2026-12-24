@@ -128,6 +128,14 @@ describe("misc", () => {
   it("strips html", () => {
     expect(stripHtml("<p>Hello&nbsp;<b>world</b></p><script>x</script>")).toBe("Hello world");
   });
+  it.each([
+    ["We&rsquo;re hiring R&amp;D &ndash; caf&eacute;, Z&uuml;rich &amp; &Oslash;rsted", "We\u2019re hiring R&D – café, Zürich & Ørsted"],
+    ["Zepto&#8217;s &#x2018;big&#x2019; round &#8212; &#8377;500", "Zepto\u2019s \u2018big\u2019 round — ₹500"],
+    ["don&#146;t &#147;move&#148;", "don\u2019t \u201cmove\u201d"], // old Windows numbers
+    ["a&#160;b&#xa0;c\u00a0d", "a b c d"],
+    ["&amp;lt;b&amp;gt; stays &amp;copy;", "&lt;b&gt; stays &copy;"], // decoded once, not twice
+    ["https://x.dev/?a=1&copy=2 &toString; &nothing; &#0;&#xD800;&#99999999;", "https://x.dev/?a=1&copy=2 &toString; &nothing; &#99999999;"],
+  ])("reads characters written as codes: %s", (html, text) => expect(stripHtml(html)).toBe(text));
   it("infers writing style without AI", () => {
     expect(heuristicStyle("Hey! Super excited about this. Thanks,\nAsha").formality).toBe("casual");
   });

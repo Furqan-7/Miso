@@ -1,13 +1,15 @@
 import { annualPay, dedupeKey, detectScam, detectWorkMode, inferPayPeriod, newsIsAbout, scoreJob, singleLine, type ProfileForMatching, type TargetRole } from "shared";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { mapLimit } from "../lib/async";
 import { aiStructured } from "../lib/llm";
 import { db, schema } from "db";
+import { pgCode } from "../lib/errors";
 import { httpUrl } from "../lib/http";
 import { logger } from "../lib/logger";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
 import { findOrCreateCompany, type Company } from "../services/companies";
+import { jobFor, openTo, type Job } from "../services/jobs";
 import { notifyOnce } from "../services/notify";
 import { spendQuota, type PlanUser } from "../services/usage";
 import { closeMissing } from "./jobCheck";
@@ -27,7 +29,6 @@ import {
   type RawJob,
 } from "./sources";
 
-export type Job = typeof schema.jobs.$inferSelect;
 type JobPatch = Partial<typeof schema.jobs.$inferInsert>;
 
 const DAY = 86_400_000;
@@ -69,11 +70,11 @@ function factsOf(r: RawJob, description = r.description) {
 
 /** What a second sighting of a job tells us. Null = nothing new except that it's still there. */
 function mergeInto(old: Job, r: RawJob, now: Date, stillListed: Set<string>): JobPatch | null {
+  // Somebody's copy of a page never changes what everybody sees
+  if (isUserSource(r.source) && !old.addedByUserId) return null;
   const patch: JobPatch = {};
   if (!old.sources.some((s) => s.url === r.url)) patch.sources = [...old.sources, { source: r.source, url: r.url }].slice(-20);
-  // Somebody's copy of a page never changes what we read at the source, and reading the source beats every copy
-  if (isUserSource(r.source) && !isUserSource(old.source)) return Object.keys(patch).length ? patch : null;
-  const trust = (source: string) => (isWholeBoard(source) ? 2 : isUserSource(source) ? 0 : 1);
+  const trust = (source: string) => (isWholeBoard(source) ? 1 : 0);
   const sameBoard = isWholeBoard(r.source) && old.source === r.source;
   if (trust(r.source) > trust(old.source)) Object.assign(patch, { source: r.source, externalId: r.externalId, url: r.url, title: r.title, ...factsOf(r) });
   else if (sameBoard ? r.description.slice(0, 30000) !== old.description : trust(r.source) === trust(old.source) && r.description.length > old.description.length) Object.assign(patch, factsOf(r));
@@ -91,9 +92,14 @@ function mergeInto(old: Job, r: RawJob, now: Date, stillListed: Set<string>): Jo
   return Object.keys(patch).length ? patch : null;
 }
 
-/** Upsert raw jobs: dedupe across platforms, attach companies, compute scam signals, notice reposts. */
-export async function ingestJobs(raw: RawJob[], now = new Date()): Promise<IngestResult> {
+/**
+ * Upsert raw jobs: dedupe across platforms, attach companies, compute scam signals, notice reposts. What we
+ * read at a source is the same for everybody; what `addedBy` typed in or captured stays theirs, until we
+ * read the same job ourselves. `landed` says which job each posting turned out to be.
+ */
+async function store(raw: RawJob[], now: Date, addedBy?: string) {
   const result: IngestResult = { received: raw.length, inserted: 0, merged: 0, jobIds: [], updatedIds: [] };
+  const landed: { id: string; url: string }[] = [];
   const jobs = raw.flatMap((r) => {
     const [title, company, url] = [singleLine(r.title ?? "", 200), singleLine(r.company ?? "", 120), httpUrl(r.url)];
     return title && company && url ? [{ ...r, title, company, url, description: (r.description ?? "").replace(/\u0000/g, "") }] : [];
@@ -106,68 +112,110 @@ export async function ingestJobs(raw: RawJob[], now = new Date()): Promise<Inges
       .select({ job: schema.jobs, domain: schema.companies.domain })
       .from(schema.jobs)
       .leftJoin(schema.companies, eq(schema.jobs.companyId, schema.companies.id))
-      .where(inArray(schema.jobs.dedupeKey, [...new Set(batch.flatMap((r) => [keyOf(r), ownKey(r)]).filter((k): k is string => k !== null))]));
-    const known = new Map(found.map((f) => [f.job.dedupeKey, f]));
+      .where(inArray(schema.jobs.dedupeKey, [...new Set(batch.flatMap((r) => [keyOf(r), ownKey(r)]).filter((k): k is string => k !== null))]))
+      .orderBy(asc(schema.jobs.createdAt));
+    const known = new Map<string, typeof found>();
+    for (const f of found) known.set(f.job.dedupeKey, [...(known.get(f.job.dedupeKey) ?? []), f]);
     const seen = { anywhere: new Set<string>(), onBoard: new Set<string>() };
     for (const r of batch) {
+      const typed = isUserSource(r.source);
+      // The job everybody sees, else this user's own copy. What we read ourselves takes over anybody's copy
+      const find = (key: string) => {
+        const rows = known.get(key) ?? [];
+        return rows.find((f) => !f.job.addedByUserId) ?? rows.find((f) => f.job.addedByUserId === addedBy) ?? (typed ? undefined : rows[0]);
+      };
       let key = keyOf(r);
       const special = ownKey(r);
-      const byName = known.get(key);
-      if (special && (known.has(special) || (byName?.domain && byName.domain !== r.companyDomain))) key = special;
-      const hit = known.get(key);
-      if (hit) {
-        const old = hit.job;
-        if (!isUserSource(r.source)) seen.anywhere.add(old.id);
-        if (isWholeBoard(r.source)) seen.onBoard.add(old.id);
-        const patch = mergeInto(old, r, now, stillListed);
-        if (!patch) continue;
-        const [row] = await db.update(schema.jobs).set(patch).where(eq(schema.jobs.id, old.id)).returning();
-        known.set(key, { ...hit, job: row });
-        if (patch.sources) result.merged++;
-        if (Object.keys(patch).some((k) => k !== "sources")) result.updatedIds.push(old.id);
+      const byName = find(key);
+      if (special && (find(special) || (byName?.domain && byName.domain !== r.companyDomain))) key = special;
+      const hit = find(key);
+      const settle = (job: Job, domain: string | null) => {
+        known.set(key, [...(known.get(key) ?? []).filter((f) => f.job.id !== job.id), { job, domain }]);
+        landed.push({ id: job.id, url: r.url });
+      };
+      const copyOf = hit && !typed ? hit.job.addedByUserId : null;
+      if (hit && !copyOf) {
+        if (!typed) seen.anywhere.add(hit.job.id);
+        if (isWholeBoard(r.source)) seen.onBoard.add(hit.job.id);
+        const patch = mergeInto(hit.job, r, now, stillListed);
+        const [row] = patch ? await db.update(schema.jobs).set(patch).where(eq(schema.jobs.id, hit.job.id)).returning() : [hit.job];
+        settle(row, hit.domain);
+        if (patch?.sources) result.merged++;
+        if (Object.keys(patch ?? {}).some((k) => k !== "sources")) result.updatedIds.push(row.id);
         continue;
       }
-      const company = await findOrCreateCompany({ name: r.company, domain: r.companyDomain, location: r.location, byUser: isUserSource(r.source) });
-      const [row] = await db
-        .insert(schema.jobs)
-        .values({
-          source: r.source,
-          externalId: r.externalId,
-          url: r.url,
-          title: r.title,
-          companyName: r.company,
-          companyId: company.id,
-          tags: (r.tags ?? []).slice(0, 20),
-          postedAt: r.postedAt && !Number.isNaN(r.postedAt.getTime()) && r.postedAt <= now ? r.postedAt : null,
-          dedupeKey: key,
-          sources: [{ source: r.source, url: r.url }],
-          isHiringPost: Boolean(r.isHiringPost),
-          lastSeenAt: now,
-          checkedAt: isWholeBoard(r.source) ? now : null,
-          openAt: isWholeBoard(r.source) ? now : null,
-          ...factsOf(r),
-        })
-        .onConflictDoNothing()
-        .returning();
-      if (row) {
-        known.set(key, { job: row, domain: company.domain });
-        result.inserted++;
-        result.jobIds.push(row.id);
+      const company = await findOrCreateCompany({ name: r.company, domain: r.companyDomain, location: r.location, byUser: typed });
+      const values = {
+        source: r.source,
+        externalId: r.externalId,
+        url: r.url,
+        title: r.title,
+        companyName: r.company,
+        companyId: company.id,
+        tags: (r.tags ?? []).slice(0, 20),
+        postedAt: r.postedAt && !Number.isNaN(r.postedAt.getTime()) && r.postedAt <= now ? r.postedAt : null,
+        dedupeKey: key,
+        sources: [{ source: r.source, url: r.url }],
+        addedByUserId: typed ? (addedBy ?? null) : null,
+        isHiringPost: Boolean(r.isHiringPost),
+        lastSeenAt: now,
+        checkedAt: isWholeBoard(r.source) ? now : null,
+        openAt: isWholeBoard(r.source) ? now : null,
+        ...factsOf(r),
+      };
+      // Somebody typed in this very job: all of it makes way for what the source says, and only they keep their
+      // page. With another company of that name behind it, theirs stays as it is
+      if (hit && copyOf && hit.job.companyId === company.id) {
+        const [row] = await db
+          .update(schema.jobs)
+          .set({ ...values, closedAt: null })
+          .where(eq(schema.jobs.id, hit.job.id))
+          .returning()
+          .catch((e) => {
+            if (pgCode(e) !== "23505") throw e;
+            return []; // stored a moment ago: picked up below
+          });
+        if (row) {
+          await db.update(schema.jobMatches).set({ ownUrls: hit.job.sources.map((s) => s.url) }).where(and(eq(schema.jobMatches.jobId, row.id), eq(schema.jobMatches.userId, copyOf)));
+          settle(row, company.domain);
+          result.merged++;
+          result.updatedIds.push(row.id);
+          continue;
+        }
       }
+      const [made] = await db.insert(schema.jobs).values(values).onConflictDoNothing().returning();
+      const { dedupeKey: k, addedByUserId: owner } = schema.jobs;
+      const row = made ?? (await db.select().from(schema.jobs).where(and(eq(k, key), values.addedByUserId ? eq(owner, values.addedByUserId) : isNull(owner))))[0];
+      if (row) settle(row, company.domain);
+      if (!made) continue;
+      result.inserted++;
+      result.jobIds.push(made.id);
     }
     if (seen.anywhere.size) await db.update(schema.jobs).set({ lastSeenAt: now }).where(inArray(schema.jobs.id, [...seen.anywhere]));
     if (seen.onBoard.size) await db.update(schema.jobs).set({ checkedAt: now, openAt: now }).where(inArray(schema.jobs.id, [...seen.onBoard]));
   }
-  return result;
+  return { result, landed };
 }
+
+/** Jobs we read ourselves, the same for everybody. */
+export const ingestJobs = async (raw: RawJob[], now = new Date()): Promise<IngestResult> => (await store(raw, now)).result;
 
 /** Jobs a user typed in or captured: saved, scored for them, and returned even when we had them already. */
 export async function addUserJobs(userId: string, raw: RawJob[]) {
-  const r = await ingestJobs(raw);
-  const urls = raw.flatMap((j) => httpUrl(j.url) ?? []);
-  const jobs = urls.length ? await db.select({ id: schema.jobs.id, title: schema.jobs.title }).from(schema.jobs).where(or(...urls.map((u) => sql`${schema.jobs.sources} @> ${JSON.stringify([{ url: u }])}::jsonb`))) : [];
-  await scoreJobsForUser(userId, [...new Set([...r.jobIds, ...jobs.map((j) => j.id)])]);
-  return { ...r, jobs };
+  const { result, landed } = await store(raw, new Date(), userId);
+  const ids = [...new Set(landed.map((l) => l.id))];
+  await scoreJobsForUser(userId, ids);
+  const { jobMatches: m, jobs: j } = schema;
+  const jobs = ids.length ? await db.select({ id: j.id, title: j.title, sources: j.sources }).from(j).where(inArray(j.id, ids)) : [];
+  // The page where they came across a job that we have from elsewhere
+  for (const { id, url } of landed) {
+    if (jobs.some((x) => x.id === id && x.sources.some((s) => s.url === url))) continue;
+    await db
+      .update(m)
+      .set({ ownUrls: sql`array_append(${m.ownUrls}, ${url})` })
+      .where(and(eq(m.userId, userId), eq(m.jobId, id), sql`${url} <> all(${m.ownUrls}) and cardinality(${m.ownUrls}) < 20`));
+  }
+  return { ...result, jobs: jobs.map(({ id, title }) => ({ id, title })) };
 }
 
 /** Read a company's own hiring board now: new jobs in, the ones that are gone closed. */
@@ -200,7 +248,7 @@ export async function scoreJobsForUser(userId: string, jobIds?: string[]): Promi
     .select({ job: schema.jobs, company: schema.companies })
     .from(schema.jobs)
     .leftJoin(schema.companies, eq(schema.jobs.companyId, schema.companies.id))
-    .where(jobIds ? inArray(schema.jobs.id, jobIds) : and(isNull(schema.jobs.closedAt), gte(schema.jobs.lastSeenAt, new Date(Date.now() - 60 * DAY))))
+    .where(and(openTo(userId), jobIds ? inArray(schema.jobs.id, jobIds) : and(isNull(schema.jobs.closedAt), gte(schema.jobs.lastSeenAt, new Date(Date.now() - 60 * DAY)))))
     .orderBy(desc(schema.jobs.createdAt))
     .limit(5000);
   const { jobMatches } = schema;
@@ -276,8 +324,8 @@ export const shownMatch = (m: Match): Match => ({ ...m, score: m.aiScore == null
 /** On-demand AI second opinion for one job. Kept next to our own score, so asking again can't push it up. */
 export async function aiMatch(user: PlanUser, jobId: string) {
   const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, user.id));
-  const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
-  if (!profile || !job) return null;
+  const job = await jobFor(user.id, jobId);
+  if (!profile) return null;
   const mine = and(eq(schema.jobMatches.userId, user.id), eq(schema.jobMatches.jobId, jobId));
   let [base] = await db.select().from(schema.jobMatches).where(mine);
   if (!base) {

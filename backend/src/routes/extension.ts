@@ -7,12 +7,13 @@ import { db, schema } from "db";
 import { me } from "../lib/auth";
 import { badRequest, HttpError, notFound } from "../lib/errors";
 import { stripHtml } from "../lib/http";
-import { addUserJobs } from "../ingest";
+import { addUserJobs, scoreJobsForUser } from "../ingest";
 import { readPosting } from "../ingest/jobCheck";
-import { detectAts } from "../ingest/sources";
+import { detectAts, type RawJob } from "../ingest/sources";
 import { applyKit, bestContact, formFields, jobAt, markApplied, resumeFileFor } from "../services/applyKit";
 import { companyDomain, companyForBoard, domainFitsName, findOrCreateCompany, isJobBoard, nameFromDomain, type Company } from "../services/companies";
 import { contactsFor, type Contact } from "../services/contacts";
+import { jobFor, type Job } from "../services/jobs";
 import { addContact, findPeople } from "../services/people";
 import { draftEmail, type Message } from "../services/sequencer";
 import { spendQuota } from "../services/usage";
@@ -34,8 +35,6 @@ const Capture = z.object({
   /** false = just save the job */
   draft: z.boolean().default(true),
 });
-
-const jobById = async (id: string | undefined) => (id ? ((await db.select().from(schema.jobs).where(eq(schema.jobs.id, id)))[0] ?? null) : null);
 
 const isOn = (host: string, ...sites: string[]) => sites.some((s) => host === s || host.endsWith(`.${s}`));
 
@@ -70,7 +69,7 @@ extensionRouter.post("/capture", async (req, res) => {
   const { hostname, pathname } = new URL(page.url);
   const linkedin = isOn(hostname, "linkedin.com");
   const at = page.formUrl ?? page.url;
-  let job = page.person ? null : ((await jobAt(at)) ?? (page.formUrl ? await jobAt(page.url) : null));
+  let job: Job | null = page.person ? null : ((await jobAt(user.id, at)) ?? (page.formUrl ? await jobAt(user.id, page.url) : null));
   // The hiring system's own words are better than what an application form's page happens to show
   const posting = job || page.person ? null : await readPosting(at);
   if (posting) posting.companyDomain ??= ownSite(page.url, posting.company);
@@ -78,27 +77,27 @@ extensionRouter.post("/capture", async (req, res) => {
   const company = known ?? (posting ? await companyForBoard(detectAts(at)!, [posting], page.job?.company) : await companyOf(page));
 
   // A form in a frame says nothing about itself: the page around it may be called just "Careers"
+  const add = async (posting: RawJob) => {
+    const [added] = (await addUserJobs(user.id, [posting])).jobs;
+    return added ? jobFor(user.id, added.id) : null;
+  };
   const jobTitle = page.job?.title || (page.kind === "job" && !page.formUrl ? page.title.split(/[|–-]/)[0].trim() : "");
   const boardFrontPage = detectAts(at) !== null && new URL(at).pathname.split("/").filter(Boolean).length < 2;
   if (posting) {
-    const { jobs } = await addUserJobs(user.id, [{ ...posting, company: company.name, companyDomain: company.domain ?? posting.companyDomain }]);
-    job = await jobById(jobs[0]?.id);
+    job = await add({ ...posting, company: company.name, companyDomain: company.domain ?? posting.companyDomain });
   } else if (!job && !page.person && !boardFrontPage && jobTitle) {
     const source = linkedin ? "linkedin" : isOn(hostname, "wellfound.com", "angel.co") ? "wellfound" : "extension";
-    const { jobs } = await addUserJobs(user.id, [
-      {
-        source,
-        externalId: `${source}:${page.url}`,
-        url: page.url,
-        title: jobTitle,
-        company: company.name,
-        companyDomain: company.domain,
-        location: page.job?.location,
-        description: page.job?.description ?? stripHtml(page.text).slice(0, 20_000),
-      },
-    ]);
-    job = await jobById(jobs[0]?.id);
-  }
+    job = await add({
+      source,
+      externalId: `${source}:${page.url}`,
+      url: page.url,
+      title: jobTitle,
+      company: company.name,
+      companyDomain: company.domain,
+      location: page.job?.location,
+      description: page.job?.description ?? stripHtml(page.text).slice(0, 20_000),
+    });
+  } else if (job) await scoreJobsForUser(user.id, [job.id]); // known already, but maybe not on this user's list
 
   let contacts = await contactsFor(user.id, company.id);
   let target: Contact | null = null;
@@ -142,7 +141,7 @@ extensionRouter.post("/capture", async (req, res) => {
 extensionRouter.get("/kit", async (req, res) => {
   const user = me(req);
   const { url } = z.object({ url: PageUrl }).parse(req.query);
-  const job = await jobAt(url);
+  const job = await jobAt(user.id, url);
   const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, user.id));
   if (!profile) throw notFound("Profile not found");
   const kit = job ? await applyKit(user, job.id) : null;

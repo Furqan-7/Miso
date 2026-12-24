@@ -115,7 +115,8 @@ export async function researchCompany(companyId: string): Promise<Company> {
   const html = await read(site);
   const meta: Partial<ReturnType<typeof extractMeta>> = html ? extractMeta(html) : {};
   const pageText = html ? stripHtml(html).slice(0, 6000) : "";
-  const jobs = await db.select({ title: schema.jobs.title, description: schema.jobs.description }).from(schema.jobs).where(eq(schema.jobs.companyId, companyId)).orderBy(desc(schema.jobs.createdAt)).limit(10);
+  // Everybody reads this card, so it never says what one user typed in
+  const jobs = await db.select({ title: schema.jobs.title, description: schema.jobs.description }).from(schema.jobs).where(and(eq(schema.jobs.companyId, companyId), isNull(schema.jobs.addedByUserId))).orderBy(desc(schema.jobs.createdAt)).limit(10);
   const jdText = jobs.map((j) => `${j.title}\n${j.description.slice(0, 3000)}`).join("\n\n");
   const [board, news, funding] = await Promise.all([
     html && site ? findBoard(company, html, site) : {},

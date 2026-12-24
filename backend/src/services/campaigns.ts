@@ -10,6 +10,7 @@ import { logger } from "../lib/logger";
 import type { Company } from "./companies";
 import { contactsFor, isVerified, type Contact } from "./contacts";
 import { autopilotOf, recipientBusy } from "./gate";
+import { openTo } from "./jobs";
 import { notify } from "./notify";
 import { findPeople } from "./people";
 import { applyCampaignMode, autopilotApprove, draftEmail, ownAccount, replanFollowups } from "./sequencer";
@@ -80,7 +81,7 @@ export async function campaignTargets(user: User, campaign: Pick<Campaign, "filt
       .from(schema.jobs)
       .leftJoin(schema.jobMatches, and(eq(schema.jobMatches.jobId, schema.jobs.id), eq(schema.jobMatches.userId, user.id)))
       .innerJoin(schema.companies, eq(schema.jobs.companyId, schema.companies.id))
-      .where(inArray(schema.jobs.id, f.jobIds))
+      .where(and(inArray(schema.jobs.id, f.jobIds), openTo(user.id)))
       .orderBy(sql`${schema.jobMatches.score} desc nulls last`);
   }
   const conds = [

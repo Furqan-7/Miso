@@ -90,6 +90,14 @@ describe("someone asks to be left alone", () => {
     expect((await notices(s.user)).some((n) => n.type === "opt_out")).toBe(true);
   });
 
+  it("reads an answer that has no plain text", async () => {
+    const s = await wrote();
+    mail.reply(s.email, s.sent, "<html><body><div>Hi,</div><div>Please don&rsquo;t email me again.</div><div>Riya</div></body></html>", { html: true, at: later() });
+    await s.read();
+    expect((await s.answers())[0]).toMatchObject({ category: "opted_out", body: expect.stringContaining("don\u2019t email me") });
+    expect(await blocked(s.to.email!)).toHaveLength(1);
+  });
+
   it("a guess doesn't lock anybody out for good", async () => {
     const s = await wrote();
     mail.reply(s.email, s.sent, "I'm not interested in this.", { at: later() });

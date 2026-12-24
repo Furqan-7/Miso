@@ -1,11 +1,12 @@
 import { rankProjects } from "shared";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { db, schema } from "db";
 import { notFound } from "../lib/errors";
 import { webAddress } from "../lib/http";
 import { readResume } from "../lib/storage";
+import { openTo } from "../services/jobs";
 import { publicProof } from "../services/proof";
 
 /** Pages anybody can open: the user's profile, resume and company pages, once they switched them on. */
@@ -36,7 +37,7 @@ publicRouter.get("/:slug", async (req, res) => {
   const { user, profile: p } = await visibleProfile(req.params.slug);
   // Tailored view: ?for=<jobId> puts the projects that fit that job first
   const jobId = z.uuid().safeParse(req.query.for).data;
-  const [job] = jobId ? await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId)) : [];
+  const [job] = jobId ? await db.select().from(schema.jobs).where(and(eq(schema.jobs.id, jobId), openTo(user.id))) : [];
   const projects = job ? rankProjects(p.projects, `${job.title} ${job.description}`).map((r) => r.project) : p.projects;
   res.json({
     name: user.name,

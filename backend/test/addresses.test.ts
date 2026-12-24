@@ -272,6 +272,19 @@ describe("who works there?", () => {
     expect(contacts.map((c) => [c.name, c.email])).toEqual([["Dana Whitfield", `dana@${domain}`]]);
   });
 
+  it("somebody named in a post that one user pasted goes on that user's list only", async () => {
+    const { domain, find, row, user } = await company("Kettleworks", ["dana"]);
+    const other = await newUser(app);
+    const paste = (u: { agent: typeof user.agent }, text: string) => u.agent.post("/api/jobs/import").send({ title: "Engineer", company: "Kettleworks", companyWebsite: domain, url: `https://${domain}/jobs/1`, description: text }).expect(201);
+    await paste(user, `Questions? Write to Dana Whitfield (dana@${domain}).`);
+    await paste(other, `Questions? Write to Mallory Fake (mallory@${domain}).`);
+    const { contacts } = await find();
+    expect(contacts).toMatchObject([{ name: "Dana Whitfield", email: `dana@${domain}`, emailStatus: "valid", ownerUserId: user.id }]);
+    expect(contacts).toHaveLength(1);
+    expect((await find()).contacts).toHaveLength(1); // looking again doesn't add her twice
+    expect((await other.agent.get(`/api/companies/${row.id}`)).body.contacts).toEqual([]);
+  });
+
   it("what's confirmed is never swapped for a guess, and a guess that was wrong isn't tried twice", async () => {
     const { domain, find, row } = await company("Lanternly", [], { team: "<h3>Riya Kapoor</h3><p>CEO</p><h3>Kabir Shah</h3><p>CTO</p>" });
     await colleague(row.id, { name: "Riya Kapoor", email: `riya.k@${domain}`, emailStatus: "valid", emailSource: "smtp", emailConfidence: 97 });

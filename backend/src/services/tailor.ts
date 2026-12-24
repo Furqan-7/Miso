@@ -6,6 +6,7 @@ import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
 import { aiStructured } from "../lib/llm";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
+import { jobFor } from "./jobs";
 import { resumePdf } from "./resumePdf";
 import { incrementUsage, spendQuota } from "./usage";
 
@@ -19,8 +20,7 @@ const RewordSchema = z.object({
 const withAge = (row: Row, profileChanged: Date): Tailored => ({ ...row, stale: profileChanged > row.updatedAt });
 
 async function load(user: SessionUser, jobId: string) {
-  const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
-  if (!job) throw notFound("Job not found");
+  const job = await jobFor(user.id, jobId);
   const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, user.id));
   if (!profile) throw notFound("Profile not found");
   const [row] = await db.select().from(schema.tailoredResumes).where(and(eq(schema.tailoredResumes.userId, user.id), eq(schema.tailoredResumes.jobId, jobId)));

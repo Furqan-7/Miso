@@ -1,7 +1,7 @@
 import { detectEmploymentType, detectWorkMode, type EmploymentType, type PayPeriod } from "shared";
 import { XMLParser } from "fast-xml-parser";
 import { config } from "../config";
-import { getJson, getText, stripHtml } from "../lib/http";
+import { decodeEntities, getJson, getText, stripHtml } from "../lib/http";
 import { companyDomain, domainFitsName } from "../services/companies";
 
 export interface RawJob {
@@ -26,10 +26,6 @@ export interface RawJob {
 }
 
 const isRemote = (s?: string | null) => /remote|anywhere|worldwide|distributed/i.test(s ?? "");
-
-function decodeEntities(s: string) {
-  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-}
 
 /** Parse "$120k – $150k", "₹6,00,000 - ₹9,00,000", "100000-130000 USD". */
 export function parseSalary(s?: string | null): { min: number | null; max: number | null; currency: string | null } {

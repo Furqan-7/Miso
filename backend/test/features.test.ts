@@ -243,21 +243,23 @@ describe("apply and write to the hiring manager together", () => {
   });
 
   it("finds the job behind any address of its page", async () => {
+    const user = await newUser(app);
     const { company } = await person();
     const own = await job(company.id, company.name, { source: "greenhouse", externalId: "gh:findme:987", url: "https://boards.greenhouse.io/findme/jobs/987", sources: [{ source: "greenhouse", url: "https://boards.greenhouse.io/findme/jobs/987" }] });
     const page = await job(company.id, company.name, { url: "https://careers.findme.dev/jobs/12?ref=x", sources: [{ source: "manual", url: "https://careers.findme.dev/jobs/12?ref=x" }] });
-    for (const url of ["https://job-boards.greenhouse.io/findme/jobs/987?gh_src=abc#app", "https://boards.greenhouse.io/findme/jobs/987/"]) expect((await jobAt(url))?.id, url).toBe(own.id);
-    for (const url of ["https://careers.findme.dev/jobs/12", "https://careers.findme.dev/jobs/12/apply?x=1", "https://careers.findme.dev/jobs/12?ref=x#top"]) expect((await jobAt(url))?.id, url).toBe(page.id);
-    for (const url of ["https://careers.findme.dev/jobs/1", "https://careers.findme.dev/jobs/123", "https://boards.greenhouse.io/other/jobs/987"]) expect(await jobAt(url), url).toBeNull();
+    for (const url of ["https://job-boards.greenhouse.io/findme/jobs/987?gh_src=abc#app", "https://boards.greenhouse.io/findme/jobs/987/"]) expect((await jobAt(user.id, url))?.id, url).toBe(own.id);
+    for (const url of ["https://careers.findme.dev/jobs/12", "https://careers.findme.dev/jobs/12/apply?x=1", "https://careers.findme.dev/jobs/12?ref=x#top"]) expect((await jobAt(user.id, url))?.id, url).toBe(page.id);
+    for (const url of ["https://careers.findme.dev/jobs/1", "https://careers.findme.dev/jobs/123", "https://boards.greenhouse.io/other/jobs/987"]) expect(await jobAt(user.id, url), url).toBeNull();
     // The form in a frame on the company's own site, and the page around it
-    for (const url of ["https://boards.greenhouse.io/embed/job_app?for=findme&token=987", "https://job-boards.greenhouse.io/embed/job_app?token=987&for=findme", "https://findme.dev/careers?gh_jid=987&gh_src=x"]) expect((await jobAt(url))?.id, url).toBe(own.id);
+    for (const url of ["https://boards.greenhouse.io/embed/job_app?for=findme&token=987", "https://job-boards.greenhouse.io/embed/job_app?token=987&for=findme", "https://findme.dev/careers?gh_jid=987&gh_src=x"]) expect((await jobAt(user.id, url))?.id, url).toBe(own.id);
   });
 
   it("tells postings apart that share one address", async () => {
+    const user = await newUser(app);
     const { company } = await person();
     const saved = (url: string) => job(company.id, company.name, { url, externalId: `extension:${url}`, sources: [{ source: "extension", url }] });
     const [five, six, seen, plain] = [await saved("https://many.dev/careers?job=5"), await saved("https://many.dev/careers?job=6&utm_source=x"), await saved("https://www.linkedin.com/jobs/view/4001"), await saved("https://one.dev/openings/designer")];
-    const at = async (url: string) => (await jobAt(url))?.id ?? null;
+    const at = async (url: string) => (await jobAt(user.id, url))?.id ?? null;
     expect(await at("https://many.dev/careers?ref=a&job=5")).toBe(five.id);
     expect(await at("https://many.dev/careers?job=6")).toBe(six.id);
     expect(await at("https://www.linkedin.com/jobs/search/?currentJobId=4001&keywords=react")).toBe(seen.id);

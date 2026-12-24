@@ -1,5 +1,5 @@
 import { cleanPersonName, contactPriority, isValidEmailAddress, sameCompany, singleLine, troublingNews } from "shared";
-import { and, desc, eq, exists, ilike, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, ilike, isNull, ne, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { me } from "../lib/auth";
@@ -12,12 +12,12 @@ import { contactsFor, editContact, visibleContact } from "../services/contacts";
 import { verifyEmail } from "../services/emailVerify";
 import { introsFor } from "../services/intros";
 import { ghostCheck, replyScoreOf } from "../services/jobCard";
+import { openTo } from "../services/jobs";
 import { addContact, fetchRecentPosts, findPeople, referralCandidates } from "../services/people";
 import { proofFor } from "../services/proof";
 import { researchCompany } from "../services/research";
 import { spendQuota } from "../services/usage";
 import { pullBoard, scoreJobsForUser } from "../ingest";
-import { isUserSource } from "../ingest/sources";
 
 export const companiesRouter = Router();
 
@@ -43,16 +43,15 @@ companiesRouter.get("/", async (req, res) => {
   const { companies, jobs, applications, contacts } = schema;
   const userId = me(req).id;
   const rows = await db
-    .select({ company: companies, jobs: sql<number>`(select count(*)::int from jobs j where j.company_id = ${companies.id} and j.closed_at is null)` })
+    .select({ company: companies, jobs: db.$count(jobs, and(eq(jobs.companyId, companies.id), isNull(jobs.closedAt), openTo(userId))) })
     .from(companies)
     .where(
       and(
         q ? ilike(companies.name, likeText(q)) : undefined,
         or(
-          exists(db.select({ one: sql`1` }).from(jobs).where(and(eq(jobs.companyId, companies.id), sql`${jobs.source} not in ('manual', 'extension', 'wellfound', 'linkedin')`))),
+          exists(db.select({ one: sql`1` }).from(jobs).where(and(eq(jobs.companyId, companies.id), openTo(userId)))),
           exists(db.select({ one: sql`1` }).from(applications).where(and(eq(applications.companyId, companies.id), eq(applications.userId, userId)))),
           exists(db.select({ one: sql`1` }).from(contacts).where(and(eq(contacts.companyId, companies.id), eq(contacts.createdByUserId, userId)))),
-          exists(db.select({ one: sql`1` }).from(schema.jobMatches).innerJoin(jobs, eq(schema.jobMatches.jobId, jobs.id)).where(and(eq(jobs.companyId, companies.id), eq(schema.jobMatches.userId, userId)))),
         ),
       ),
     )
@@ -72,7 +71,7 @@ companiesRouter.get("/:id", async (req, res) => {
   const user = me(req);
   const company = await getCompany(req.params.id);
   const contacts = (await contactsFor(user.id, company.id)).sort((a, b) => contactPriority(a.role, company.size) - contactPriority(b.role, company.size) || b.emailConfidence - a.emailConfidence);
-  const jobs = (await db.select().from(schema.jobs).where(eq(schema.jobs.companyId, company.id)).orderBy(sql`${schema.jobs.closedAt} is not null`, desc(schema.jobs.createdAt)).limit(40)).map((j) => {
+  const jobs = (await db.select().from(schema.jobs).where(and(eq(schema.jobs.companyId, company.id), openTo(user.id))).orderBy(sql`${schema.jobs.closedAt} is not null`, desc(schema.jobs.createdAt)).limit(40)).map((j) => {
     const g = ghostCheck(j, company);
     return { ...j, ghost: { level: g.level, summary: g.summary } };
   });
@@ -89,7 +88,7 @@ companiesRouter.get("/:id", async (req, res) => {
   res.json({
     company,
     contacts,
-    jobs: jobs.filter((j) => !isUserSource(j.source) || !j.closedAt),
+    jobs,
     funding,
     referrals: await referralCandidates(user.id, company.id, profile?.college),
     alumni: mates.flatMap((m) => m.experience.filter((e) => sameCompany(e.company, company.name)).map((e) => ({ name: m.name, title: e.title }))),

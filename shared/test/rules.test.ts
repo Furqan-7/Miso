@@ -109,6 +109,12 @@ describe("who can take a job", () => {
     ["Remote", "Our customers are based in the US. Contact us to learn more.", true],
     ["Remote, India only", "", true],
     ["Bengaluru", "", true],
+    ["Bellevue, WA", "", false],
+    ["Columbus, Ohio", "", false],
+    ["Santa Fe, New Mexico", "", false],
+    ["Kitchener, ON", "", false],
+    ["Madurai, TN", "", true], // Tamil Nadu, not Tennessee
+    ["Panaji, GA", "", true], // Goa, not Georgia
     ["Berlin", "We offer visa sponsorship.", false],
     ["New York, London, Bangalore", "", true],
     [null, "US citizens only.", false],
@@ -125,6 +131,8 @@ describe("who can take a job", () => {
   it("uses the countries the user picked over their cities, and never guesses without either", () => {
     expect(checkEligibility({ ...prefs, workCountries: ["US"] }, job("Remote (USA)")).ok).toBe(true);
     expect(checkEligibility({ ...prefs, cities: [] }, job("Remote (USA)")).ok).toBe(true);
+    expect(checkEligibility({ ...prefs, workCountries: ["MX"] }, job("Monterrey, Mexico")).ok).toBe(true);
+    expect(checkEligibility({ ...prefs, workCountries: ["MX"] }, job("Santa Fe, New Mexico")).ok).toBe(false);
   });
 
   it("caps the score of a job that isn't open to the user and says why", () => {

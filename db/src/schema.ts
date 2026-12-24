@@ -173,6 +173,8 @@ export const jobs = pgTable(
     postedAt: timestamp("posted_at", { withTimezone: true }),
     dedupeKey: text("dedupe_key").notNull(),
     sources: jsonb("sources").$type<{ source: string; url: string }[]>().notNull().default([]),
+    /** Whoever typed it in or captured it, and the only one who sees it. Empty = we read it at the source ourselves, and it's the same for everybody. */
+    addedByUserId: uuid("added_by_user_id").references(() => users.id, { onDelete: "cascade" }),
     scamScore: integer("scam_score").notNull().default(0),
     scamReasons: jsonb("scam_reasons").$type<string[]>().notNull().default([]),
     isHiringPost: boolean("is_hiring_post").notNull().default(false),
@@ -185,7 +187,13 @@ export const jobs = pgTable(
     repostCount: integer("repost_count").notNull().default(0),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("jobs_dedupe_idx").on(t.dedupeKey), index("jobs_created_idx").on(t.createdAt), index("jobs_company_idx").on(t.companyId), index("jobs_open_idx").on(t.closedAt, t.checkedAt)],
+  (t) => [
+    uniqueIndex("jobs_dedupe_idx").on(t.dedupeKey).where(sql`${t.addedByUserId} is null`),
+    uniqueIndex("jobs_own_dedupe_idx").on(t.dedupeKey, t.addedByUserId),
+    index("jobs_created_idx").on(t.createdAt),
+    index("jobs_company_idx").on(t.companyId),
+    index("jobs_open_idx").on(t.closedAt, t.checkedAt),
+  ],
 );
 
 export const jobMatches = pgTable(
@@ -203,6 +211,8 @@ export const jobMatches = pgTable(
     eligible: boolean("eligible").notNull().default(true),
     ineligibleReason: text("ineligible_reason"),
     status: text("status").$type<"new" | "saved" | "dismissed" | "applied">().notNull().default("new"),
+    /** Other pages where this user came across the job, so the extension knows it there too. */
+    ownUrls: text("own_urls").array().notNull().default(sql`'{}'::text[]`),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.jobId] }), index("job_matches_score_idx").on(t.userId, t.score)],

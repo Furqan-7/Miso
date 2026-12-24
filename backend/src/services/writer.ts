@@ -29,6 +29,7 @@ import { config } from "../config";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
 import { visibleContact } from "./contacts";
+import { jobFor } from "./jobs";
 import { incrementUsage, spendQuota, type PlanUser } from "./usage";
 
 const TONE_GUIDE: Record<Tone, string> = {
@@ -83,9 +84,8 @@ export interface ContextOptions {
 }
 
 /** What we write to somebody can only be about a job at their own company. */
-export async function jobAtCompany(jobId: string, companyId: string) {
-  const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
-  if (!job) throw notFound("Job not found");
+export async function jobAtCompany(userId: string, jobId: string, companyId: string) {
+  const job = await jobFor(userId, jobId);
   if (job.companyId && job.companyId !== companyId) throw badRequest("That job is at another company.");
   return job;
 }
@@ -101,7 +101,7 @@ export async function loadEmailContext(userId: string, to: string | { companyId:
   if (!user || !profile) throw notFound("Profile not found");
   const [company] = await db.select().from(schema.companies).where(eq(schema.companies.id, typeof to === "string" ? contact!.companyId : to.companyId));
   if (!company) throw notFound("Company not found");
-  const job = opts.jobId ? await jobAtCompany(opts.jobId, company.id) : null;
+  const job = opts.jobId ? await jobAtCompany(userId, opts.jobId, company.id) : null;
   const [application] = opts.jobId
     ? await db.select({ appliedAt: schema.applications.appliedAt }).from(schema.applications).where(and(eq(schema.applications.userId, userId), eq(schema.applications.companyId, company.id), eq(schema.applications.jobId, opts.jobId)))
     : [];

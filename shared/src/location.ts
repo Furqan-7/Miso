@@ -7,11 +7,16 @@ export function detectWorkMode(text: string): WorkMode | null {
   return null;
 }
 
-/** Country code → how it's written in job posts, plus its main tech cities. */
-const COUNTRIES: Record<string, { name: string; re: RegExp; cities?: RegExp }> = {
+/**
+ * Country code → how it's written in job posts, plus its main tech cities, its states, and state codes after a
+ * comma ("Bellevue, WA"). Codes that also mean a country or an Indian state are left out: "Madurai, TN" isn't Tennessee.
+ */
+const COUNTRIES: Record<string, { name: string; re: RegExp; cities?: RegExp; states?: RegExp; codes?: RegExp }> = {
   IN: { name: "India", re: /\bindia\b|\bpan[- ]india\b/i, cities: /\b(bangalore|bengaluru|mumbai|delhi|gurgaon|gurugram|noida|hyderabad|pune|chennai|kolkata|ahmedabad|jaipur|kochi|indore|chandigarh|coimbatore|thiruvananthapuram|trivandrum|surat|lucknow|bhubaneswar|nagpur|vadodara)\b/i },
-  US: { name: "the US", re: /\b(USA|usa|US|[Uu]nited [Ss]tates|UNITED STATES)\b|\bU\.S\.(A\.)?/, cities: /\b(san francisco|bay area|palo alto|mountain view|menlo park|sunnyvale|seattle|los angeles|san diego|denver|boulder|chicago|austin|dallas|houston|new york|nyc|brooklyn|boston|miami|atlanta|philadelphia|raleigh|portland|phoenix|salt lake city|minneapolis|detroit|nashville|washington,? d\.?c)\b/i },
-  CA: { name: "Canada", re: /\bcanada\b/i, cities: /\b(toronto|vancouver|montreal|montréal|ottawa|calgary|edmonton|waterloo|halifax|ontario|quebec|british columbia)\b/i },
+  US: { name: "the US", re: /\b(USA|usa|US|[Uu]nited [Ss]tates|UNITED STATES)\b|\bU\.S\.(A\.)?/, cities: /\b(san francisco|bay area|palo alto|mountain view|menlo park|sunnyvale|seattle|los angeles|san diego|denver|boulder|chicago|austin|dallas|houston|new york|nyc|brooklyn|boston|miami|atlanta|philadelphia|raleigh|portland|phoenix|salt lake city|minneapolis|detroit|nashville|washington,? d\.?c)\b/i,
+    states: /\b(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|wisconsin|wyoming)\b/i,
+    codes: /,\s*(?:AK|AZ|CA|CO|DC|FL|HI|IA|KS|KY|MA|MD|MI|MO|NC|ND|NH|NJ|NM|NV|NY|OH|OK|PA|RI|TX|VA|VT|WA|WI|WV|WY)\b/ },
+  CA: { name: "Canada", re: /\bcanada\b/i, cities: /\b(toronto|vancouver|montreal|montréal|ottawa|calgary|edmonton|waterloo|halifax|ontario|quebec|british columbia|alberta|manitoba|nova scotia)\b/i, codes: /,\s*(?:AB|BC|MB|NB|NS|ON|QC)\b/ },
   GB: { name: "the UK", re: /\b(united kingdom|england|scotland|wales|great britain)\b|\bUK\b/i, cities: /\b(london|manchester|edinburgh|glasgow|bristol|leeds|belfast)\b/i },
   IE: { name: "Ireland", re: /\bireland\b/i, cities: /\bdublin\b/i },
   DE: { name: "Germany", re: /\b(germany|deutschland)\b/i, cities: /\b(berlin|munich|münchen|hamburg|cologne|frankfurt|stuttgart)\b/i },
@@ -65,7 +70,7 @@ const COUNTRIES: Record<string, { name: string; re: RegExp; cities?: RegExp }> =
   AU: { name: "Australia", re: /\baustralia\b/i, cities: /\b(sydney|melbourne|brisbane|perth|adelaide|canberra)\b/i },
   NZ: { name: "New Zealand", re: /\bnew zealand\b/i, cities: /\b(auckland|wellington)\b/i },
   BR: { name: "Brazil", re: /\b(brazil|brasil)\b/i, cities: /\b(s[aã]o paulo|rio de janeiro)\b/i },
-  MX: { name: "Mexico", re: /\bmexico\b/i, cities: /\b(mexico city|guadalajara|monterrey)\b/i },
+  MX: { name: "Mexico", re: /(?<!\bnew )\bmexico\b/i, cities: /\b(mexico city|guadalajara|monterrey)\b/i },
   AR: { name: "Argentina", re: /\bargentina\b/i, cities: /\bbuenos aires\b/i },
   CO: { name: "Colombia", re: /\bcolombia\b/i, cities: /\b(bogot[aá]|medell[ií]n)\b/i },
   CL: { name: "Chile", re: /\bchile\b/i },
@@ -104,13 +109,13 @@ export interface Places {
   names: string[];
 }
 
-/** Countries (and regions) named in a text. `cities: true` also counts "Berlin" as Germany. */
+/** Countries (and regions) named in a text. `cities: true` also counts "Berlin" as Germany and "Ohio" as the US. */
 export function placesIn(text: string | null | undefined, opts: { cities?: boolean } = {}): Places {
   const codes = new Set<string>();
   const names: string[] = [];
   if (!text) return { codes, names };
   for (const [code, c] of Object.entries(COUNTRIES)) {
-    if (c.re.test(text) || (opts.cities && c.cities?.test(text))) {
+    if (c.re.test(text) || (opts.cities && [c.cities, c.states, c.codes].some((re) => re?.test(text)))) {
       codes.add(code);
       names.push(c.name);
     }

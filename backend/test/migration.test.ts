@@ -65,6 +65,11 @@ describe("upgrading a database with data in it", () => {
     const own = await msg({ application_id: appFar.id, status: "scheduled", template_key: "manual:response" });
     const reply = await insert("replies", { user_id: user.id, message_id: first.id, application_id: appEarly.id, from_email: "found@acme.io", body: "hi", provider_message_id: "p1" });
     await insert("application_events", { application_id: appEarly.id, type: "note" });
+    const job = (key: string, source: string) => insert("jobs", { source, url: `https://acme.io/${key}`, title: "Engineer", company_name: "Acme", dedupe_key: key });
+    const [read, pasted, orphan] = [await job("read", "greenhouse"), await job("pasted", "linkedin"), await job("orphan", "manual")];
+    await insert("job_matches", { user_id: other.id, job_id: pasted.id, score: 1, created_at: "2026-02-02" });
+    await insert("job_matches", { user_id: user.id, job_id: pasted.id, score: 1, created_at: "2026-02-01" });
+    await insert("job_matches", { user_id: user.id, job_id: read.id, score: 1 });
     await insert("suppressions", { user_id: user.id, email: "stop@acme.io", reason: "unsubscribe" });
     await insert("suppressions", { user_id: user.id, email: "bad@acme.io", reason: "bounce" });
 
@@ -88,6 +93,12 @@ describe("upgrading a database with data in it", () => {
 
     expect(await one("select * from contacts where id=$1", [typed.id])).toMatchObject({ owner_user_id: user.id, email: "typed@acme.io", email_source: "guess" });
     expect(await one("select * from contacts where id=$1", [found.id])).toMatchObject({ owner_user_id: null, email_source: "smtp" });
+    // A pasted job belongs to whoever had it first, and one that nobody has any more is closed
+    expect(await one("select * from jobs where id=$1", [read.id])).toMatchObject({ added_by_user_id: null, closed_at: null });
+    expect(await one("select * from jobs where id=$1", [pasted.id])).toMatchObject({ added_by_user_id: user.id, closed_at: null });
+    const listed = await all("select user_id, status from job_matches where job_id=$1", [pasted.id]);
+    expect(Object.fromEntries(listed.map((m) => [m.user_id, m.status]))).toEqual({ [user.id]: "new", [other.id]: "dismissed" });
+    expect(await one("select * from jobs where id=$1", [orphan.id])).toMatchObject({ added_by_user_id: null, closed_at: expect.any(Date) });
     expect((await one("select approved_at from organizations where id=$1", [org.id])).approved_at).not.toBeNull();
     expect((await all("select email, scope from suppressions order by email")).map((s) => `${s.email}:${s.scope}`)).toEqual(["bad@acme.io:user", "stop@acme.io:platform"]);
   });

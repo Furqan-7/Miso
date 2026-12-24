@@ -89,7 +89,7 @@ export async function draftEmail(user: User, input: DraftInput): Promise<Message
   const off = await suppression(user.id, toEmail);
   if (off) throw badRequest(off.message);
   if (input.emailAccountId) await ownAccount(user.id, input.emailAccountId);
-  const job = input.jobId ? await jobAtCompany(input.jobId, contact.companyId) : null;
+  const job = input.jobId ? await jobAtCompany(user.id, input.jobId, contact.companyId) : null;
   const app = await upsertApplication({ userId: user.id, companyId: contact.companyId, jobId: input.jobId, contactId: contact.id, campaignId: input.campaignId, roleTitle: job?.title });
   const tone = input.tone ?? "casual";
   const fits = (m: Message) => !input.tone || m.tone === input.tone;

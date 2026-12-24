@@ -15,7 +15,7 @@ import {
   type EmailPattern,
 } from "shared";
 import { XMLParser } from "fast-xml-parser";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { aiStructured } from "../lib/llm";
 import { config } from "../config";
@@ -27,6 +27,7 @@ import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
 import type { Company } from "./companies";
 import { contactsFor, isVerified, visibleContact, type Contact } from "./contacts";
 import { FREE_PROVIDERS, isRoleAddress, verifyEmail, type VerifyStatus } from "./emailVerify";
+import { openTo } from "./jobs";
 import { extractMeta } from "./research";
 import { spendQuota, type PlanUser } from "./usage";
 
@@ -329,9 +330,10 @@ export async function findPeople(company: Company, user: PlanUser) {
     site.githubOrg ? fromGithub(site.githubOrg, company.name, domain) : { leads: [], examples: [] },
     domain ? fromApollo(domain) : [],
     domain ? fromHunter(domain) : { leads: [] as PersonLead[], pattern: undefined },
-    db.select({ description: schema.jobs.description }).from(schema.jobs).where(eq(schema.jobs.companyId, company.id)).limit(10),
+    db.select({ addedBy: schema.jobs.addedByUserId, description: schema.jobs.description }).from(schema.jobs).where(and(eq(schema.jobs.companyId, company.id), openTo(user.id))).orderBy(desc(schema.jobs.createdAt)).limit(50),
   ]);
-  const leads = [...site.leads, ...jobs.flatMap((j) => fromJobText(j.description)), ...hunter.leads, ...apollo, ...gh.leads];
+  const named = (own: boolean) => jobs.filter((j) => Boolean(j.addedBy) === own).flatMap((j) => fromJobText(j.description));
+  const leads = [...site.leads, ...named(false), ...hunter.leads, ...apollo, ...gh.leads];
 
   // Whoever writes code there is most likely an engineer. Good enough to sort by, not to be called one
   const people = mergeLeads(leads).map((p) => ({ ...p, role: classifyTitle(p.title ?? (p.source === "github" ? "engineer" : "")) }));
@@ -384,6 +386,9 @@ export async function findPeople(company: Company, user: PlanUser) {
       .values({ companyId: company.id, name: p.name, ...details, role: p.role, ...(address ?? {}), timezone, source: p.source, createdByUserId: user.id })
       .onConflictDoNothing();
   }
+  // Named in a post that only this user saw: the person goes on their own list
+  const list = await contactsFor(user.id, company.id);
+  for (const p of mergeLeads(named(true))) if (p.email && !list.some((c) => c.email?.toLowerCase() === p.email)) await addContact(company, { name: p.name, email: p.email }, user);
   const pattern = usual();
   if (pattern.pattern && domain) await db.update(schema.companies).set({ emailPattern: pattern.pattern, emailPatternConfidence: pattern.confidence }).where(eq(schema.companies.id, company.id));
   const contacts = (await contactsFor(user.id, company.id)).sort((a, b) => contactPriority(a.role, company.size) - contactPriority(b.role, company.size) || b.emailConfidence - a.emailConfidence);

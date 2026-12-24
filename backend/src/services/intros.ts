@@ -5,6 +5,7 @@ import { badRequest, notFound } from "../lib/errors";
 import { httpUrl } from "../lib/http";
 import type { Company } from "./companies";
 import { visibleContact } from "./contacts";
+import { openTo } from "./jobs";
 import type { PlanUser } from "./usage";
 import { generateIntroAsk, loadEmailContext } from "./writer";
 
@@ -148,7 +149,7 @@ export async function draftIntro(user: PlanUser, input: IntroInput): Promise<Int
   if (input.connectionId && !person) throw notFound("We couldn't find that person in your connections");
   const name = person?.name ?? cleanPersonName(input.name ?? "");
   if (!name) throw badRequest("Who do you want to ask?");
-  const [job] = input.jobId ? await db.select().from(jobs).where(and(eq(jobs.id, input.jobId), eq(jobs.companyId, input.companyId))) : [];
+  const [job] = input.jobId ? await db.select().from(jobs).where(and(eq(jobs.id, input.jobId), eq(jobs.companyId, input.companyId), openTo(user.id))) : [];
   const contact = input.contactId ? await visibleContact(user.id, input.contactId) : null;
   if (contact && contact.companyId !== input.companyId) throw badRequest("That contact works at another company");
   const ctx = await loadEmailContext(user.id, { companyId: input.companyId }, { jobId: job?.id, tone: "casual" });

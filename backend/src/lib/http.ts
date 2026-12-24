@@ -180,22 +180,44 @@ export async function getText(url: string, init: FetchInit = {}): Promise<string
   return res.text();
 }
 
+/** Characters that pages and mails write as names. */
+const NAMED: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ensp: " ", emsp: " ", thinsp: " ", shy: "", zwnj: "", zwj: "",
+  lsquo: "\u2018", rsquo: "\u2019", sbquo: "\u201a", ldquo: "\u201c", rdquo: "\u201d", bdquo: "\u201e", laquo: "«", raquo: "»",
+  ndash: "–", mdash: "—", minus: "−", hellip: "…", bull: "•", middot: "·", times: "×", deg: "°", frac12: "½", rarr: "→", larr: "←", check: "✓",
+  copy: "©", reg: "®", trade: "™", euro: "€", pound: "£", yen: "¥", cent: "¢", szlig: "ß", aelig: "æ", oslash: "ø", aring: "å", ccedil: "ç", ntilde: "ñ",
+};
+const MARKS: Record<string, string> = { acute: "\u0301", grave: "\u0300", circ: "\u0302", uml: "\u0308", tilde: "\u0303", caron: "\u030c", cedil: "\u0327" };
+/** Numbers 128 to 159 come from old Windows text, and every browser reads them that way. */
+const WINDOWS = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090\u2018\u2019\u201c\u201d•–—˜™š›œ\u009džŸ";
+
+function named(name: string): string | undefined {
+  if (Object.hasOwn(NAMED, name)) return NAMED[name];
+  const lower = name.toLowerCase();
+  if (Object.hasOwn(NAMED, lower)) return NAMED[lower].toUpperCase();
+  const [, letter, mark] = name.match(/^([a-z])(acute|grave|circ|uml|tilde|caron|cedil)$/i) ?? [];
+  return letter && `${letter}${MARKS[mark.toLowerCase()]}`.normalize("NFC");
+}
+function numbered(n: number): string {
+  if (n === 160) return " ";
+  if (n >= 128 && n < 160) return WINDOWS[n - 128];
+  if (n === 9 || n === 10 || n === 13) return n === 9 ? " " : "\n";
+  return n < 32 || n > 0x10ffff || (n >= 0xd800 && n < 0xe000) ? "" : String.fromCodePoint(n);
+}
+/** "We&rsquo;re hiring R&amp;D" → "We’re hiring R&D". Once only, so an escaped page needs a second call. */
+export const decodeEntities = (s: string) =>
+  s.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z][a-z\d]{1,9}));/gi, (all, dec?: string, hex?: string, name?: string) => (name ? named(name) : numbered(dec ? Number(dec) : parseInt(hex!, 16))) ?? all);
+
 export function stripHtml(html: string): string {
-  return html
+  const text = html
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
     .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&#x2F;/g, "/")
-    .replace(/&amp;/g, "&")
-    .replace(/[ \t]+/g, " ")
+    .replace(/<[^>]+>/g, " ");
+  return decodeEntities(text)
+    .replace(/[ \t\u00a0]+/g, " ")
     .replace(/\n\s*\n+/g, "\n\n")
     .trim();
 }

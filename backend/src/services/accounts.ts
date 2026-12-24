@@ -319,6 +319,7 @@ export async function exportAccount(user: SessionUser) {
     drafts: await db.select().from(s.outreachDrafts).where(eq(s.outreachDrafts.userId, user.id)),
     prepPacks: await db.select().from(s.prepPacks).where(eq(s.prepPacks.userId, user.id)),
     reminders: await db.select().from(s.reminders).where(eq(s.reminders.userId, user.id)),
+    jobsYouAdded: await db.select().from(s.jobs).where(eq(s.jobs.addedByUserId, user.id)),
     contactsYouAdded: await db.select().from(s.contacts).where(or(eq(s.contacts.ownerUserId, user.id), eq(s.contacts.createdByUserId, user.id))),
     connections: await db.select().from(s.connections).where(eq(s.connections.userId, user.id)),
     introductions: await db.select().from(s.introRequests).where(eq(s.introRequests.userId, user.id)),

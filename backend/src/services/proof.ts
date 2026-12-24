@@ -8,6 +8,7 @@ import { badRequest, conflict, notFound } from "../lib/errors";
 import { webAddress } from "../lib/http";
 import { aiStructured } from "../lib/llm";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
+import { openTo } from "./jobs";
 import { incrementUsage, spendQuota, type PlanUser } from "./usage";
 import { loadEmailContext, proofUrl, type LoadedContext } from "./writer";
 
@@ -59,7 +60,7 @@ export async function draftProof(user: PlanUser, companyId: string, input: { kin
   if (input.kind === "fix" && !notes) throw badRequest("Say what you found first: the page, what happened, and what you expected.");
   const demoUrl = webAddress(input.demoUrl);
   if (input.kind === "demo" && !demoUrl) throw badRequest("Add the link to your demo.");
-  const [job] = input.jobId ? await db.select().from(schema.jobs).where(and(eq(schema.jobs.id, input.jobId), eq(schema.jobs.companyId, companyId))) : [];
+  const [job] = input.jobId ? await db.select().from(schema.jobs).where(and(eq(schema.jobs.id, input.jobId), eq(schema.jobs.companyId, companyId), openTo(user.id))) : [];
   const ctx: LoadedContext = { ...(await loadEmailContext(user.id, { companyId }, { jobId: job?.id, tone: "founder" })), facts: notes ? [notes] : [] };
   const old = await proofFor(user.id, companyId);
   if (old?.published) throw conflict("This page is live. Take it down before you write a new one.");

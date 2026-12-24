@@ -10,6 +10,7 @@ import { logEvent, upsertApplication } from "./applications";
 import { contactsFor, isVerified, type Contact } from "./contacts";
 import { introsFor } from "./intros";
 import { ghostCheck } from "./jobCard";
+import { jobFor, openTo, type Job } from "./jobs";
 import { tailoredFor, tailoredPdf } from "./tailor";
 import { generateCoverLetter, loadEmailContext } from "./writer";
 
@@ -44,15 +45,15 @@ export function bestContact(contacts: Contact[], size: "startup" | "scaleup" | "
   return usable.sort((a, b) => Number(isVerified(b)) - Number(isVerified(a)) || contactPriority(a.role, size) - contactPriority(b.role, size) || b.emailConfidence - a.emailConfidence)[0] ?? null;
 }
 
-async function loadJob(jobId: string) {
-  const [row] = await db.select({ job: schema.jobs, company: schema.companies }).from(schema.jobs).leftJoin(schema.companies, eq(schema.jobs.companyId, schema.companies.id)).where(eq(schema.jobs.id, jobId));
-  if (!row) throw notFound("Job not found");
-  return row;
+async function loadJob(userId: string, jobId: string) {
+  const job = await jobFor(userId, jobId);
+  const [company] = job.companyId ? await db.select().from(schema.companies).where(eq(schema.companies.id, job.companyId)) : [];
+  return { job, company: company ?? null };
 }
 
 /** Everything for applying and writing to the hiring manager on the same day, in one place. */
 export async function applyKit(user: SessionUser, jobId: string) {
-  const { job, company } = await loadJob(jobId);
+  const { job, company } = await loadJob(user.id, jobId);
   const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, user.id));
   if (!profile) throw notFound("Profile not found");
   const { applications: a, outreachDrafts: d, messages: m } = schema;
@@ -79,7 +80,7 @@ export async function applyKit(user: SessionUser, jobId: string) {
 }
 
 export async function writeCoverLetter(user: SessionUser, jobId: string) {
-  const { job, company } = await loadJob(jobId);
+  const { job, company } = await loadJob(user.id, jobId);
   if (!company) throw notFound("We don't know which company this job is at");
   const ctx = await loadEmailContext(user.id, { companyId: company.id }, { jobId: job.id, tone: "formal" });
   const content = await generateCoverLetter(user, ctx);
@@ -94,7 +95,7 @@ export async function writeCoverLetter(user: SessionUser, jobId: string) {
  * which it never does on a guess.
  */
 export async function markApplied(user: { id: string }, jobId: string, applied = true) {
-  const { job, company } = await loadJob(jobId);
+  const { job, company } = await loadJob(user.id, jobId);
   if (!company) throw notFound("We don't know which company this job is at");
   const app = await upsertApplication({ userId: user.id, companyId: company.id, jobId: job.id, roleTitle: job.title, source: "manual", appliedVia: job.url, ...(applied ? { appliedAt: new Date() } : {}) });
   if (applied && app.appliedAt && Date.now() - app.appliedAt.getTime() < 5000) await logEvent(app.id, "manual_apply", { url: job.url });
@@ -144,23 +145,33 @@ function pageKey(url: string): PageKey {
   return { path, query, like: likeText(path) };
 }
 
-/** Which job is this page? By its number on the hiring system, else by the address we saved. */
-export async function jobAt(url: string): Promise<typeof schema.jobs.$inferSelect | null> {
-  const { jobs } = schema;
+/** Which job is this page? By its number on the hiring system, else by the address we or this user found it at. */
+export async function jobAt(userId: string, url: string): Promise<Job | null> {
+  const { jobs, jobMatches: m } = schema;
   const page = pageKey(url);
   const system = page.board?.system === "greenhouse" ? "gh" : page.board?.system;
   const rows = await db
-    .select()
+    .select({ job: jobs, ownUrls: m.ownUrls })
     .from(jobs)
-    .where(or(system ? like(jobs.externalId, `${system}:%:${page.board!.id}`) : undefined, sql`exists (select 1 from jsonb_array_elements(${jobs.sources}) s where s->>'url' like ${page.like})`))
+    .leftJoin(m, and(eq(m.jobId, jobs.id), eq(m.userId, userId)))
+    .where(
+      and(
+        openTo(userId),
+        or(
+          system ? like(jobs.externalId, `${system}:%:${page.board!.id}`) : undefined,
+          sql`exists (select 1 from jsonb_array_elements(${jobs.sources}) s where s->>'url' like ${page.like})`,
+          sql`exists (select 1 from unnest(${m.ownUrls}) u where u like ${page.like})`,
+        ),
+      ),
+    )
     .orderBy(desc(jobs.createdAt))
     .limit(500);
   const samePlace = (k: Pick<PageKey, "path" | "board">) => k.path === page.path && (!k.board?.token || !page.board?.token || k.board.token === page.board.token);
   const here = rows
-    .map((job) => {
+    .map(({ job, ownUrls }) => {
       const ref = atsRef({ ...job, sources: [] });
       const own = ref ? [{ path: `${ref.type}:${ref.id.toLowerCase()}`, query: "", board: { system: ref.type, id: ref.id, token: ref.token.toLowerCase() } }] : [];
-      return { job, keys: [...own, ...[job.url, ...job.sources.map((s) => s.url)].filter((x) => URL.canParse(x)).map(pageKey)].filter(samePlace) };
+      return { job, keys: [...own, ...[job.url, ...job.sources.map((s) => s.url), ...(ownUrls ?? [])].filter((x) => URL.canParse(x)).map(pageKey)].filter(samePlace) };
     })
     .filter((x) => x.keys.length > 0);
   // Some sites show every posting at one address and tell them apart after the question mark

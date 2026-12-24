@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
@@ -41,6 +41,8 @@ B.Tech in Computer Science, 2022 - 2026
 let ids: { userId: string; paynest: string; tallyhouse: string; contact: string; account: string; message: string; campaign: string; app: string } = {} as never;
 
 beforeAll(async () => {
+  // This user's list is about the sample jobs, whatever the tests before left behind
+  await db.update(schema.jobs).set({ closedAt: new Date() }).where(isNull(schema.jobs.closedAt));
   await ingestJobs(SAMPLE_JOBS);
   for (const c of await db.select().from(schema.companies)) {
     for (const p of SAMPLE_CONTACTS[c.domain ?? ""] ?? []) {
@@ -588,7 +590,9 @@ describe("extras", () => {
     const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.companyName, "PayNest"));
     const [contact] = await db.select().from(schema.contacts).where(eq(schema.contacts.name, "Kabir Singh"));
     const d = await agent.post("/api/outreach/drafts").send({ contactId: contact.id, jobId: job.id });
-    expect(d.body.message.body).toContain(`/p/asha-verma?for=${job.id}`);
+    const { publicSlug } = (await agent.get("/api/auth/me")).body.user;
+    expect(publicSlug).toMatch(/^asha-verma/);
+    expect(d.body.message.body).toContain(`/p/${publicSlug}?for=${job.id}`);
   });
 
   it("answers the Outlook webhook validation handshake", async () => {

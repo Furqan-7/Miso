@@ -474,8 +474,9 @@ describe("nobody gets at somebody else's things", () => {
     const [friend] = await db.select().from(schema.connections).where(eq(schema.connections.userId, u.id));
     const intro = (await u.agent.post("/api/network/intros").send({ companyId: to.companyId, connectionId: friend.id }).expect(201)).body.intro;
     const proof = (await u.agent.post("/api/proof").send({ companyId: to.companyId, notes: "The signup page loads slowly on phones." }).expect(201)).body.page;
+    const added = (await u.agent.post("/api/jobs/import").send({ title: "Tea Taster", company: to.company.name, companyWebsite: to.company.domain, url: `https://${to.company.domain}/jobs/tea`, description: "A note to myself." }).expect(201)).body.jobs[0];
     const mine = (await u.agent.post(`/api/companies/${to.companyId}/contacts`).send({ name: "Private Person", email: `private${Date.now()}@${to.company.domain}` }).expect(201)).body.contact;
-    return { u, ids: { message: sent.id, draft: draft.id as string, planned: planned.id, campaign: c.id, reply: reply.id, application: sent.applicationId!, reminder: reminder.id as string, mailbox: box.account.id, suppression: blocked.id, intro: intro.id as string, proof: proof.id as string, contact: mine.id as string } };
+    return { u, ids: { message: sent.id, draft: draft.id as string, planned: planned.id, campaign: c.id, reply: reply.id, application: sent.applicationId!, reminder: reminder.id as string, mailbox: box.account.id, suppression: blocked.id, intro: intro.id as string, proof: proof.id as string, contact: mine.id as string, job: added.id as string } };
   };
   type Kind = keyof Awaited<ReturnType<typeof own>>["ids"];
 
@@ -500,6 +501,17 @@ describe("nobody gets at somebody else's things", () => {
     "POST /crm/applications/:id/notes": { of: ["application"], body: { text: "hello" } },
     "POST /crm/applications/:id/prep": { of: ["application"] },
     "PATCH /crm/reminders/:id": { of: ["reminder"], body: { done: true } },
+    "GET /jobs/:id": { of: ["job"] },
+    "POST /jobs/:id/check": { of: ["job"] },
+    "POST /jobs/:id/status": { of: ["job"], body: { status: "saved" } },
+    "POST /jobs/:id/ai-match": { of: ["job"] },
+    "GET /jobs/:id/kit": { of: ["job"] },
+    "GET /jobs/:id/resume": { of: ["job"] },
+    "POST /jobs/:id/resume": { of: ["job"] },
+    "PATCH /jobs/:id/resume": { of: ["job"], body: { undo: ["1"] } },
+    "GET /jobs/:id/resume.pdf": { of: ["job"] },
+    "POST /jobs/:id/cover-letter": { of: ["job"] },
+    "POST /jobs/:id/applied": { of: ["job"], body: {} },
     "GET /inbox/:id/booking-links": { of: ["reply"] },
     "POST /inbox/:id/category": { of: ["reply"], body: { category: "rejected" } },
     "POST /inbox/:id/handled": { of: ["reply"], body: {} },
@@ -517,8 +529,8 @@ describe("nobody gets at somebody else's things", () => {
     "PATCH /proof/:id": { of: ["proof"], body: { published: true } },
     "DELETE /proof/:id": { of: ["proof"] },
   };
-  /** Jobs and companies are the same for everybody; what's personal about them hangs on the signed-in user. */
-  const SHARED = /^\w+ \/(jobs|companies)\//;
+  /** Companies are the same for everybody; what's personal about them hangs on the signed-in user. */
+  const SHARED = /^\w+ \/companies\//;
   const ADMINS = /^\w+ \/(org|admin)\//;
 
   it("this list has every address with an id in it", () => {
@@ -569,6 +581,17 @@ describe("nobody gets at somebody else's things", () => {
     const [friend] = await db.select().from(schema.connections).where(eq(schema.connections.userId, u.id));
     const [company] = await db.select().from(schema.companies).limit(1);
     await refused(stranger.agent.post("/api/network/intros").send({ companyId: company.id, connectionId: friend.id }), "an introduction through their friend");
+    // A job somebody typed in: not for an email, a campaign, a page for the company or a public profile
+    const { job, contact } = { job: ids.job, contact: (await db.select().from(schema.messages).where(eq(schema.messages.id, ids.message)))[0].contactId };
+    await refused(stranger.agent.post("/api/outreach/drafts").send({ contactId: contact, jobId: job }), "an email about their job");
+    expect((await stranger.agent.post("/api/campaigns/preview").send({ filters: { jobIds: [job] } }).expect(200)).body).toMatchObject({ count: 0, items: [] });
+    expect((await u.agent.post("/api/campaigns/preview").send({ filters: { jobIds: [job] } }).expect(200)).body.count).toBe(1);
+    const [{ companyId }] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, job));
+    const page = (await stranger.agent.post("/api/proof").send({ companyId, jobId: job, notes: "The signup page loads slowly on phones." }).expect(201)).body.page;
+    expect(page.jobId).toBeNull();
+    await stranger.agent.put("/api/profile").send({ publicVisible: true }).expect(200);
+    const open = await request(app).get(`/api/public/${(await userRow(stranger.id)).publicSlug}?for=${job}`);
+    expect(open.body).toMatchObject({ name: expect.any(String), tailoredFor: null });
     // A list never shows another user's rows, whatever the filter says
     expect((await stranger.agent.get(`/api/outreach/messages?applicationId=${ids.application}`)).body.items).toEqual([]);
   });
@@ -833,6 +856,8 @@ describe("taking your data along, or closing the account", () => {
     expect((await u.agent.post("/api/account/delete").send({ email: u.email, password: "wrong" })).status).toBe(403);
     await request(app).post(`/api/t/u/${first.trackingId}`).expect(200); // the recipient unsubscribes
     expect(await readResume(u.id)).toBeTruthy();
+    const typed = (await u.agent.post("/api/jobs/import").send({ title: "Tea Taster", company: "Leaving Teas", url: "https://leavingteas.dev/1" }).expect(201)).body.jobs[0].id as string;
+    expect((await u.agent.get("/api/account/export")).body.jobsYouAdded).toMatchObject([{ id: typed, title: "Tea Taster" }]);
     await u.agent.post("/api/account/delete").send({ email: u.email, password: "supersecret1" }).expect(200);
 
     expect(await isIn(u.agent)).toBe(false);
@@ -847,6 +872,7 @@ describe("taking your data along, or closing the account", () => {
       expect(left.rows, table_name).toHaveLength(0);
     }
     expect(await message(first.id)).toBeUndefined();
+    expect(await db.select().from(schema.jobs).where(eq(schema.jobs.id, typed))).toEqual([]);
     const stays = await db.select().from(schema.suppressions).where(and(eq(schema.suppressions.email, to.email!), eq(schema.suppressions.scope, "platform")));
     expect(stays).toHaveLength(1);
     // The address is free again

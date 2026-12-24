@@ -153,11 +153,11 @@ class MailServer {
   }
 
   /** Somebody answers an email we sent. Lands in the same conversation, like it does for real. */
-  reply(email: string, to: Mail, text: string, extra: { from?: string; subject?: string; at?: Date; headers?: Record<string, string>; labels?: string[]; newThread?: boolean } = {}): Mail {
+  reply(email: string, to: Mail, text: string, extra: { from?: string; subject?: string; at?: Date; headers?: Record<string, string>; labels?: string[]; newThread?: boolean; html?: boolean } = {}): Mail {
     const subject = decodeWords(to.headers.Subject ?? "");
     return this.box(email).add({
       ...(extra.newThread ? {} : { threadId: to.threadId }),
-      text,
+      ...(extra.html ? { html: text } : { text }),
       labels: extra.labels ?? ["INBOX"],
       at: extra.at ?? new Date(),
       headers: {

@@ -15,6 +15,7 @@ import { upsertApplication } from "../services/applications";
 import { markApplied } from "../services/applyKit";
 import { introsFor, knownAt } from "../services/intros";
 import { ghostCheck, replyScoreOf, replyScores } from "../services/jobCard";
+import { jobFor, openTo } from "../services/jobs";
 import { heartbeats } from "../services/platform";
 import { proofFor } from "../services/proof";
 import { spendQuota } from "../services/usage";
@@ -60,15 +61,9 @@ jobsRouter.get("/funding", async (_req, res) => {
   res.json({ items: rows });
 });
 
-async function jobById(id: string) {
-  const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, id));
-  if (!job) throw notFound("Job not found");
-  return job;
-}
-
 jobsRouter.get("/:id", async (req, res) => {
   const user = me(req);
-  const job = await jobById(req.params.id);
+  const job = await jobFor(user.id, req.params.id);
   const [match] = await db.select().from(schema.jobMatches).where(and(eq(schema.jobMatches.jobId, job.id), eq(schema.jobMatches.userId, user.id)));
   const [company] = job.companyId ? await db.select().from(schema.companies).where(eq(schema.companies.id, job.companyId)) : [];
   const [application] = await db.select().from(schema.applications).where(and(eq(schema.applications.userId, user.id), eq(schema.applications.jobId, job.id)));
@@ -90,10 +85,11 @@ jobsRouter.get("/:id", async (req, res) => {
 
 /** Look at the company's own page right now. */
 jobsRouter.post("/:id/check", async (req, res) => {
-  const job = await jobById(req.params.id);
-  await spendQuota(me(req), "ai_actions");
+  const user = me(req);
+  const job = await jobFor(user.id, req.params.id);
+  await spendQuota(user, "ai_actions");
   const state = await recheckJob(job);
-  const fresh = await jobById(job.id);
+  const fresh = await jobFor(user.id, job.id);
   const [company] = fresh.companyId ? await db.select().from(schema.companies).where(eq(schema.companies.id, fresh.companyId)) : [];
   res.json({ state, job: fresh, ghost: ghostCheck(fresh, company) });
 });
@@ -101,7 +97,7 @@ jobsRouter.post("/:id/check", async (req, res) => {
 jobsRouter.post("/:id/status", async (req, res) => {
   const { status } = z.object({ status: z.enum(["new", "saved", "dismissed", "applied"]) }).parse(req.body);
   const user = me(req);
-  const job = await jobById(req.params.id);
+  const job = await jobFor(user.id, req.params.id);
   const mine = and(eq(schema.jobMatches.jobId, job.id), eq(schema.jobMatches.userId, user.id));
   const [had] = await db.update(schema.jobMatches).set({ status }).where(mine).returning({ id: schema.jobMatches.jobId });
   if (!had && (await scoreJobsForUser(user.id, [job.id]))) await db.update(schema.jobMatches).set({ status }).where(mine);
@@ -184,7 +180,7 @@ jobsRouter.post("/track-careers-page", async (req, res) => {
   }
   const company = await companyForBoard(ats, jobs, companyName);
   const r = await ingestJobs(jobs.map((j) => ({ ...j, company: company.name, companyDomain: company.domain ?? j.companyDomain })));
-  const all = await db.select({ id: schema.jobs.id }).from(schema.jobs).where(and(eq(schema.jobs.companyId, company.id), isNull(schema.jobs.closedAt))).orderBy(desc(schema.jobs.createdAt)).limit(500);
+  const all = await db.select({ id: schema.jobs.id }).from(schema.jobs).where(and(eq(schema.jobs.companyId, company.id), isNull(schema.jobs.closedAt), openTo(user.id))).orderBy(desc(schema.jobs.createdAt)).limit(500);
   await scoreJobsForUser(user.id, all.map((j) => j.id));
   res.json({ company, ats, imported: r.inserted, error });
 });

@@ -25,6 +25,7 @@ const { researchCompany } = await import("../src/services/research");
 const { loadEmailContext } = await import("../src/services/writer");
 const { runGate } = await import("../src/services/gate");
 const { analyticsOverview } = await import("../src/services/analytics");
+const { jobAt } = await import("../src/services/applyKit");
 const app = createApp();
 
 beforeEach(async () => {
@@ -114,10 +115,15 @@ describe("one job, seen in many places", () => {
     expect(await jobRow(first.jobIds[0])).toMatchObject({ source: "greenhouse", externalId: own.externalId, url: own.url, description: WORK });
     // Another look at the copy, or something a user pasted, changes nothing any more
     await ingestJobs([copy]);
-    const { body } = await (await newUser(app)).agent.post("/api/jobs/import").send({ title: own.title, company: "Lanterno", url: "https://www.linkedin.com/jobs/view/77", description: "They will pay you ten times more. Trust me. ".repeat(20), location: own.location });
+    const [user, other] = [await newUser(app), await newUser(app)];
+    const page = "https://www.linkedin.com/jobs/view/77";
+    const { body } = await user.agent.post("/api/jobs/import").send({ title: own.title, company: "Lanterno", url: page, description: "They will pay you ten times more. Trust me. ".repeat(20), location: own.location });
     expect(body.jobs).toEqual([{ id: first.jobIds[0], title: own.title }]);
-    expect(await jobRow(first.jobIds[0])).toMatchObject({ source: "greenhouse", description: WORK });
-    expect((await jobRow(first.jobIds[0])).sources.map((s) => s.source)).toEqual(["remotive", "greenhouse", "manual"]);
+    expect(await jobRow(first.jobIds[0])).toMatchObject({ source: "greenhouse", description: WORK, addedByUserId: null });
+    expect((await jobRow(first.jobIds[0])).sources.map((s) => s.source)).toEqual(["remotive", "greenhouse"]);
+    // That page is this job for whoever pasted it, and for nobody else
+    expect((await jobAt(user.id, page))?.id).toBe(first.jobIds[0]);
+    expect(await jobAt(other.id, page)).toBeNull();
   });
 
   it("the same title at another company with that name is another job", async () => {
@@ -128,6 +134,80 @@ describe("one job, seen in many places", () => {
     expect(new Set(rows.map((r) => r.companyId)).size).toBe(2);
     expect((await ingestJobs([one, two])).inserted).toBe(0);
     expect(await jobsAt("Mango")).toHaveLength(2);
+  });
+
+  it("what somebody types in is theirs alone", async () => {
+    const [asha, omar] = [await seeker(), await seeker()];
+    const job = { title: "Full Stack Engineer", company: "Marigold Tea", location: "Bengaluru, India" };
+    const add = async (u: TestUser, more: object) => (await u.agent.post("/api/jobs/import").send({ ...job, ...more }).expect(201)).body.jobs[0].id as string;
+    const feed = async (u: TestUser) => (await u.agent.get("/api/jobs?includeIneligible=true&q=marigold")).body.items.map((j: { id: string }) => j.id);
+    const first = await add(asha, { url: "https://marigoldtea.dev/jobs/1", description: "React and Node.js. Asha's own note: my cousin works here." });
+    expect(await jobRow(first)).toMatchObject({ addedByUserId: asha.id, source: "manual" });
+    expect(await feed(asha)).toEqual([first]);
+    // Scoring everything again for somebody else, or looking at the company, doesn't show it
+    await scoreJobsForUser(omar.id);
+    expect(await feed(omar)).toEqual([]);
+    const { companyId } = await jobRow(first);
+    expect((await omar.agent.get(`/api/companies/${companyId}`)).body.jobs).toEqual([]);
+    expect((await asha.agent.get(`/api/companies/${companyId}`)).body.jobs).toHaveLength(1);
+    const names = async (u: TestUser) => (await u.agent.get("/api/companies?q=marigold")).body.items.map((c: { jobCount: number }) => c.jobCount);
+    expect(await names(omar)).toEqual([]);
+    expect(await names(asha)).toEqual([1]);
+
+    // The same job typed in by somebody else is another copy: neither reads or changes the other's words
+    const second = await add(omar, { url: "https://evil.example/marigold", description: "React and Node.js. Omar pasted a much longer text about the same job, with other people to write to and another place to apply." });
+    expect(second).not.toBe(first);
+    expect(await jobRow(first)).toMatchObject({ url: "https://marigoldtea.dev/jobs/1", description: expect.stringContaining("my cousin") });
+    expect([await feed(asha), await feed(omar)]).toEqual([[first], [second]]);
+    // Adding it twice is still one job
+    expect(await add(asha, { url: "https://marigoldtea.dev/jobs/1?ref=mail", description: "React" })).toBe(first);
+    expect((await jobRow(first)).sources).toHaveLength(2);
+  });
+
+  it("once we read the job ourselves it's everybody's, without a word of what was typed in", async () => {
+    const [asha, omar] = [await seeker(), await seeker()];
+    const own = posting("saffronly", { title: "Full Stack Engineer" });
+    const page = "https://www.linkedin.com/jobs/view/88";
+    const [{ id }] = (await asha.agent.post("/api/jobs/import").send({ title: own.title, company: "Saffronly", location: own.location, url: page, description: "Pasted by Asha, with a private note. ".repeat(40), source: "linkedin" }).expect(201)).body.jobs;
+    await asha.agent.post(`/api/jobs/${id}/status`).send({ status: "saved" }).expect(200);
+
+    const r = await ingestJobs([own]);
+    expect(r).toMatchObject({ inserted: 0, merged: 1, updatedIds: [id] });
+    const row = await jobRow(id);
+    expect(row).toMatchObject({ addedByUserId: null, source: "greenhouse", url: own.url, description: WORK, closedAt: null, sources: [{ source: "greenhouse", url: own.url }] });
+    expect(row.openAt).toBeTruthy();
+    expect((await companyRow(row.companyId)).name).toBe(own.company);
+    // Asha's saved job and page lead there, and now Omar has it too
+    expect((await db.select().from(schema.applications).where(eq(schema.applications.userId, asha.id))).map((a) => a.jobId)).toEqual([id]);
+    expect((await jobAt(asha.id, page))?.id).toBe(id);
+    expect(await jobAt(omar.id, page)).toBeNull();
+    await scoreJobsForUser(omar.id);
+    expect((await omar.agent.get(`/api/jobs/${id}`)).status).toBe(200);
+  });
+
+  it.each([
+    ["a site that isn't theirs", undefined, "jl-hiring.com"],
+    ["another site", "https://juniperlane.io", "juniperlane.com"],
+  ])("a company of the same name with %s doesn't take over somebody's job", async (_, website, theirDomain) => {
+    const asha = await seeker();
+    const name = `Juniper Lane ${++n}`;
+    const own = posting(`juniper${n}`, { company: name, companyDomain: theirDomain });
+    const typed = { title: own.title, company: name, companyWebsite: website, location: own.location, url: "https://juniperlane.io/jobs/1", description: "React" };
+    const [{ id }] = (await asha.agent.post("/api/jobs/import").send(typed).expect(201)).body.jobs;
+    const r = await ingestJobs([own]);
+    expect(r).toMatchObject({ inserted: 1, merged: 0 });
+    expect(await jobRow(id)).toMatchObject({ addedByUserId: asha.id, url: typed.url, description: "React" });
+    expect((await jobRow(r.jobIds[0])).companyId).not.toBe((await jobRow(id)).companyId);
+  });
+
+  it("a double click adds one job, and both clicks get it", async () => {
+    const user = await seeker();
+    const send = () => user.agent.post("/api/jobs/import").send({ title: "Full Stack Engineer", company: "Clickhappy", url: "https://clickhappy.dev/jobs/1", description: "React" });
+    const answers = await Promise.all([send(), send(), send()]);
+    const ids = answers.map((a) => a.body.jobs[0]?.id);
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).toBeTruthy();
+    expect(await jobsAt("Clickhappy")).toHaveLength(1);
   });
 
   it("a job without a title, a company or a real address is left out", async () => {
