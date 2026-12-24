@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { MessageEditor } from "@/app/components/outreach/MessageEditor";
 import { MessageList } from "@/app/components/outreach/MessageList";
-import { Button, Card, CardHeader, CopyButton, Empty, ErrorNote, LinkButton, Loading, Note, PageHeader, plural, Tabs, timeAgo } from "@/app/components/common";
+import { Button, Card, CardHeader, CopyButton, Empty, ErrorNote, LinkButton, Loading, Note, PageHeader, plural, sentence, Tabs, timeAgo } from "@/app/components/common";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { post } from "@/app/services/api";
@@ -72,7 +72,7 @@ function Outreach() {
       {(sending.data?.platformOff || sending.data?.paused) && (
         <div className="mb-4">
           <Note tone="warn" icon={<PauseCircle />} title={sending.data.platformOff ? "Sending is off for everyone right now" : "You paused all sending"} action={sending.data.platformOff ? undefined : <Button size="sm" variant="secondary" loading={busy === "resume"} onClick={() => run("resume", async () => { await post("/sending/resume"); await sending.reload(); }, "Sending is on again")}>Resume</Button>}>
-            {sending.data.platformOff ? `${sending.data.platformReason ? `${sending.data.platformReason}. ` : ""}Approved emails go out when it's back on.` : "Approved emails wait until you resume."}
+            {sending.data.platformOff ? `${sending.data.platformReason ? `${sentence(sending.data.platformReason)} ` : ""}Approved emails go out when it's back on.` : "Approved emails wait until you resume."}
           </Note>
         </div>
       )}

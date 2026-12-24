@@ -5,7 +5,7 @@ import { z } from "zod";
 import { me } from "../lib/auth";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
-import { webAddress } from "../lib/http";
+import { WebLink } from "../lib/http";
 import { likeText } from "../lib/sql";
 import { companyDomain, findOrCreateCompany } from "../services/companies";
 import { contactsFor, editContact, visibleContact } from "../services/contacts";
@@ -29,12 +29,7 @@ const PersonName = z.string().max(200).transform((s, ctx) => {
   return z.NEVER;
 });
 const Line = (max: number) => z.string().max(max * 2).transform((s) => singleLine(s, max));
-const ProfileLink = z.string().max(500).transform((s, ctx) => {
-  const url = webAddress(s);
-  if (url || !s.trim()) return url;
-  ctx.addIssue({ code: "custom", message: "Enter a full web address, like https://linkedin.com/in/jane" });
-  return z.NEVER;
-});
+const ProfileLink = WebLink("Enter a full web address, like https://linkedin.com/in/jane");
 
 async function getCompany(id: string) {
   const [c] = await db.select().from(schema.companies).where(eq(schema.companies.id, id));

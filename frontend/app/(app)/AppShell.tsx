@@ -417,12 +417,12 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
         <span className="text-subtle-foreground">/</span>
         <span className="truncate font-medium text-foreground">{section}</span>
       </nav>
-      <button onClick={onSearch} className="mx-auto flex h-8 w-full max-w-[380px] items-center gap-2 rounded-lg border bg-card px-2.5 text-[13px] text-subtle-foreground transition hover:border-border-strong hover:text-muted-foreground">
-        <Search className="size-3.5" />
+      <button onClick={onSearch} className="mx-auto flex h-8 w-full min-w-0 max-w-[380px] items-center gap-2 rounded-lg border bg-card px-2.5 text-[13px] text-subtle-foreground transition hover:border-border-strong hover:text-muted-foreground">
+        <Search className="size-3.5 shrink-0" />
         <span className="truncate">Search jobs, companies, people</span>
         <Kbd className="ml-auto hidden sm:inline-flex">⌘K</Kbd>
       </button>
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5">
         <Button variant="outline" onClick={exportCsv} className="hidden bg-transparent md:inline-flex">
           <Download /> Export
         </Button>

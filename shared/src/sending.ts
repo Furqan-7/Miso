@@ -68,8 +68,8 @@ export function inboxHealthScore(s: {
     if (impact !== 0) factors.push({ label, impact });
     score += impact;
   };
-  if (s.spfOk === false) add("SPF record missing or failing", -15);
-  if (s.dkimOk === false) add("DKIM not configured", -15);
+  if (s.spfOk === false) add("SPF record missing or incomplete", -15);
+  if (s.dkimOk === false) add("No DKIM signature found", -15);
   if (s.dmarcOk === false) add("No DMARC policy", -10);
   if (s.sent >= 10) {
     const bounceRate = s.bounced / s.sent;
@@ -77,9 +77,9 @@ export function inboxHealthScore(s: {
     else if (bounceRate > 0.03) add(`Elevated bounce rate (${(bounceRate * 100).toFixed(1)}%)`, -12);
     const replyRate = s.replies / s.sent;
     if (replyRate >= 0.1) add(`Healthy reply rate (${(replyRate * 100).toFixed(0)}%)`, +5);
-    else if (replyRate < 0.01 && s.sent > 50) add("Almost no replies; content may be landing in spam", -10);
+    else if (replyRate < 0.01 && s.sent > 50) add("Almost no replies. Your emails may be landing in spam", -10);
   }
-  if (s.spamReports) add(`${s.spamReports} spam complaint(s)`, -20 * Math.min(3, s.spamReports));
+  if (s.spamReports) add(s.spamReports === 1 ? "1 angry reply" : `${s.spamReports} angry replies`, -20 * Math.min(3, s.spamReports));
   if (s.spamPlacementRate != null) {
     if (s.spamPlacementRate > 0.3) add(`${Math.round(s.spamPlacementRate * 100)}% of test emails landed in spam`, -25);
     else if (s.spamPlacementRate > 0.1) add(`${Math.round(s.spamPlacementRate * 100)}% of test emails landed in spam`, -10);

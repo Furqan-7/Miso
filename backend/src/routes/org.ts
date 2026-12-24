@@ -73,8 +73,8 @@ orgRouter.get("/students", requireOrgAdmin, async (req, res) => {
   const n = sql<number>`count(*)::int`;
   const [stages, sent, replied] = await Promise.all([
     db.select({ userId: applications.userId, stage: applications.stage, n }).from(applications).where(inArray(applications.userId, ids)).groupBy(applications.userId, applications.stage),
-    db.select({ userId: messages.userId, n }).from(messages).where(and(inArray(messages.userId, ids), eq(messages.status, "sent"), gte(messages.sentAt, since))).groupBy(messages.userId),
-    db.select({ userId: replies.userId, n }).from(replies).where(and(inArray(replies.userId, ids), gte(replies.receivedAt, since))).groupBy(replies.userId),
+    db.select({ userId: messages.userId, n }).from(messages).where(and(inArray(messages.userId, ids), eq(messages.status, "sent"), ne(messages.kind, "reply"), gte(messages.sentAt, since))).groupBy(messages.userId),
+    db.select({ userId: replies.userId, n }).from(replies).where(and(inArray(replies.userId, ids), ne(replies.category, "out_of_office"), gte(replies.receivedAt, since))).groupBy(replies.userId),
   ]);
   const out = students.map((s) => ({
     ...s,

@@ -2,6 +2,7 @@ import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 import { Agent, fetch as undiciFetch, type RequestInit as UndiciInit } from "undici";
+import { z } from "zod";
 import { config } from "../config";
 
 export class OfflineError extends Error {
@@ -227,6 +228,18 @@ export function webAddress(raw?: string | null): string | undefined {
   const url = httpUrl(/^[a-z][a-z\d+.-]*:/i.test(s) ? s : `https://${s}`);
   return url && new URL(url).hostname.includes(".") ? url : undefined;
 }
+
+/** A web address in a request: undefined when the box was left empty, refused with `hint` when it isn't one. */
+export const WebLink = (hint: string) =>
+  z
+    .string()
+    .max(2000)
+    .transform((s, ctx) => {
+      const url = webAddress(s);
+      if (url || !s.trim()) return url;
+      ctx.addIssue({ code: "custom", message: hint });
+      return z.NEVER;
+    });
 
 /** Pause between requests to the same host. */
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

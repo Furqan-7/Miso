@@ -262,7 +262,33 @@ describe("one last look before it leaves", () => {
     const [next] = await db.select().from(schema.messages).where(eq(schema.messages.parentId, first.id));
     expect(next.status).toBe("planned");
     await ingestInbound(a, { providerMessageId: "x1", threadId: sent.threadId, from: to.email!, subject: "Re: hi", body: "Sounds good, let's talk next week.", receivedAt: after(soon(), MINUTE), isBounce: false });
-    expect(await message(next.id)).toMatchObject({ status: "cancelled", error: "reply: interested" });
+    expect(await message(next.id)).toMatchObject({ status: "cancelled", error: "They replied" });
+  });
+
+  it("the user moved it on in the tracker", async () => {
+    const { user, to } = await setup("gmail", { plan: "pro" });
+    const m = await approved(user, to);
+    const move = async (stage: string) => (await user.agent.patch(`/api/crm/applications/${m.applicationId}`).send({ stage })).body;
+    expect(await move("interview")).toMatchObject({ application: { stage: "interview" }, stopped: 1 });
+    expect(await message(m.id)).toMatchObject({ status: "cancelled", error: "You moved this to Interview" });
+    expect(await move("rejected")).toMatchObject({ stopped: 0 });
+  });
+
+  it("the user took it out of the tracker, and who was written to is still known", async () => {
+    const { user, to } = await setup("gmail", { plan: "pro" });
+    const c = await campaign(user.id);
+    const first = await approved(user, to);
+    await db.update(schema.messages).set({ campaignId: c.id }).where(eq(schema.messages.id, first.id));
+    await go(soon());
+    const [next] = await db.select().from(schema.messages).where(eq(schema.messages.parentId, first.id));
+    await user.agent.delete(`/api/crm/applications/${first.applicationId}`).expect(200);
+    expect(await message(next.id)).toMatchObject({ status: "cancelled", error: "You took this out of your tracker", applicationId: null });
+    expect(await message(first.id)).toMatchObject({ status: "sent", applicationId: null });
+    // Writing to the same person again is not a first email
+    const again = await user.agent.post("/api/outreach/drafts").send({ contactId: to.id });
+    const said = await user.agent.post(`/api/outreach/messages/${again.body.message.id}/approve`).send({ sendNow: true });
+    expect(said.status).toBe(409);
+    expect(said.body.details.needsConfirmation.map((x: { code: string }) => x.code)).toContain("already_emailed");
   });
 
   it("the address asked not to be emailed", async () => {

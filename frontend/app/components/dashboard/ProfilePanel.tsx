@@ -4,10 +4,11 @@ import { BadgeCheck, CalendarClock, Clock, FileText, LoaderCircle, Pencil, Send,
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
-import { api, post } from "@/app/services/api";
+import { API_BASE } from "@/app/services/api";
 import type { DashboardData, Profile, User } from "@/app/types/api";
-import { initials, timeAgo, useToast } from "../common";
+import { ErrorNote, initials, plural, timeAgo, useToast } from "../common";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button, buttonVariants } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -52,8 +53,11 @@ export function ProfilePanel({ user, profile, data, onRecap }: { user: User; pro
 
   const share = async () => {
     if (!profile.publicVisible || !publicUrl) return toast("Turn on your public profile in Settings first", "bad");
-    await navigator.clipboard.writeText(`${location.origin}${publicUrl}`);
-    toast("Profile link copied");
+    const url = `${location.origin}${publicUrl}`;
+    await navigator.clipboard.writeText(url).then(
+      () => toast("Profile link copied"),
+      () => toast(`Your browser didn't allow copying. Your profile is at ${url}`, "bad"),
+    );
   };
 
   return (
@@ -83,7 +87,7 @@ export function ProfilePanel({ user, profile, data, onRecap }: { user: User; pro
           </div>
           <div className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
             <span className="truncate">{user.publicSlug ? `@${user.publicSlug}` : user.email}</span>
-            <span className={cn("rounded-full px-1.5 py-px text-[10px] font-medium", user.sendingPaused ? "bg-warning/15 text-warning" : "bg-success/15 text-success")}>{user.sendingPaused ? "Paused" : "Open to work"}</span>
+            <span className={cn("rounded-full px-1.5 py-px text-[10px] font-medium", user.sendingPaused ? "bg-warning/15 text-warning" : "bg-success/15 text-success")}>{user.sendingPaused ? "Sending paused" : "Open to work"}</span>
           </div>
           {profile.headline && <p className="mt-2 line-clamp-2 text-[12px] text-secondary-foreground">{profile.headline}</p>}
           <div className="mt-4 grid grid-cols-3 gap-2">
@@ -96,8 +100,8 @@ export function ProfilePanel({ user, profile, data, onRecap }: { user: User; pro
                 <UserRound /> Profile
               </Link>
             )}
-            {profile.resumeFileName && publicUrl && profile.publicVisible ? (
-              <a href={`/backend/public/resume/${user.publicSlug}.pdf`} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "bg-transparent")}>
+            {profile.resumeFileName ? (
+              <a href={`${API_BASE}/profile/resume.pdf`} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "bg-transparent")}>
                 <FileText /> Resume
               </a>
             ) : (
@@ -199,11 +203,11 @@ function RecapCard({ data, onRecap }: { data: DashboardData; onRecap: () => void
       </span>
       <h3 className="relative mt-3 text-[15px] font-semibold text-foreground">Your week, summarized</h3>
       <p className="relative mt-1 text-[13px] leading-relaxed text-muted-foreground">
-        {r.sent} emails, {r.replies} {r.replies === 1 ? "reply" : "replies"} and {r.interviews} {r.interviews === 1 ? "interview" : "interviews"} in the last 7 days. {r.insight ?? "Get a quick recap and what to change next."}
+        {plural(r.sent, "email")}, {plural(r.replies, "reply", "replies")} and {plural(r.interviews, "interview")} in the last 7 days. {r.insight ?? "Get a quick recap and what to change next."}
       </p>
       <div className="relative mt-3.5 flex gap-2">
         <Button size="sm" onClick={onRecap}>
-          <Sparkles /> Generate recap
+          <Sparkles /> See the recap
         </Button>
         <Button
           size="sm"
@@ -225,27 +229,13 @@ function RecapCard({ data, onRecap }: { data: DashboardData; onRecap: () => void
   );
 }
 
-/** Weekly recap: numbers from the last 7 days + AI (or rule-based) suggestions. */
+/** The last seven days in a few lines, and what to change. Suggestions use AI, so they're only asked for when there's something to go on. */
 export function RecapDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const [state, setState] = useState<{ summary: string[]; suggestions: { title: string; detail: string }[] } | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    Promise.all([post<{ summary: string[] }>("/analytics/weekly-report"), api<{ suggestions: { title: string; detail: string }[] }>("/analytics/advice")])
-      .then(([w, a]) => alive && setState({ summary: w.summary, suggestions: a.suggestions }))
-      .catch(() => alive && setState({ summary: ["Couldn't build the recap right now."], suggestions: [] }));
-    return () => {
-      alive = false;
-    };
-  }, [open]);
+  const week = useApi<{ report: { summary: string[] } | null }>(open ? "/analytics/weekly-report" : null);
+  const report = week.data?.report;
+  const advice = useApi<{ suggestions: { title: string; detail: string }[] }>(open && report ? "/analytics/advice" : null);
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) setState(null);
-        onOpenChange(o);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -253,22 +243,23 @@ export function RecapDialog({ open, onOpenChange }: { open: boolean; onOpenChang
           </DialogTitle>
           <DialogDescription>Last 7 days of outreach, and what to change next.</DialogDescription>
         </DialogHeader>
-        {!state ? (
-          <div className="flex items-center gap-2 py-8 text-[13px] text-muted-foreground">
-            <LoaderCircle className="size-4 animate-spin" /> Building your recap…
-          </div>
-        ) : (
+        {week.error && <ErrorNote>{week.error}</ErrorNote>}
+        {!week.data && !week.error && <Working>Adding up your week…</Working>}
+        {week.data && !report && <p className="rounded-lg border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">No emails left in the last 7 days, so there&apos;s nothing to sum up yet.</p>}
+        {report && (
           <div className="grid gap-4">
             <ul className="grid gap-2 rounded-lg border bg-card p-3.5 text-[13px] text-secondary-foreground">
-              {state.summary.map((s) => (
+              {report.summary.map((s) => (
                 <li key={s}>{s}</li>
               ))}
             </ul>
-            {state.suggestions.length > 0 && (
+            {advice.error && <ErrorNote>{advice.error}</ErrorNote>}
+            {!advice.data && !advice.error && <Working>Looking for what to change…</Working>}
+            {advice.data && advice.data.suggestions.length > 0 && (
               <div>
                 <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">What to change</p>
                 <ul className="grid gap-2">
-                  {state.suggestions.map((s) => (
+                  {advice.data.suggestions.map((s) => (
                     <li key={s.title + s.detail} className="rounded-lg border bg-card p-3">
                       <p className="text-[13px] font-medium text-foreground">{s.title}</p>
                       <p className="mt-0.5 text-[13px] text-muted-foreground">{s.detail}</p>
@@ -277,10 +268,17 @@ export function RecapDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                 </ul>
               </div>
             )}
-            <p className="text-[11px] text-subtle-foreground">Also sent to your notifications.</p>
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function Working({ children }: { children: string }) {
+  return (
+    <div className="flex items-center gap-2 py-6 text-[13px] text-muted-foreground">
+      <LoaderCircle className="size-4 animate-spin" /> {children}
+    </div>
   );
 }

@@ -60,13 +60,16 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
   const toast = useToast();
   const { busy, error, setError, run } = useAction();
   const { data: providers } = useApi<{ google: boolean }>("/auth/providers");
-  const [form, setForm] = useState({ name: "", email: "", password: "", inviteCode: params.get("invite") ?? "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", inviteCode: params.get("invite") ?? new URLSearchParams(params.get("next")?.match(/^\/org\?(.*)$/)?.[1]).get("invite") ?? "" });
   const [ticket, setTicket] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [backup, setBackup] = useState(false);
   const [next, setNext] = useState(params.get("next"));
   const signin = mode === "signin";
   const copy = COPY[mode];
+  // Changing between the two forms keeps where they were going, and the college that invited them
+  const goal = !signin && form.inviteCode ? `/org?invite=${encodeURIComponent(form.inviteCode)}` : next;
+  const other = { ...copy.other, href: goal ? `${copy.other.href}?next=${encodeURIComponent(goal)}` : copy.other.href };
   const googleTicket = params.get("google");
   const googleError = params.get("google_error");
 
@@ -155,7 +158,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
 
   const problem = error ?? (googleError ? (GOOGLE_ERROR[googleError] ?? GOOGLE_ERROR.failed) : null);
   return (
-    <AuthFrame title={copy.title} sub={copy.sub} lead={copy.lead} other={{ ...copy.other, href: next ? `${copy.other.href}?next=${encodeURIComponent(next)}` : copy.other.href }}>
+    <AuthFrame title={copy.title} sub={copy.sub} lead={copy.lead} other={other}>
       {params.get("reset") === "done" && !error && (
         <div className="mb-4">
           <AuthDone>Your password is changed. Sign in with the new one.</AuthDone>
@@ -215,7 +218,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
       )}
       <p className="mt-7 text-[13px] tracking-[-0.01em] text-[#8a8a8a]">
         {signin ? "New to Miso? " : "Already have an account? "}
-        <Link href={copy.other.href} className={TEXT_LINK}>
+        <Link href={other.href} className={TEXT_LINK}>
           {signin ? "Create an account" : "Sign in"}
         </Link>
       </p>

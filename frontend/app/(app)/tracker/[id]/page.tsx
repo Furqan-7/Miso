@@ -1,53 +1,56 @@
 "use client";
 
-import { ArrowLeft, ArrowRightLeft, BellRing, Building2, CalendarClock, CircleCheck, CircleSlash, FileText, Hammer, Inbox, Mail, MailX, MessageSquare, NotebookPen, Plane, Plus, RefreshCw, Send, Sparkles, StickyNote, Trophy } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, BellRing, Building2, CalendarClock, CircleCheck, CircleSlash, Clock, FileText, Hammer, Inbox, Mail, MailX, MessageSquare, NotebookPen, Plane, Plus, RefreshCw, Send, Sparkles, StickyNote, Trash2, Trophy } from "lucide-react";
 import Link from "next/link";
-import type { ReplyCategory } from "shared";
+import { useRouter } from "next/navigation";
+import { STAGE_LABEL, STAGES, type ReplyCategory, type Stage } from "shared";
 import { use, useState, type ReactNode } from "react";
-import { CategoryBadge } from "@/app/components/inbox/CategoryBadge";
-import { Badge, Button, Card, CardHeader, CheckField, ErrorNote, initials, Loading, StatusPill, Tabs, timeAgo, useToast } from "@/app/components/common";
+import { CATEGORY, CategoryBadge } from "@/app/components/inbox/CategoryBadge";
+import { Badge, Button, Card, CardHeader, CheckField, dateTime, ErrorNote, initials, Loading, sentence, StatusPill, Tabs, timeAgo } from "@/app/components/common";
+import { MessageStatus, whenSent } from "@/app/components/outreach/MessageList";
+import { moved, RemoveDialog, STAGE_TONE, type Move } from "@/app/components/tracker/stage";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/app/components/ui/accordion";
 import { buttonVariants } from "@/app/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/app/components/ui/dropdown-menu";
 import { Input as UIInput } from "@/app/components/ui/input";
 import { Button as UIButton } from "@/app/components/ui/button";
+import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
-import { errorMessage, patch, post } from "@/app/services/api";
+import { patch, post } from "@/app/services/api";
 import type { Message } from "@/app/types/api";
 
 interface Detail {
-  application: { id: string; stage: string; roleTitle: string | null; source: string; appliedVia: string | null; createdAt: string };
+  application: { id: string; stage: Stage; roleTitle: string | null; source: string; appliedVia: string | null; createdAt: string };
   company: { id: string; name: string; domain: string | null };
   job: { id: string; title: string; url: string } | null;
   contact: { id: string; name: string; title: string | null; email: string | null } | null;
   events: { id: string; type: string; payload: Record<string, unknown>; createdAt: string }[];
   messages: Message[];
-  replies: { id: string; category: ReplyCategory; body: string; receivedAt: string; suggestedReply: string | null }[];
+  replies: { id: string; category: ReplyCategory; body: string; receivedAt: string; suggestedReply: string | null; handled: boolean }[];
   reminders: { id: string; text: string; dueAt: string; done: boolean }[];
   prep: { content: { companyBrief: string; likelyQuestions: { question: string; why: string; category: string }[]; yourStories: { prompt: string; story: string; project?: string }[]; questionsToAsk: string[]; negotiation: string[]; checklist: string[] }; createdAt: string } | null;
 }
 
-const STAGES = ["found", "emailed", "replied", "interview", "offer", "rejected"] as const;
-const STAGE_LABEL: Record<string, string> = { found: "Found", emailed: "Emailed", replied: "Replied", interview: "Interview", offer: "Offer", rejected: "Closed" };
-const STAGE_TONE = { found: "neutral", emailed: "brand", replied: "ok", interview: "warn", offer: "violet", rejected: "bad" } as const;
+const stage = (s: unknown) => STAGE_LABEL[s as Stage] ?? String(s);
 
 const EVENT: Record<string, { icon: typeof Mail; tone: string; text: (p: Record<string, unknown>) => string }> = {
-  created: { icon: Plus, tone: "text-muted-foreground", text: () => "Added to tracker" },
-  stage_changed: { icon: ArrowRightLeft, tone: "text-violet", text: (p) => `Moved ${STAGE_LABEL[String(p.from)] ?? p.from} → ${STAGE_LABEL[String(p.to)] ?? p.to}${p.reason ? ` (${p.reason})` : ""}` },
-  email_sent: { icon: Send, tone: "text-brand", text: (p) => `Email sent: “${p.subject}”` },
-  draft_created: { icon: NotebookPen, tone: "text-muted-foreground", text: (p) => `Draft created (step ${p.step})` },
-  reply: { icon: Inbox, tone: "text-success", text: (p) => `Reply received: ${String(p.category).replace(/_/g, " ")}` },
+  created: { icon: Plus, tone: "text-muted-foreground", text: () => "Added to your tracker" },
+  stage_changed: { icon: ArrowRightLeft, tone: "text-violet", text: (p) => `Moved ${stage(p.from)} → ${stage(p.to)}${p.reason ? ` (${p.reason})` : ""}` },
+  email_sent: { icon: Send, tone: "text-brand", text: (p) => `${p.kind === "reply" ? "You answered" : Number(p.step) > 0 ? `Follow-up ${p.step} sent` : "Email sent"}: “${p.subject}”` },
+  draft_created: { icon: NotebookPen, tone: "text-muted-foreground", text: () => "Draft written" },
+  reply: { icon: Inbox, tone: "text-success", text: (p) => `They replied (${(CATEGORY[p.category as ReplyCategory] ?? CATEGORY.other).label.toLowerCase()})${p.summary ? `: ${p.summary}` : ""}` },
   note: { icon: StickyNote, tone: "text-warning", text: (p) => String(p.text) },
-  reminder: { icon: BellRing, tone: "text-warning", text: (p) => `Reminder set: ${p.text}` },
-  sequence_stopped: { icon: CircleSlash, tone: "text-muted-foreground", text: (p) => `Follow-ups stopped: ${p.reason}` },
-  bounced: { icon: MailX, tone: "text-destructive", text: (p) => `Bounced: ${p.to}` },
-  out_of_office: { icon: Plane, tone: "text-muted-foreground", text: () => "Out-of-office reply; follow-ups postponed" },
-  manual_apply: { icon: CircleCheck, tone: "text-success", text: (p) => `Applied${p.via ? ` via ${p.via}` : ""}` },
-  interview_scheduled: { icon: CalendarClock, tone: "text-warning", text: () => "Interview scheduled" },
-  linkedin_note_generated: { icon: StickyNote, tone: "text-brand", text: () => "LinkedIn note generated" },
-  linkedin_dm_generated: { icon: MessageSquare, tone: "text-brand", text: () => "LinkedIn DM generated" },
-  cover_letter_generated: { icon: FileText, tone: "text-brand", text: () => "Cover letter generated" },
+  reminder: { icon: BellRing, tone: "text-warning", text: (p) => `Reminder set for ${dateTime(p.dueAt as string)}: ${p.text}` },
+  sequence_stopped: { icon: CircleSlash, tone: "text-muted-foreground", text: (p) => `Waiting emails stopped. ${sentence(p.reason)}` },
+  bounced: { icon: MailX, tone: "text-destructive", text: (p) => (p.kind === "blocked" ? `Their mail server refused the email to ${p.to}` : `The email to ${p.to} came back`) },
+  delivery_delayed: { icon: Clock, tone: "text-muted-foreground", text: (p) => `The email to ${p.to} is delayed. Their mail server keeps trying` },
+  out_of_office: { icon: Plane, tone: "text-muted-foreground", text: () => "Out-of-office reply. Follow-ups wait until they're back" },
+  manual_apply: { icon: CircleCheck, tone: "text-success", text: (p) => `You applied${p.via ? ` via ${p.via}` : ""}` },
+  interview_scheduled: { icon: CalendarClock, tone: "text-warning", text: (p) => (p.at ? `Interview on ${dateTime(p.at as string)}` : "Interview booked") },
+  linkedin_note_generated: { icon: StickyNote, tone: "text-brand", text: () => "LinkedIn note written" },
+  linkedin_dm_generated: { icon: MessageSquare, tone: "text-brand", text: () => "LinkedIn message written" },
+  cover_letter_generated: { icon: FileText, tone: "text-brand", text: () => "Cover letter written" },
 };
 
 /** Local "YYYY-MM-DDTHH:mm" for <input type="datetime-local">. */
@@ -58,6 +61,29 @@ const preset = (days: number, hour = 9) => {
   d.setHours(hour, 0, 0, 0);
   return localInput(d);
 };
+
+/** What's ticked off on the checklist, kept in this browser. */
+function useTicks(key: string) {
+  const [ticks, setTicks] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
+    } catch {
+      return []; // storage blocked, or not in a browser yet
+    }
+  });
+  const tick = (item: string, on: boolean) => {
+    const next = on ? [...ticks, item] : ticks.filter((t) => t !== item);
+    setTicks(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      /* storage blocked */
+    }
+  };
+  return { ticks, tick };
+}
+
+const OPEN_STATUSES = ["draft", "planned", "pending_approval", "held", "failed", "scheduled"];
 
 function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   return (
@@ -70,30 +96,28 @@ function Section({ title, children, className }: { title: string; children: Reac
 
 export default function ApplicationDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const toast = useToast();
-  const { data, loading, error, reload } = useApi<Detail>(`/crm/applications/${id}`);
+  const router = useRouter();
+  const { data, error, reload } = useApi<Detail>(`/crm/applications/${id}`);
   const [tab, setTab] = useState<"timeline" | "emails" | "prep">("timeline");
   const [note, setNote] = useState("");
   const [rem, setRem] = useState({ text: "", dueAt: "" });
-  const [checked, setChecked] = useState<string[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  if (loading && !data) return <Loading />;
-  if (error || !data) return <ErrorNote>{error ?? "Not found"}</ErrorNote>;
+  const [removing, setRemoving] = useState(false);
+  const { ticks, tick } = useTicks(`miso:prep:${id}`);
+  const { busy, run } = useAction({ toastErrors: true });
+  if (!data) return error ? <ErrorNote>{error}</ErrorNote> : <Loading />;
   const { application: app, company, job, contact, events, messages, replies, reminders, prep } = data;
 
-  const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
-    setBusy(what);
-    try {
-      await fn();
-      toast(ok);
-      await reload();
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-    } finally {
-      setBusy(null);
-    }
-  };
-  const moveTo = (stage: string) => act("stage", () => patch(`/crm/applications/${id}`, { stage }), stage === "interview" ? "Interview prep pack is ready" : stage === "offer" ? "Moved to Offer. Congratulations!" : `Moved to ${STAGE_LABEL[stage]}`);
+  const act = <T,>(what: string, fn: () => Promise<T>, ok: string | ((r: T) => string)) =>
+    run(
+      what,
+      async () => {
+        const r = await fn();
+        await reload();
+        return r;
+      },
+      ok,
+    );
+  const moveTo = (to: Stage) => act("stage", () => patch<Move>(`/crm/applications/${id}`, { stage: to }), (r) => moved(to, r));
 
   const thread = [...messages.map((m) => ({ kind: "out" as const, at: m.sentAt ?? m.scheduledAt ?? m.createdAt, m })), ...replies.map((r) => ({ kind: "in" as const, at: r.receivedAt, r }))].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
   const outline = cn(buttonVariants({ variant: "outline" }), "bg-transparent");
@@ -109,7 +133,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
           <div className="min-w-0">
             <h1 className="display flex flex-wrap items-center gap-2.5 text-[22px] text-foreground">
               {company.name}
-              <StatusPill tone={STAGE_TONE[app.stage as keyof typeof STAGE_TONE] ?? "neutral"}>{STAGE_LABEL[app.stage] ?? app.stage}</StatusPill>
+              <StatusPill tone={STAGE_TONE[app.stage]}>{STAGE_LABEL[app.stage]}</StatusPill>
             </h1>
             <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
               {job ? (
@@ -132,7 +156,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuLabel>Stage</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={app.stage} onValueChange={(v) => void moveTo(v)}>
+              <DropdownMenuRadioGroup value={app.stage} onValueChange={(v) => void moveTo(v as Stage)}>
                 {STAGES.map((s) => (
                   <DropdownMenuRadioItem key={s} value={s}>
                     {STAGE_LABEL[s]}
@@ -149,6 +173,9 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
               <Trophy /> Got an offer
             </Button>
           )}
+          <Button variant="ghost" aria-label="Remove from tracker" title="Remove from tracker" onClick={() => setRemoving(true)}>
+            <Trash2 />
+          </Button>
         </div>
       </div>
 
@@ -205,16 +232,23 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
                 x.kind === "out" ? (
                   <Card key={x.m.id} className="mr-6 p-4 sm:mr-16">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="flex items-center gap-2 truncate text-[13px] font-medium text-foreground">
-                        <Mail className="size-3.5 shrink-0 text-brand" /> {x.m.subject}
+                      <p className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-foreground">
+                        <Mail className="size-3.5 shrink-0 text-brand" /> <span className="truncate">{x.m.subject || "Not written yet"}</span>
                       </p>
-                      <StatusPill tone={x.m.status === "sent" ? "ok" : x.m.status === "scheduled" ? "brand" : "neutral"}>{x.m.status.replace("_", " ")}</StatusPill>
+                      <MessageStatus status={x.m.status} />
                     </div>
                     <p className="mt-0.5 text-[11px] text-subtle-foreground">
-                      You → {x.m.toEmail} · {x.m.step === 0 ? "first email" : `follow-up ${x.m.step}`} · {timeAgo(x.at)}
-                      {x.m.openedAt ? " · opened" : ""}
+                      You → {x.m.toEmail} · {x.m.kind === "reply" ? "your answer" : x.m.step === 0 ? "first email" : `follow-up ${x.m.step}`}
+                      {whenSent(x.m) && ` · ${whenSent(x.m)}`}
+                      {x.m.openedAt && !x.m.repliedAt ? " · opened" : ""}
                     </p>
-                    <p className="prose-plain mt-2.5 text-[13px] leading-relaxed text-secondary-foreground">{x.m.body}</p>
+                    {(x.m.holdReasons[0] || x.m.error) && <p className={cn("mt-2 text-xs", x.m.status === "cancelled" ? "text-subtle-foreground" : "text-destructive")}>{x.m.holdReasons[0]?.message ?? x.m.error}</p>}
+                    {x.m.body && <p className="prose-plain mt-2.5 text-[13px] leading-relaxed text-secondary-foreground">{x.m.body}</p>}
+                    {OPEN_STATUSES.includes(x.m.status) && (
+                      <Link href={`/outreach?message=${x.m.id}`} className="mt-3 inline-block text-xs text-foreground underline-offset-4 hover:underline">
+                        {x.m.status === "planned" || x.m.status === "scheduled" ? "Open in Outreach" : "Review it in Outreach"}
+                      </Link>
+                    )}
                   </Card>
                 ) : (
                   <Card key={x.r.id} className="ml-6 border-success/25 bg-success/[0.04] p-4 sm:ml-16">
@@ -291,10 +325,10 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
                     </ul>
                   </Section>
                 </div>
-                <Section title={`Checklist · ${checked.length}/${prep.content.checklist.length}`}>
+                <Section title={`Checklist · ${prep.content.checklist.filter((q) => ticks.includes(q)).length}/${prep.content.checklist.length}`}>
                   <div className="space-y-2">
                     {prep.content.checklist.map((q) => (
-                      <CheckField key={q} label={<span className={cn(checked.includes(q) && "text-subtle-foreground line-through")}>{q}</span>} checked={checked.includes(q)} onChange={(v) => setChecked((c) => (v ? [...c, q] : c.filter((x) => x !== q)))} />
+                      <CheckField key={q} label={<span className={cn(ticks.includes(q) && "text-subtle-foreground line-through")}>{q}</span>} checked={ticks.includes(q)} onChange={(v) => tick(q, v)} />
                     ))}
                   </div>
                 </Section>
@@ -359,7 +393,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
               </Button>
             </form>
           </Card>
-          {replies[0]?.suggestedReply && (
+          {replies[0]?.suggestedReply && !replies[0].handled && (
             <Card className="p-4">
               <p className="text-[13px] font-semibold text-foreground">Suggested next reply</p>
               <p className="prose-plain mt-2 line-clamp-6 rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed text-secondary-foreground">{replies[0].suggestedReply}</p>
@@ -370,6 +404,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
           )}
         </aside>
       </div>
+      {removing && <RemoveDialog id={id} company={company.name} onClose={() => setRemoving(false)} onRemoved={() => router.push("/tracker")} />}
     </>
   );
 }

@@ -1,10 +1,10 @@
 "use client";
 
-import { Activity, CalendarRange, Clock, LayoutGrid, Sparkles, UserRound } from "lucide-react";
+import { Activity, CalendarRange, LayoutGrid, LoaderCircle, Sparkles, UserRound } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useSession } from "@/app/(app)/AppShell";
-import { Empty, initials, Loading, LinkButton, useToast } from "@/app/components/common";
+import { Empty, ErrorNote, initials, Loading, LinkButton } from "@/app/components/common";
 import { ActivityList } from "@/app/components/dashboard/Activity";
 import { CapacityCard, PerformanceCard } from "@/app/components/dashboard/Charts";
 import { OverviewCards, Workload } from "@/app/components/dashboard/Overview";
@@ -12,9 +12,10 @@ import { ProfilePanel, RecapDialog } from "@/app/components/dashboard/ProfilePan
 import { JobCard } from "@/app/components/jobs/JobCard";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/app/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/app/components/ui/tabs";
+import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
-import { errorMessage, post } from "@/app/services/api";
+import { post } from "@/app/services/api";
 import type { DashboardData, Job } from "@/app/types/api";
 
 const PERIODS = [7, 14, 30, 90];
@@ -39,7 +40,6 @@ function LiveSwitch({ paused, onToggle, busy }: { paused: boolean; onToggle: () 
 
 function DashboardInner() {
   const { user, profile, reload } = useSession();
-  const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
   const [days, setDays] = useState(7);
@@ -47,7 +47,7 @@ function DashboardInner() {
   const recapOpen = params.get("recap") === "1";
   const dash = useApi<DashboardData>(`/dashboard?days=${days}`);
   const feed = useApi<{ items: Job[] }>(tab === "matches" ? "/jobs/feed?sinceHours=168&minScore=40&limit=50" : null);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useAction({ toastErrors: true });
 
   const setParam = (key: string, value: string | null) => {
     const p = new URLSearchParams(params.toString());
@@ -56,18 +56,15 @@ function DashboardInner() {
     router.replace(`/dashboard${p.size ? `?${p}` : ""}`, { scroll: false });
   };
 
-  const toggleSending = async () => {
-    setBusy(true);
-    try {
-      await post(user.sendingPaused ? "/sending/resume" : "/sending/pause");
-      toast(user.sendingPaused ? "Sending resumed" : "All sending paused");
-      await Promise.all([reload(), dash.reload()]);
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const toggleSending = () =>
+    run(
+      "sending",
+      async () => {
+        await post(user.sendingPaused ? "/sending/resume" : "/sending/pause");
+        await Promise.all([reload(), dash.reload()]);
+      },
+      user.sendingPaused ? "Sending resumed" : "All sending paused",
+    );
 
   const data = dash.data;
   const active = data?.workload.flatMap((w) => (w.stage === "rejected" ? [] : w.companies)).slice(0, 3) ?? [];
@@ -80,9 +77,11 @@ function DashboardInner() {
             <UserRound className="size-4 text-muted-foreground" /> Good to see you, {user.name.split(" ")[0]}
           </h1>
           <div className="flex items-center gap-3">
-            <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
-              <Clock className="size-3.5" /> {dash.loading ? "Updating…" : "Updated just now"}
-            </span>
+            {dash.loading && data && (
+              <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
+                <LoaderCircle className="size-3.5 animate-spin" /> Updating…
+              </span>
+            )}
             {active.length > 0 && (
               <div className="hidden -space-x-1.5 sm:flex" aria-label="Companies in your pipeline">
                 {active.map((c) => (
@@ -92,7 +91,7 @@ function DashboardInner() {
                 ))}
               </div>
             )}
-            <LiveSwitch paused={user.sendingPaused} busy={busy} onToggle={toggleSending} />
+            <LiveSwitch paused={user.sendingPaused} busy={busy !== null} onToggle={() => void toggleSending()} />
           </div>
         </div>
 
@@ -127,8 +126,9 @@ function DashboardInner() {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+            {dash.error && <ErrorNote>{dash.error}</ErrorNote>}
             {!data ? (
-              <Loading />
+              !dash.error && <Loading />
             ) : (
               <>
                 <OverviewCards data={data} />
@@ -144,16 +144,20 @@ function DashboardInner() {
 
           <TabsContent value="matches" className="pt-2">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-foreground">Today&apos;s matches</h2>
+              <h2 className="text-[14px] font-semibold text-foreground">New this week</h2>
               <LinkButton href="/jobs" variant="secondary" size="sm">
                 All jobs
               </LinkButton>
             </div>
             <div className="overflow-hidden rounded-xl border bg-card">
-              {!feed.data ? (
+              {feed.error ? (
+                <div className="p-4">
+                  <ErrorNote>{feed.error}</ErrorNote>
+                </div>
+              ) : !feed.data ? (
                 <Loading />
               ) : feed.data.items.length === 0 ? (
-                <Empty title="No new matches this week" body="Discovery runs every 6 hours. You can also add a careers page from Jobs." />
+                <Empty title="No new matches this week" body="We look for new jobs every 6 hours. You can also add a careers page from Jobs." />
               ) : (
                 <div className="divide-y">
                   {feed.data.items.map((j) => (
@@ -164,12 +168,12 @@ function DashboardInner() {
             </div>
           </TabsContent>
 
-          <TabsContent value="activity" className="pt-2">{data ? <ActivityList items={data.activity} title="All activity" /> : <Loading />}</TabsContent>
+          <TabsContent value="activity" className="pt-2">{data ? <ActivityList items={data.activity} title="Latest activity" /> : dash.error ? <ErrorNote>{dash.error}</ErrorNote> : <Loading />}</TabsContent>
         </Tabs>
       </div>
 
       <aside aria-label="Your profile" className="w-full shrink-0 border-t px-4 py-5 md:px-6 xl:w-[320px] xl:border-l xl:border-t-0 xl:px-4">
-        {data ? <ProfilePanel user={user} profile={profile} data={data} onRecap={() => setParam("recap", "1")} /> : <Loading />}
+        {data ? <ProfilePanel user={user} profile={profile} data={data} onRecap={() => setParam("recap", "1")} /> : !dash.error && <Loading />}
       </aside>
       <RecapDialog open={recapOpen} onOpenChange={(o) => setParam("recap", o ? "1" : null)} />
     </div>

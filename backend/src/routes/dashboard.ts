@@ -61,7 +61,7 @@ dashboardRouter.get("/dashboard", async (req, res) => {
 
   // ---- overview
   const sentIn = (from: Date, to: Date) =>
-    count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), inArray(schema.messages.status, ["sent", "bounced"]), gte(schema.messages.sentAt, from), lt(schema.messages.sentAt, to))));
+    count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, ["sent", "bounced"]), gte(schema.messages.sentAt, from), lt(schema.messages.sentAt, to))));
   const repliesIn = (from: Date, to: Date) =>
     count(db.select({ n: sql<number>`count(*)::int` }).from(schema.replies).where(and(eq(schema.replies.userId, user.id), ne(schema.replies.category, "out_of_office"), gte(schema.replies.receivedAt, from), lt(schema.replies.receivedAt, to))));
   const matchesIn = (from: Date, to: Date) =>

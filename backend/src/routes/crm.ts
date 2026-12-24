@@ -1,18 +1,17 @@
-import { singleLine, STAGES } from "shared";
+import { singleLine, STAGE_LABEL, STAGES } from "shared";
 import { and, asc, desc, eq, lte } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { me } from "../lib/auth";
 import { db, schema } from "db";
 import { conflict, notFound, pgCode } from "../lib/errors";
+import { WebLink } from "../lib/http";
 import { companyDomain, findOrCreateCompany } from "../services/companies";
 import { logEvent, upsertApplication } from "../services/applications";
 import { buildPrepPack, ensurePrepPack } from "../services/prep";
 import { stopSequence } from "../services/sequencer";
 
 export const crmRouter = Router();
-
-const HttpUrl = z.url({ protocol: /^https?$/, error: "Use a full web address, like https://example.com" });
 
 /** Kanban board: Found → Emailed → Replied → Interview → Offer → Rejected */
 crmRouter.get("/board", async (req, res) => {
@@ -50,12 +49,13 @@ crmRouter.patch("/applications/:id", async (req, res) => {
       if (pgCode(e) === "23505") throw conflict("You already track that role at this company.");
       throw e;
     });
+  let [stopped, prepReady] = [0, false];
   if (body.stage && body.stage !== app.stage) {
     await logEvent(app.id, "stage_changed", { from: app.stage, to: body.stage, reason: "moved by you" });
-    if (["replied", "interview", "offer", "rejected"].includes(body.stage)) await stopSequence({ applicationId: app.id }, `moved to ${body.stage}`);
-    if (body.stage === "interview") await ensurePrepPack(user, app.id);
+    if (["replied", "interview", "offer", "rejected"].includes(body.stage)) stopped = await stopSequence({ applicationId: app.id }, `You moved this to ${STAGE_LABEL[body.stage]}`);
+    if (body.stage === "interview") prepReady = await ensurePrepPack(user, app.id);
   }
-  res.json({ application: u });
+  res.json({ application: u, stopped, prepReady });
 });
 
 /** Log a job you applied to yourself (company site, LinkedIn Easy Apply, referral…). */
@@ -66,7 +66,7 @@ crmRouter.post("/applications", async (req, res) => {
       company: z.string().trim().min(1).max(200),
       website: z.string().max(500).optional(),
       roleTitle: z.string().trim().max(200).optional(),
-      url: HttpUrl.optional(),
+      url: WebLink("Enter the job's web address, like https://example.com/jobs/1").optional(),
       stage: z.enum(STAGES).default("emailed"),
       note: z.string().max(5000).optional(),
       appliedVia: z.string().max(200).optional(),
@@ -108,7 +108,7 @@ crmRouter.post("/applications/:id/prep", async (req, res) => {
 
 crmRouter.delete("/applications/:id", async (req, res) => {
   const app = await ownApp(me(req).id, req.params.id);
-  await stopSequence({ applicationId: app.id }, "application deleted");
+  await stopSequence({ applicationId: app.id }, "You took this out of your tracker");
   await db.delete(schema.applications).where(eq(schema.applications.id, app.id));
   res.json({ ok: true });
 });

@@ -24,7 +24,12 @@ const LABEL: Record<Message["status"], string> = {
   cancelled: "Cancelled",
 };
 
-function when(m: Message) {
+export function MessageStatus({ status }: { status: Message["status"] }) {
+  return <StatusPill tone={TONE[status]}>{LABEL[status]}</StatusPill>;
+}
+
+/** "sent 3h ago", "leaves in 4m", "for Mar 9". */
+export function whenSent(m: Message) {
   if (m.sentAt) return `sent ${timeAgo(m.sentAt)}`;
   if (!m.scheduledAt) return "";
   if (m.status === "scheduled") return `leaves ${new Date(m.scheduledAt) > new Date() ? timeAgo(m.scheduledAt) : "any minute"}`;
@@ -58,9 +63,9 @@ export function MessageList({ items, onChanged, focus }: { items: Message[]; onC
                   {(m.holdReasons[0] || m.error) && <p className={cn("mt-0.5 line-clamp-2 text-xs", m.status === "cancelled" ? "text-subtle-foreground" : "text-destructive")}>{m.holdReasons[0]?.message ?? m.error}</p>}
                 </div>
                 <div className="hidden shrink-0 flex-col items-end gap-1 sm:flex">
-                  <StatusPill tone={TONE[m.status]}>{LABEL[m.status]}</StatusPill>
+                  <MessageStatus status={m.status} />
                   <span className="text-[11px] text-subtle-foreground">
-                    {when(m)}
+                    {whenSent(m)}
                     {m.repliedAt ? " · replied" : m.openedAt ? " · opened" : ""}
                   </span>
                 </div>

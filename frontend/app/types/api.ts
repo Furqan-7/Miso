@@ -14,6 +14,7 @@ import type {
   ReplyCategory,
   ReplyScore,
   SentenceCheck,
+  Stage,
   TailoredResume,
 } from "shared";
 
@@ -270,14 +271,14 @@ export interface Campaign {
 
 export interface Application {
   id: string;
-  stage: string;
+  stage: Stage;
   source: string;
   roleTitle: string | null;
   appliedAt: string | null;
   createdAt: string;
   updatedAt: string;
   company: { id: string; name: string; domain: string | null };
-  job: { id: string; title: string; url: string } | null;
+  job: { id: string; title: string; url: string; closedAt: string | null } | null;
   contact: { id: string; name: string; title: string | null } | null;
 }
 

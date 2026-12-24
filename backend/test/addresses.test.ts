@@ -6,7 +6,7 @@ import { colleague, newUser, person, quiet } from "./helpers";
 import { web } from "./web";
 
 /** Pretend DNS: domain → its mail servers or addresses, or the error a lookup ends with. */
-const dns = vi.hoisted(() => ({ mx: new Map<string, string[] | string>(), a: new Map<string, string[] | string>(), asked: [] as string[] }));
+const dns = vi.hoisted(() => ({ mx: new Map<string, string[] | string>(), a: new Map<string, string[] | string>(), txt: new Map<string, string[] | string>(), asked: [] as string[] }));
 /** Mail server name → the local port it listens on here. */
 const ports = vi.hoisted(() => new Map<string, number>());
 const contacted = vi.hoisted(() => [] as string[]);
@@ -24,6 +24,7 @@ vi.mock("node:dns", async (original) => {
     resolveMx: async (d: string) => answer(dns.mx, d).map((exchange, priority) => ({ exchange, priority })),
     resolve4: async (d: string) => answer(dns.a, d),
     resolve6: async (d: string) => answer(new Map(), d),
+    resolveTxt: async (d: string) => answer(dns.txt, d).map((r) => [r.slice(0, 20), r.slice(20)]), // long records come in pieces
   };
   return { ...real, promises, default: { ...real, promises } };
 });
@@ -40,6 +41,7 @@ vi.mock("../src/lib/http", async (original) => (await import("./web")).pretend(a
 
 const { config } = await import("../src/config");
 const { forgetMailHosts, smtpProbe, verifyEmail } = await import("../src/services/emailVerify");
+const { checkDomain } = await import("../src/services/deliverability");
 const { findPeople } = await import("../src/services/people");
 const { createApp } = await import("../src/app");
 const app = createApp();
@@ -76,6 +78,7 @@ beforeEach(async () => {
   Object.assign(config, { OFFLINE: false, SMTP_VERIFY_ENABLED: true });
   dns.mx.clear();
   dns.a.clear();
+  dns.txt.clear();
   dns.asked.length = contacted.length = 0;
   ports.clear();
   forgetMailHosts();
@@ -161,6 +164,58 @@ describe("does this address exist?", () => {
     dns.mx.set("acme.dev", ["mx.acme.dev"]);
     await mailServer("mx.acme.dev", knows("jobs@acme.dev"));
     expect((await verifyEmail("jobs@acme.dev")).status).toBe("risky");
+  });
+});
+
+describe("is the domain set up to send?", () => {
+  const google = () => {
+    dns.mx.set("asha.dev", ["aspmx.l.google.com"]);
+    dns.txt.set("asha.dev", ["google-site-verification=abc", "v=spf1 include:_spf.google.com ~all"]);
+    dns.txt.set("_dmarc.asha.dev", ["v=DMARC1; p=quarantine"]);
+    dns.txt.set("google._domainkey.asha.dev", ["v=DKIM1; k=rsa; p=MIIBIjANBgkq"]);
+  };
+
+  it("passes a domain with everything in place", async () => {
+    google();
+    expect(await checkDomain("asha.dev")).toMatchObject({ score: 100, spf: { ok: true, issues: [] }, dkim: { ok: true, selectors: ["google"], issues: [] }, dmarc: { ok: true, policy: "quarantine" }, guides: [] });
+  });
+
+  it("a lookup that fails is an error to try again, never 'you have no record'", async () => {
+    google();
+    dns.txt.set("asha.dev", "ESERVFAIL");
+    await expect(checkDomain("asha.dev")).rejects.toMatchObject({ status: 503, message: expect.stringContaining("asha.dev just now") });
+    google();
+    dns.txt.set("_dmarc.asha.dev", "ETIMEOUT");
+    await expect(checkDomain("asha.dev")).rejects.toMatchObject({ status: 503 });
+    google();
+    forgetMailHosts(); // the good answer from before is remembered for an hour
+    dns.mx.set("asha.dev", "ESERVFAIL");
+    await expect(checkDomain("asha.dev")).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("finds a provider behind somebody else's record, and counts the lookups on the way", async () => {
+    google();
+    dns.txt.set("asha.dev", ["v=spf1 mx redirect=_spf.asha.dev"]);
+    dns.txt.set("_spf.asha.dev", ["v=spf1 include:_spf.google.com include:mail.asha.dev -all"]);
+    expect((await checkDomain("asha.dev")).spf).toMatchObject({ ok: true, issues: [] });
+    dns.txt.set("mail.asha.dev", ["v=spf1 include:_spf.asha.dev a mx a:a.asha.dev a:b.asha.dev a:c.asha.dev exists:d.asha.dev ptr -all"]); // leads back to where it came from
+    expect((await checkDomain("asha.dev")).spf.issues).toEqual(["SPF needs 12 DNS lookups (max 10)"]);
+  });
+
+  it("says what's missing, and that a DKIM name it doesn't know can be fine", async () => {
+    dns.mx.set("asha.dev", ["asha-dev.mail.protection.outlook.com"]);
+    dns.txt.set("asha.dev", ["v=spf1 include:_spf.google.com all"]);
+    dns.txt.set("selector1._domainkey.asha.dev", ["v=DKIM1; p="]); // withdrawn
+    const c = await checkDomain("asha.dev");
+    expect(c.spf.issues).toEqual(["SPF uses +all, which lets anyone send as you", "SPF doesn't include Microsoft (include:spf.protection.outlook.com)"]);
+    expect(c.dkim).toMatchObject({ ok: false, selectors: [], issues: [expect.stringContaining("this can be fine")] });
+    expect(c.dmarc).toMatchObject({ ok: false, record: null });
+    expect(c.guides.map((g) => g.title)).toEqual(["Fix SPF", "Turn on DKIM", "Add DMARC"]);
+  });
+
+  it("asks nothing about personal addresses", async () => {
+    for (const d of ["gmail.com", "hotmail.co.uk", "outlook.in", "yahoo.co.in"]) expect(await checkDomain(d), d).toMatchObject({ hostedProvider: true, score: 100, guides: [] });
+    expect(dns.asked).toEqual([]);
   });
 });
 

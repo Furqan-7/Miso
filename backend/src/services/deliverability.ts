@@ -3,21 +3,24 @@ import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { config } from "../config";
 import { db, schema } from "db";
 import { randomToken } from "../lib/crypto";
-import { badRequest, conflict } from "../lib/errors";
-import { gmailFindPlacement, sendEmail, type EmailAccount } from "./mail/providers";
-import { mailHosts } from "./emailVerify";
+import { badRequest, conflict, HttpError } from "../lib/errors";
+import { devOutbox, gmailFindPlacement, sendEmail, type EmailAccount } from "./mail/providers";
+import { FREE_PROVIDERS, mailHosts } from "./emailVerify";
 import { sendingSwitch } from "./platform";
 import { recomputeHealth } from "./replies";
 
-const HOSTED = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com"]);
+/** Personal addresses: the provider looks after the domain, there's nothing the user could set up. */
+const isPersonal = (domain: string) => FREE_PROVIDERS.has(domain) || /^(?:outlook|hotmail|live|msn|yahoo)\.[a-z]{2,3}(?:\.[a-z]{2})?$/.test(domain);
 const DKIM_SELECTORS = ["google", "selector1", "selector2", "default", "k1", "s1", "s2", "mail", "dkim", "zoho", "mxvault"];
 
+/** The TXT records of a name. A lookup that fails says nothing about them, so it's an error, not "none". */
 async function txt(name: string): Promise<string[]> {
   if (config.OFFLINE) return [];
   try {
     return (await dns.resolveTxt(name)).map((r) => r.join(""));
-  } catch {
-    return [];
+  } catch (e) {
+    if (["ENODATA", "ENOTFOUND"].includes((e as NodeJS.ErrnoException).code ?? "")) return [];
+    throw new HttpError(503, `We couldn't read the DNS records of ${name.replace(/^_dmarc\./, "")} just now. Try again in a minute.`);
   }
 }
 
@@ -26,23 +29,45 @@ export interface DnsCheck {
   hostedProvider: boolean;
   mx: { ok: boolean; hosts: string[]; provider: string | null };
   spf: { ok: boolean; record: string | null; issues: string[] };
-  dkim: { ok: boolean; selectors: string[] };
+  dkim: { ok: boolean; selectors: string[]; issues: string[] };
   dmarc: { ok: boolean; record: string | null; policy: string | null; issues: string[] };
   score: number;
   guides: { title: string; steps: string[] }[];
 }
 
-export function analyzeSpf(records: string[], provider: string | null) {
-  const spf = records.filter((r) => r.toLowerCase().startsWith("v=spf1"));
+const spfRecords = (records: string[]) => records.filter((r) => /^v=spf1(?:\s|$)/i.test(r));
+
+/** Where a record leads with include: and redirect=, and how many lookups receivers need for it. */
+function spfTerms(record: string) {
+  const terms = record.toLowerCase().split(/\s+/).slice(1).map((t) => t.replace(/^[+?~-]/, ""));
+  return {
+    includes: terms.flatMap((t) => t.match(/^(?:include:|redirect=)([^%]+)$/)?.[1] ?? []),
+    lookups: terms.filter((t) => /^(?:include:|redirect=|exists:|(?:a|mx|ptr)(?:$|[:/]))/.test(t)).length,
+  };
+}
+
+/** The same for everything behind it: a provider is often reached through somebody else's record. */
+async function followSpf(record: string) {
+  const all = spfTerms(record);
+  for (let i = 0; i < all.includes.length && i < 20; i++) {
+    const [next] = spfRecords(await txt(all.includes[i]));
+    const more = spfTerms(next ?? "");
+    all.lookups += more.lookups;
+    all.includes.push(...more.includes.filter((d) => !all.includes.includes(d)));
+  }
+  return all;
+}
+
+export function analyzeSpf(records: string[], provider: string | null, { includes, lookups } = spfTerms(spfRecords(records)[0] ?? "")) {
+  const spf = spfRecords(records);
   const issues: string[] = [];
   if (spf.length === 0) issues.push("No SPF record");
   if (spf.length > 1) issues.push("Multiple SPF records (only one is allowed)");
   const rec = spf[0] ?? null;
   if (rec) {
-    if (/\+all\b/.test(rec)) issues.push("SPF uses +all, which lets anyone send as you");
-    if (provider === "google" && !/include:_spf\.google\.com/.test(rec)) issues.push("SPF doesn't include Google (include:_spf.google.com)");
-    if (provider === "microsoft" && !/include:spf\.protection\.outlook\.com/.test(rec)) issues.push("SPF doesn't include Microsoft (include:spf.protection.outlook.com)");
-    const lookups = (rec.match(/\b(include|a|mx|ptr|exists|redirect)[:=]/g) ?? []).length;
+    if (/\s\+?all\b/i.test(rec)) issues.push("SPF uses +all, which lets anyone send as you");
+    if (provider === "google" && !includes.includes("_spf.google.com")) issues.push("SPF doesn't include Google (include:_spf.google.com)");
+    if (provider === "microsoft" && !includes.includes("spf.protection.outlook.com")) issues.push("SPF doesn't include Microsoft (include:spf.protection.outlook.com)");
     if (lookups > 10) issues.push(`SPF needs ${lookups} DNS lookups (max 10)`);
   }
   return { ok: Boolean(rec) && issues.length === 0, record: rec, issues };
@@ -94,36 +119,30 @@ function guidesFor(c: Omit<DnsCheck, "guides" | "score">): DnsCheck["guides"] {
 
 export async function checkDomain(domain: string): Promise<DnsCheck> {
   const d = domain.toLowerCase();
-  if (HOSTED.has(d)) {
+  if (isPersonal(d)) {
     return {
       domain: d,
       hostedProvider: true,
       mx: { ok: true, hosts: [], provider: d.includes("gmail") ? "google" : "microsoft" },
       spf: { ok: true, record: "managed by provider", issues: [] },
-      dkim: { ok: true, selectors: ["managed by provider"] },
+      dkim: { ok: true, selectors: ["managed by provider"], issues: [] },
       dmarc: { ok: true, record: "managed by provider", policy: "managed", issues: [] },
       score: 100,
-      guides: [{ title: "Personal mailbox", steps: ["SPF, DKIM and DMARC are handled by your provider. Keep daily volume low (warm-up is on) and personalise every email."] }],
+      guides: [],
     };
   }
-  const { hosts } = await mailHosts(d);
+  const { state, hosts } = await mailHosts(d);
+  if (state === "unknown" && !config.OFFLINE) throw new HttpError(503, `We couldn't read the DNS records of ${d} just now. Try again in a minute.`);
   const provider = hosts.some((h) => h.includes("google")) ? "google" : hosts.some((h) => h.includes("outlook") || h.includes("protection.outlook")) ? "microsoft" : hosts.length ? "other" : null;
-  const spf = analyzeSpf(await txt(d), provider);
-  const dmarc = analyzeDmarc(await txt(`_dmarc.${d}`));
-  const selectors: string[] = [];
-  for (const s of DKIM_SELECTORS) {
-    const recs = await txt(`${s}._domainkey.${d}`);
-    if (recs.some((r) => /v=DKIM1|k=rsa|p=/i.test(r))) selectors.push(s);
-    else if (!config.OFFLINE) {
-      try {
-        const cname = await dns.resolveCname(`${s}._domainkey.${d}`);
-        if (cname.length) selectors.push(s);
-      } catch {
-        /* not this selector */
-      }
-    }
-  }
-  const base = { domain: d, hostedProvider: false, mx: { ok: hosts.length > 0, hosts, provider }, spf, dkim: { ok: selectors.length > 0, selectors }, dmarc };
+  const [spfText, dmarcText] = await Promise.all([txt(d), txt(`_dmarc.${d}`)]);
+  const [record] = spfRecords(spfText);
+  const spf = analyzeSpf(spfText, provider, record ? await followSpf(record) : undefined);
+  const dmarc = analyzeDmarc(dmarcText);
+  // A key with an empty p= was withdrawn
+  const signed = await Promise.all(DKIM_SELECTORS.map((s) => txt(`${s}._domainkey.${d}`).then((recs) => recs.some((r) => /\bp=\s*[\w+/]/i.test(r)), () => false)));
+  const selectors = DKIM_SELECTORS.filter((_, i) => signed[i]);
+  const dkim = { ok: selectors.length > 0, selectors, issues: selectors.length ? [] : ["None under the usual names. If your provider uses a name of its own, this can be fine"] };
+  const base = { domain: d, hostedProvider: false, mx: { ok: hosts.length > 0, hosts, provider }, spf, dkim, dmarc };
   const score = (base.mx.ok ? 20 : 0) + (spf.ok ? 30 : spf.record ? 15 : 0) + (base.dkim.ok ? 30 : 0) + (dmarc.ok ? (dmarc.policy === "none" ? 12 : 20) : 0);
   return { ...base, score, guides: guidesFor(base) };
 }
@@ -166,9 +185,9 @@ export async function checkPlacementTests(account: EmailAccount, seeds: EmailAcc
   const results = [];
   for (const t of pending) {
     // Each test is looked up in the mailbox it was sent to, not in whichever one was picked last
-    const seed = seeds.find((s) => s.provider === "gmail" && s.status !== "error" && s.email === t.seedEmail);
+    const seed = seeds.find((s) => s.provider !== "outlook" && s.status !== "error" && s.email === t.seedEmail);
     if (!seed) continue;
-    const placement = await gmailFindPlacement(seed, t.token);
+    const placement = seed.provider === "dev" ? (devOutbox.some((m) => m.subject.includes(t.token)) ? "inbox" : "missing") : await gmailFindPlacement(seed, t.token);
     if (placement === "missing" && Date.now() - t.createdAt.getTime() < 10 * 60_000) continue; // still on its way
     const [u] = await db.update(schema.placementTests).set({ result: placement, checkedAt: new Date() }).where(eq(schema.placementTests.id, t.id)).returning();
     results.push(u);

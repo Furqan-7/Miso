@@ -3,11 +3,12 @@
 import { AlertTriangle, ArrowRightLeft, Lightbulb, MailCheck, MailOpen, Reply, Send, Sparkles, ThumbsUp } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { RateBars, TimelineChart } from "@/app/components/analytics/Charts";
-import { Badge, Button, Card, CardHeader, Loading, PageHeader, pct, Select, useToast } from "@/app/components/common";
+import { Badge, Button, Card, CardHeader, ErrorNote, Loading, PageHeader, pct, Select } from "@/app/components/common";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/app/components/ui/table";
+import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
-import { api, errorMessage, post } from "@/app/services/api";
+import { api, post } from "@/app/services/api";
 import type { RateRow } from "@/app/types/api";
 
 interface Overview {
@@ -19,7 +20,7 @@ interface Overview {
   byContactRole: RateRow[];
   byTone: RateRow[];
   byStep: RateRow[];
-  abTests: { campaignId: string; A?: { sent: number; replies: number }; B?: { sent: number; replies: number }; winner: "A" | "B" | null }[];
+  abTests: { campaignId: string; name: string; A?: { sent: number; replies: number }; B?: { sent: number; replies: number }; winner: "A" | "B" | null; summary: string }[];
   timeline: { date: string; sent: number; replies: number }[];
   insights: { kind: string; text: string; confidence: string }[];
 }
@@ -43,25 +44,12 @@ function Kpi({ label, value, hint, icon, tone }: { label: string; value: ReactNo
 const INSIGHT_ICON: Record<string, ReactNode> = { warning: <AlertTriangle className="size-3.5 text-warning" />, comparison: <ArrowRightLeft className="size-3.5 text-brand" /> };
 
 export default function AnalyticsPage() {
-  const toast = useToast();
   const [days, setDays] = useState(90);
-  const { data, loading } = useApi<Overview>(`/analytics/overview?days=${days}`);
+  const { data, error } = useApi<Overview>(`/analytics/overview?days=${days}`);
   const [advice, setAdvice] = useState<{ title: string; detail: string }[] | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { busy, run } = useAction({ toastErrors: true });
 
-  const run = async (what: string, fn: () => Promise<void>) => {
-    setBusy(what);
-    try {
-      await fn();
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  if (loading && !data) return <Loading />;
-  if (!data) return null;
+  if (!data) return error ? <ErrorNote>{error}</ErrorNote> : <Loading />;
   const t = data.totals;
   const followupReplies = data.byStep.filter((s) => s.key !== "initial").reduce((a, s) => a + s.replies, 0);
   const breakdowns: { title: string; rows: RateRow[]; color: string }[] = [
@@ -86,11 +74,18 @@ export default function AnalyticsPage() {
               <option value={90}>Last 90 days</option>
               <option value={365}>Last year</option>
             </Select>
-            <Button variant="secondary" loading={busy === "weekly"} onClick={() => run("weekly", async () => {
-              await post("/analytics/weekly-report");
-              toast("Weekly report sent to your notifications");
-            })}>
-              <MailCheck /> Send weekly report
+            <Button
+              variant="secondary"
+              loading={busy === "weekly"}
+              onClick={() =>
+                void run(
+                  "weekly",
+                  () => post<{ report: object | null }>("/analytics/weekly-report"),
+                  ({ report }) => (report ? "Your weekly report is in your notifications" : "No emails left in the last 7 days, so there's nothing to report yet"),
+                )
+              }
+            >
+              <MailCheck /> Send me the weekly report
             </Button>
           </>
         }
@@ -98,7 +93,7 @@ export default function AnalyticsPage() {
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Kpi label="Sent" value={t.sent} hint={`${t.bounced} bounced (${pct(t.bounceRate)})`} icon={<Send />} tone="bg-chart-1/15 text-chart-1" />
-        <Kpi label="Open rate" value={pct(t.openRate)} hint={`${t.opened} opened`} icon={<MailOpen />} tone="bg-violet/15 text-violet" />
+        <Kpi label="Open rate" value={pct(t.openRate)} hint="Rough: some mail apps hide or fake opens" icon={<MailOpen />} tone="bg-violet/15 text-violet" />
         <Kpi label="Reply rate" value={pct(t.replyRate)} hint={`${t.replied} replies`} icon={<Reply />} tone="bg-success/15 text-success" />
         <Kpi label="Positive" value={pct(t.positiveRate)} hint="Interested, referral or resume" icon={<ThumbsUp />} tone="bg-warning/15 text-warning" />
         <Kpi label="Follow-up replies" value={followupReplies} hint="Replies that came after a follow-up" icon={<Sparkles />} tone="bg-muted text-secondary-foreground" />
@@ -106,7 +101,7 @@ export default function AnalyticsPage() {
 
       <div className="mb-4 grid gap-4 xl:grid-cols-[1fr_340px]">
         <Card>
-          <CardHeader title="Daily activity" subtitle="Emails sent and replies received" />
+          <CardHeader title="Daily activity" subtitle="Emails sent each day, and how many of those got a reply" />
           <TimelineChart data={data.timeline} />
         </Card>
         <Card className="flex flex-col">
@@ -171,14 +166,23 @@ export default function AnalyticsPage() {
           </Table>
           {data.abTests.length > 0 && (
             <div className="space-y-2 border-t p-4">
-              <p className="text-[13px] font-semibold text-foreground">A/B subject tests</p>
-              {data.abTests.map((a) => (
-                <p key={a.campaignId} className="flex flex-wrap items-center gap-2 text-xs text-secondary-foreground">
-                  <span className="tabular">A {a.A ? `${a.A.replies}/${a.A.sent}` : "–"}</span>
-                  <span className="tabular">B {a.B ? `${a.B.replies}/${a.B.sent}` : "–"}</span>
-                  {a.winner ? <Badge tone="ok">Variant {a.winner} wins</Badge> : <span className="text-subtle-foreground">No clear winner yet (needs about 20 sends each)</span>}
-                </p>
-              ))}
+              <p className="text-[13px] font-semibold text-foreground">Subject line tests</p>
+              <ul className="space-y-3">
+                {data.abTests.map((a) => (
+                  <li key={a.campaignId} className="text-xs text-secondary-foreground">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">{a.name}</span>
+                      {(["A", "B"] as const).map((v) => (
+                        <span key={v} className="tabular text-muted-foreground">
+                          {v}: {a[v] ? `${a[v].replies} of ${a[v].sent} replied` : "none sent"}
+                        </span>
+                      ))}
+                      {a.winner && <Badge tone="ok">{a.winner} wins</Badge>}
+                    </p>
+                    <p className="mt-0.5 text-subtle-foreground">{a.summary}</p>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </Card>
@@ -187,6 +191,7 @@ export default function AnalyticsPage() {
             <Lightbulb className="size-4 text-warning" /> What to change
           </p>
           <p className="mt-1 text-xs text-muted-foreground">Suggestions based on your numbers.</p>
+          {advice?.length === 0 && <p className="mt-4 text-xs text-muted-foreground">Nothing to suggest yet. Send a few more emails first.</p>}
           {advice ? (
             <ol className="mt-4 space-y-3">
               {advice.map((a, i) => (
@@ -200,7 +205,7 @@ export default function AnalyticsPage() {
               ))}
             </ol>
           ) : (
-            <Button className="mt-4 w-full" loading={busy === "advice"} onClick={() => run("advice", async () => setAdvice((await api<{ suggestions: { title: string; detail: string }[] }>("/analytics/advice")).suggestions))}>
+            <Button className="mt-4 w-full" loading={busy === "advice"} onClick={() => void run("advice", async () => setAdvice((await api<{ suggestions: { title: string; detail: string }[] }>("/analytics/advice")).suggestions))}>
               <Sparkles /> Get suggestions
             </Button>
           )}

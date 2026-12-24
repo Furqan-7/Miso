@@ -30,6 +30,8 @@ export type Tone = (typeof TONES)[number];
 
 export const STAGES = ["found", "emailed", "replied", "interview", "offer", "rejected"] as const;
 export type Stage = (typeof STAGES)[number];
+/** What people see. "Closed" covers a no from them as well as one from the user. */
+export const STAGE_LABEL: Record<Stage, string> = { found: "Found", emailed: "Emailed", replied: "Replied", interview: "Interview", offer: "Offer", rejected: "Closed" };
 
 export const REPLY_CATEGORIES = [
   "interested",

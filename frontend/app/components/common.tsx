@@ -335,14 +335,14 @@ export function ConfirmDialog({ open, title, children, confirm, danger, busy, on
 }
 
 /** Match score as a ring: green 75+, amber 50+, grey below. */
-export function Score({ value, size = "md" }: { value: number; size?: "sm" | "md" | "lg" }) {
+export function Score({ value, size = "md", label = "Match score" }: { value: number; size?: "sm" | "md" | "lg"; label?: string }) {
   const px = size === "lg" ? 64 : size === "sm" ? 34 : 42;
   const stroke = size === "lg" ? 4 : 3;
   const r = (px - stroke) / 2;
   const c = 2 * Math.PI * r;
   const color = value >= 75 ? "var(--success)" : value >= 50 ? "var(--warning)" : "var(--subtle-foreground)";
   return (
-    <div className="relative shrink-0" style={{ width: px, height: px }} aria-label={`Match score ${value} out of 100`} role="img">
+    <div className="relative shrink-0" style={{ width: px, height: px }} aria-label={`${label} ${value} out of 100`} role="img">
       <svg width={px} height={px} className="-rotate-90">
         <circle cx={px / 2} cy={px / 2} r={r} fill="none" stroke="var(--muted)" strokeWidth={stroke} />
         <circle cx={px / 2} cy={px / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - value / 100)} />
@@ -429,6 +429,9 @@ export function dateOf(at: string | Date | null | undefined) {
   const d = new Date(at);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 }
+
+/** Ends with a full stop, and only one. */
+export const sentence = (s: unknown) => String(s ?? "").trim().replace(/[^.!?]$/, "$&.");
 
 /** "3 jobs", "1 job". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;

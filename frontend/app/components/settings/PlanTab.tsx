@@ -6,7 +6,7 @@ import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
 import { post } from "@/app/services/api";
-import { Badge, Button, Card, ErrorNote, Loading, plural } from "../common";
+import { Badge, Button, Card, ErrorNote, LinkButton, Loading, plural } from "../common";
 import { Progress } from "../ui/progress";
 
 interface Plan {
@@ -59,7 +59,12 @@ export function PlanTab() {
       </Card>
       {error && <ErrorNote>{error}</ErrorNote>}
       {data.plan === "college" ? (
-        <Card className="p-5 text-[13px] text-secondary-foreground">Your college provides your plan. If you leave its group, your account goes back to Free.</Card>
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-5 text-[13px] text-secondary-foreground">
+          Your college provides your plan. If you leave its group, your account goes back to Free.
+          <LinkButton href="/org" size="sm" variant="secondary">
+            See your college
+          </LinkButton>
+        </Card>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {data.plans
@@ -102,6 +107,14 @@ export function PlanTab() {
                 )}
               </Card>
             ))}
+          <Card className="flex flex-wrap items-center justify-between gap-3 p-5 text-[13px] text-secondary-foreground md:col-span-2">
+            <p>
+              <span className="font-medium text-foreground">Studying?</span> If your college uses Miso, its invite code gives you the college plan.
+            </p>
+            <LinkButton href="/org" size="sm" variant="secondary">
+              Join or set up a college
+            </LinkButton>
+          </Card>
         </div>
       )}
     </div>

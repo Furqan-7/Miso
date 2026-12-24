@@ -68,12 +68,14 @@ export function fallbackPrep(input: { company: typeof schema.companies.$inferSel
 }
 
 /** Have a prep pack ready when an interview comes up. What the user asked for never fails because of it. */
-export async function ensurePrepPack(user: PlanUser, applicationId: string): Promise<void> {
+export async function ensurePrepPack(user: PlanUser, applicationId: string): Promise<boolean> {
   try {
     const [existing] = await db.select({ id: schema.prepPacks.id }).from(schema.prepPacks).where(eq(schema.prepPacks.applicationId, applicationId)).limit(1);
     if (!existing) await buildPrepPack(user, applicationId);
+    return true;
   } catch (e) {
     if (!(e instanceof HttpError)) logger.warn("prep pack failed", { application: applicationId, error: String(e) });
+    return false;
   }
 }
 

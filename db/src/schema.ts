@@ -378,7 +378,8 @@ export const messages = pgTable(
   {
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    applicationId: uuid("application_id").references(() => applications.id, { onDelete: "cascade" }),
+    /** Emails outlive the application: who was written to must stay known, or somebody gets a "first" email twice. */
+    applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
     campaignId: uuid("campaign_id").references(() => campaigns.id, { onDelete: "set null" }),
     contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
     emailAccountId: uuid("email_account_id").references(() => emailAccounts.id, { onDelete: "set null" }),
@@ -455,7 +456,7 @@ export const replies = pgTable(
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
-    applicationId: uuid("application_id").references(() => applications.id, { onDelete: "cascade" }),
+    applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
     fromEmail: text("from_email").notNull(),
     subject: text("subject").notNull().default(""),
     body: text("body").notNull(),

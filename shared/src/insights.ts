@@ -150,8 +150,9 @@ export function abWinner(a: { sent: number; replies: number }, b: { sent: number
 /** What the test says right now, in one sentence. */
 export function abSummary(a: { sent: number; replies: number }, b: { sent: number; replies: number }): string {
   const short = Math.max(AB_MIN_SENT - a.sent, 0) + Math.max(AB_MIN_SENT - b.sent, 0);
-  if (short) return `Too early to tell: ${short} more emails needed.`;
-  if (a.replies + b.replies < AB_MIN_REPLIES) return `Too early to tell: ${AB_MIN_REPLIES - a.replies - b.replies} more replies needed.`;
+  if (short) return `Too early to tell: ${short} more ${short === 1 ? "email" : "emails"} needed.`;
+  const missing = AB_MIN_REPLIES - a.replies - b.replies;
+  if (missing > 0) return `Too early to tell: ${missing} more ${missing === 1 ? "reply" : "replies"} needed.`;
   const w = abWinner(a, b);
   return w ? `${w} gets more replies (${pct((w === "A" ? a : b).replies / (w === "A" ? a : b).sent)} against ${pct((w === "A" ? b : a).replies / (w === "A" ? b : a).sent)}).` : "No real difference so far.";
 }

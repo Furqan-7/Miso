@@ -1,7 +1,7 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, pool, schema } from "db";
-import { after, approved, campaign, connect, DAY, HOUR, job, message, newUser, person, quiet, type TestUser } from "./helpers";
+import { after, approved, campaign, connect, DAY, HOUR, job, message, newUser, notices, person, quiet, type TestUser } from "./helpers";
 import { web } from "./web";
 import type { RawJob } from "../src/ingest/sources";
 
@@ -426,11 +426,31 @@ describe("which version works better", () => {
     await sent("A", 20, 1);
     await sent("B", 20, 8);
     let [test] = (await analyticsOverview(user.id)).abTests;
-    expect(test).toMatchObject({ campaignId: c.id, A: { sent: 20, replies: 1 }, B: { sent: 20, replies: 8 }, winner: null });
+    expect(test).toMatchObject({ campaignId: c.id, name: "A/B", A: { sent: 20, replies: 1 }, B: { sent: 20, replies: 8 }, winner: null });
     await sent("A", 40, 2);
     await sent("B", 40, 16);
     [test] = (await analyticsOverview(user.id)).abTests;
     expect(test).toMatchObject({ A: { sent: 60, replies: 3 }, B: { sent: 60, replies: 24 }, winner: "B" });
+  });
+});
+
+describe("the week in a few lines", () => {
+  it("counts the user's own days, and is sent only when asked for", async () => {
+    const user = await newUser(app);
+    const reports = async () => (await notices(user)).filter((n) => n.type === "weekly_report").length;
+    expect((await user.agent.get("/api/analytics/weekly-report")).body).toEqual({ report: null });
+    expect((await user.agent.post("/api/analytics/weekly-report")).body).toEqual({ report: null });
+    expect(await reports()).toBe(0);
+
+    // 19:30 in London is one in the morning, a day later, in India
+    const sentAt = new Date(Math.floor(Date.now() / DAY) * DAY - 2 * DAY + 19.5 * HOUR);
+    await db.insert(schema.messages).values({ userId: user.id, toEmail: "riya@startup.dev", subject: "Hi", body: "Hi", status: "sent", sentAt, trackingId: `week-${n++}` });
+    const { report } = (await user.agent.get("/api/analytics/weekly-report")).body;
+    expect(report.summary[0]).toBe("1 email sent, 0% reply rate, 0 positive replies.");
+    expect(report.timeline[0]).toEqual({ date: new Date(sentAt.getTime() + DAY).toISOString().slice(0, 10), sent: 1, replies: 0 });
+    expect(await reports()).toBe(0);
+    await user.agent.post("/api/analytics/weekly-report").expect(200);
+    expect(await reports()).toBe(1);
   });
 });
 

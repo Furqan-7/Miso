@@ -174,7 +174,7 @@ async function handleBounce(account: EmailAccount, msg: InboundMessage) {
     .where(and(eq(schema.messages.id, original.id), inArray(schema.messages.status, ["sent", "sending"])))
     .returning();
   if (!marked) return { bounced: false as const };
-  await stopSequence({ userId: account.userId, toEmail: original.toEmail }, b.kind === "blocked" ? "refused by their mail server" : "bounced");
+  await stopSequence({ userId: account.userId, toEmail: original.toEmail }, b.kind === "blocked" ? "Their mail server refused the email" : "The email came back");
   if (b.kind === "hard") {
     await suppress({ userId: account.userId, email: original.toEmail, reason: "bounce" });
     if (original.contactId) await db.update(schema.contacts).set({ emailStatus: "invalid", emailConfidence: 0 }).where(and(eq(schema.contacts.id, original.contactId), eq(sql`lower(${schema.contacts.email})`, original.toEmail)));
@@ -196,6 +196,9 @@ const LABEL: Record<ReplyCategory, string> = {
   other: "replied",
 };
 
+/** Why their follow-ups stopped. Those are brought back when it turns out not to have been an answer. */
+const THEY_REPLIED = "They replied";
+
 /** What a category means for the rest of the application. Runs for a new reply and when the user corrects one. */
 async function applyCategory(reply: typeof schema.replies.$inferSelect, original: Message, r: { sure: boolean; returnDate?: Date | null; now: Date; everyone?: boolean }) {
   const { category, userId } = reply;
@@ -204,9 +207,9 @@ async function applyCategory(reply: typeof schema.replies.$inferSelect, original
     // Somebody who clearly asks to be left alone is left alone by everyone on Miso
     const emails = new Set([reply.fromEmail.toLowerCase(), original.toEmail.toLowerCase()]);
     for (const email of emails) await suppress({ userId, email, reason: reply.angry ? "complaint" : "unsubscribe", scope: r.everyone ? "platform" : "user" });
-    for (const email of emails) await stopSequence({ userId, toEmail: email }, "asked not to be emailed");
-    await stopSequence({ applicationId: appId }, "asked not to be emailed");
-    if (appId) await advanceStage(appId, "rejected", "asked not to be emailed");
+    for (const email of emails) await stopSequence({ userId, toEmail: email }, "They asked not to be emailed");
+    await stopSequence({ applicationId: appId }, "They asked not to be emailed");
+    if (appId) await advanceStage(appId, "rejected", "they asked not to be emailed");
     if (reply.emailAccountId) await applyBrakes(reply.emailAccountId, r.now);
     return;
   }
@@ -223,10 +226,10 @@ async function applyCategory(reply: typeof schema.replies.$inferSelect, original
     return;
   }
   await db.update(schema.messages).set({ repliedAt: sql`coalesce(${schema.messages.repliedAt}, ${reply.receivedAt.toISOString()}::timestamptz)` }).where(eq(schema.messages.id, original.id));
-  await stopSequence({ applicationId: appId }, `reply: ${category}`);
-  await stopSequence({ userId, toEmail: original.toEmail }, `reply: ${category}`);
+  await stopSequence({ applicationId: appId }, THEY_REPLIED);
+  await stopSequence({ userId, toEmail: original.toEmail }, THEY_REPLIED);
   // "Rejected" closes the application, so it has to be a clear no
-  if (appId) await advanceStage(appId, category === "rejected" && r.sure ? "rejected" : "replied", `reply read as ${category}`);
+  if (appId) await (category === "rejected" && r.sure ? advanceStage(appId, "rejected", "their answer was a no") : advanceStage(appId, "replied", "they replied"));
 }
 
 /** Core reply pipeline, shared by Gmail, Outlook, the hourly check and the dev simulator. */
@@ -279,7 +282,7 @@ export async function ingestInbound(account: EmailAccount, msg: InboundMessage, 
   const referred = c.referral?.email && contact ? await saveReferral(account.userId, contact, c.referral) : null;
   if (c.leftCompany && contact) {
     await db.update(schema.contacts).set({ leftAt: now }).where(eq(schema.contacts.id, contact.id));
-    await stopSequence({ userId: account.userId, toEmail: original.toEmail }, "no longer works there");
+    await stopSequence({ userId: account.userId, toEmail: original.toEmail }, "They no longer work there");
     await notify(account.userId, { type: "reply", title: `${who} no longer works there`, body: referred ? `They point you to ${referred}.` : "We stopped the follow-ups. Pick someone else at the company.", link: `/companies/${contact.companyId}` });
     return { reply, category: c.category };
   }
@@ -314,10 +317,10 @@ async function saveReferral(userId: string, from: typeof schema.contacts.$inferS
 export async function unsubscribeFrom(m: Message): Promise<void> {
   const again = await isSuppressed(m.userId, m.toEmail);
   await suppress({ userId: m.userId, email: m.toEmail, reason: "unsubscribe", scope: "platform" });
-  await stopSequence({ userId: m.userId, toEmail: m.toEmail }, "asked not to be emailed");
+  await stopSequence({ userId: m.userId, toEmail: m.toEmail }, "They asked not to be emailed");
   if (m.applicationId) {
-    await stopSequence({ applicationId: m.applicationId }, "asked not to be emailed");
-    await advanceStage(m.applicationId, "rejected", "asked not to be emailed");
+    await stopSequence({ applicationId: m.applicationId }, "They asked not to be emailed");
+    await advanceStage(m.applicationId, "rejected", "they asked not to be emailed");
   }
   if (!again) await notify(m.userId, { type: "opt_out", title: `${m.toEmail} asked not to be emailed again`, body: "We stopped everything to them. Somebody else at the company may be a better person to ask.", link: m.applicationId ? `/tracker/${m.applicationId}` : "/outreach" });
 }
@@ -348,7 +351,7 @@ export async function correctCategory(userId: string, replyId: string, category:
       await db
         .update(schema.messages)
         .set({ status: "planned", body: "", error: null, evidence: [], attempts: 0, claimedAt: null })
-        .where(and(eq(schema.messages.parentId, original.id), eq(schema.messages.kind, "followup"), eq(schema.messages.status, "cancelled"), sql`${schema.messages.error} like 'reply:%'`));
+        .where(and(eq(schema.messages.parentId, original.id), eq(schema.messages.kind, "followup"), eq(schema.messages.status, "cancelled"), sql`(${schema.messages.error} = ${THEY_REPLIED} or ${schema.messages.error} like 'reply:%')`)); // the second is how older rows say it
     }
     await applyCategory(u, original, { sure: true, returnDate: parseReturnDate(reply.body, new Date()), now: new Date() });
   }

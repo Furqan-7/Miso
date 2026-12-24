@@ -19,6 +19,10 @@ analyticsRouter.get("/overview", async (req, res) => {
 analyticsRouter.get("/advice", async (req, res) => {
   res.json({ suggestions: await aiAdvice(me(req)) });
 });
+/** Looking at it sends nothing; asking for it does. */
+analyticsRouter.get("/weekly-report", async (req, res) => {
+  res.json({ report: await weeklyReport(me(req).id, { send: false }) });
+});
 analyticsRouter.post("/weekly-report", async (req, res) => {
   res.json({ report: await weeklyReport(me(req).id) });
 });
