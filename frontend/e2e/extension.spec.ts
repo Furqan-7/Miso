@@ -105,20 +105,26 @@ test.describe("filling in a form", () => {
 
   test("Lever: every link in its own box, and the user's own questions are left", async ({ page }) => {
     const r = await fill(page, lever);
-    expect(await answers(page)).toEqual({ "resume-upload-input": resume.name, name: "Asha Verma", email: fields.email, phone: fields.phone, org: "Razorpay", "urls[LinkedIn]": fields.linkedin, "urls[GitHub]": fields.github, "urls[Portfolio]": fields.portfolio });
-    expect(r.left).toEqual(["Are you legally authorized to work in India", "Why us", "Yes, Paperkite can contact me about future jobs"]);
+    expect(await answers(page)).toEqual({ "resume-upload-input": resume.name, name: "Asha Verma", email: fields.email, phone: fields.phone, org: "Razorpay", "urls[LinkedIn]": fields.linkedin, "urls[GitHub]": fields.github, "urls[Portfolio]": fields.portfolio, "cards[9f][field2]": "2" });
+    expect(r.left).toEqual([
+      "Are you legally authorized to work in India", "Tell us about your experience working in a remote or async environment", "Current Compensation (Yearly)", "Notice Period (In days)", "Language Skill(s) (Check all that apply)",
+      "Please select the option that best describes your gender", "How did you get to know about this role", "Yes, Paperkite can contact me about future jobs",
+    ]);
   });
 
   test("Ashby: the real resume box, not the one that only reads it, and not somebody else's name", async ({ page }) => {
     const r = await fill(page, ashby);
     await page.waitForTimeout(120);
     expect(await answers(page)).toEqual({ _systemfield_name: "Asha Verma", _systemfield_email: fields.email, _systemfield_resume: resume.name, "ab317b70-8cd9-49f7-9d90-25dc8837a521": fields.phone, "cb317b70-8cd9-49f7-9d90-25dc8837a523": fields.linkedin, cover: "Dear team,\nhello." });
-    expect(r).toMatchObject({ resume: "attached", left: [] });
+    expect(r).toMatchObject({ filled: 5, resume: "attached", left: ["Will you be able to work from our Pune office at least three days a week, in…"] });
+    // They answer with a button, and the box behind it stays unticked for "No"
+    await page.evaluate(() => document.querySelector("[data-option=no]")!.setAttribute("aria-pressed", "true"));
+    expect(await page.evaluate(`${source("fill.js")}\nfillForm(${JSON.stringify({ fields, resume })})`)).toMatchObject({ left: [] });
   });
 
   test("Workable", async ({ page }) => {
     const r = await fill(page, workable, { coverLetter: "" });
-    expect(await answers(page)).toEqual({ firstname: "Asha", lastname: "Verma", email: fields.email, phone: fields.phone, resume: resume.name });
+    expect(await answers(page)).toEqual({ firstname: "Asha", lastname: "Verma", email: fields.email, phone: fields.phone, resume: resume.name, CA_1: fields.github });
     expect(r.left).toEqual(["Address"]);
   });
 

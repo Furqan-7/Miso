@@ -66,7 +66,7 @@ export function isJobBoard(url: string, name: string): boolean {
 }
 
 /** "acme.co.uk" → "Acme", for when a web address is all we have. */
-export const nameFromDomain = (domain: string) => domain.split(".")[0].replace(/[-_]+/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
+export const nameFromDomain = (domain: string) => domain.split(/[.@]/)[0].replace(/[-_]+/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
 export interface CompanyInput {
   name: string;

@@ -251,7 +251,14 @@ describe("apply and write to the hiring manager together", () => {
     for (const url of ["https://careers.findme.dev/jobs/12", "https://careers.findme.dev/jobs/12/apply?x=1", "https://careers.findme.dev/jobs/12?ref=x#top"]) expect((await jobAt(user.id, url))?.id, url).toBe(page.id);
     for (const url of ["https://careers.findme.dev/jobs/1", "https://careers.findme.dev/jobs/123", "https://boards.greenhouse.io/other/jobs/987"]) expect(await jobAt(user.id, url), url).toBeNull();
     // The form in a frame on the company's own site, and the page around it
-    for (const url of ["https://boards.greenhouse.io/embed/job_app?for=findme&token=987", "https://job-boards.greenhouse.io/embed/job_app?token=987&for=findme", "https://findme.dev/careers?gh_jid=987&gh_src=x"]) expect((await jobAt(user.id, url))?.id, url).toBe(own.id);
+    for (const url of ["https://boards.greenhouse.io/embed/job_app?for=findme&token=987", "https://job-boards.greenhouse.io/embed/job_app?token=987&for=findme", "https://boards.greenhouse.io/embed/job_app?token=987", "https://findme.dev/careers?gh_jid=987&gh_src=x"]) expect((await jobAt(user.id, url))?.id, url).toBe(own.id);
+    const id = "5a5e5f6a-1111-4222-8333-944445555666";
+    const framed = await job(company.id, company.name, { source: "ashby", externalId: `ashby:findme:${id}`, url: `https://jobs.ashbyhq.com/findme/${id}` });
+    expect((await jobAt(user.id, `https://findme.dev/careers?ashby_jid=${id}`))?.id).toBe(framed.id);
+    // Workable's own share button gives a short link that leaves out the company
+    const short = await job(company.id, company.name, { source: "workable", externalId: "workable:findme:81B46579FE", url: "https://apply.workable.com/findme/j/81B46579FE/" });
+    for (const url of ["https://apply.workable.com/j/81B46579FE", "https://apply.workable.com/findme/j/81B46579FE/apply/"]) expect((await jobAt(user.id, url))?.id, url).toBe(short.id);
+    expect(await jobAt(user.id, "https://apply.workable.com/somebody/j/81B46579FE/")).toBeNull();
   });
 
   it("tells postings apart that share one address", async () => {

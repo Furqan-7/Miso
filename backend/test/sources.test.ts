@@ -112,7 +112,7 @@ describe("company boards", () => {
 
   it("workable", () => {
     const job = { title: "Backend Dev", shortcode: "AB12", city: "Berlin", country: "Germany", telecommuting: false, description: "<p>Go and Postgres</p>" };
-    expect(parseWorkable("acme", { name: "Acme Ltd", jobs: [job] })[0]).toMatchObject({ company: "Acme Ltd", location: "Berlin, Germany", remote: false });
+    expect(parseWorkable("acme", { name: "Acme Ltd", jobs: [job] })[0]).toMatchObject({ company: "Acme Ltd", location: "Berlin, Germany", remote: false, url: "https://apply.workable.com/acme/j/AB12/" });
     expect(parseWorkable("acme", { jobs: [{ ...job, telecommuting: true, locations: [{ city: "Berlin", country: "Germany" }, { city: "", country: "Spain" }] }] })[0]).toMatchObject({ company: "Acme", location: "Berlin, Germany; Spain", remote: true });
   });
 
@@ -125,6 +125,18 @@ describe("company boards", () => {
     for (const url of ["https://boards.greenhouse.io/embed/job_app?for=acme&token=123", "https://job-boards.greenhouse.io/embed/job_app?token=123&for=acme", "https://boards.greenhouse.io/embed/job_board/js?for=acme", 'href="https://boards.greenhouse.io/embed/job_board?b=x&amp;for=acme"']) expect(detectAts(url), url).toEqual({ type: "greenhouse", token: "acme" });
     expect(detectAts("https://boards.greenhouse.io/embed/job_app?token=123")).toBeNull();
     expect(detectAts("https://job-boards.greenhouse.io/embedded/jobs/1")).toEqual({ type: "greenhouse", token: "embedded" });
+    // Lever tells "AcmeFund" from "acmefund", and European companies are on servers of their own
+    expect(detectAts("https://jobs.lever.co/AcmeFund/0a1b")).toEqual({ type: "lever", token: "AcmeFund" });
+    expect(detectAts("https://jobs.eu.lever.co/acme/0a1b")).toEqual({ type: "lever", token: "acme@eu" });
+    expect(detectAts("https://job-boards.eu.greenhouse.io/Acme/jobs/1")).toEqual({ type: "greenhouse", token: "acme@eu" });
+    expect(parseLever("acme@eu", [{ id: "1", text: "Dev", hostedUrl: "https://jobs.eu.lever.co/acme/1" }])[0]).toMatchObject({ company: "Acme", externalId: "lever:acme@eu:1" });
+    // Workable's short links don't say whose posting it is
+    expect(detectAts("https://apply.workable.com/Acme/j/81B46579FE/")).toEqual({ type: "workable", token: "acme" });
+    expect(detectAts("https://apply.workable.com/j/81B46579FE")).toBeNull();
+    // As people write them
+    expect(detectAts("Apply at https://jobs.lever.co/acme.io.")).toEqual({ type: "lever", token: "acme.io" });
+    expect(detectAts("https://jobs.ashbyhq.com/Caf%C3%A9%20Co/1")).toEqual({ type: "ashby", token: "café co" });
+    expect(detectAts("https://jobs.ashbyhq.com/100%")).toEqual({ type: "ashby", token: "100%" });
   });
   it("reads each default board once", () => {
     const boards = configuredBoards().map((b) => `${b.type}:${b.token}`);

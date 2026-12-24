@@ -3,7 +3,7 @@ import { db, schema } from "db";
 import { mapLimit } from "../lib/async";
 import { getJson, httpFetch, HttpStatusError, readLimited, stripHtml } from "../lib/http";
 import { logger } from "../lib/logger";
-import { detectAts, fetchAts, fetchPostingIds, type RawJob } from "./sources";
+import { detectAts, fetchAts, fetchPostingIds, postingApi, type RawJob } from "./sources";
 
 type Job = typeof schema.jobs.$inferSelect;
 /** unknown = we couldn't tell, which never counts as closed */
@@ -80,8 +80,8 @@ export async function checkJob(job: Pick<Job, "externalId" | "url" | "sources" |
   const ref = atsRef(job);
   try {
     if (ref) {
-      // These two also answer for one posting: that settles it when the list doesn't have it or didn't load
-      const one = ref.type === "greenhouse" ? `https://boards-api.greenhouse.io/v1/boards/${ref.token}/jobs/${ref.id}` : ref.type === "lever" ? `https://api.lever.co/v0/postings/${ref.token}/${ref.id}` : null;
+      // Where one posting can be asked for, that settles it when the list doesn't have it or didn't load
+      const one = postingApi(ref.type, ref.token, ref.id);
       const all = await boardIds(ref.type, ref.token).catch((e) => {
         if (one) return new Set<string>();
         throw e;

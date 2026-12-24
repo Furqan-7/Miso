@@ -573,6 +573,26 @@ describe("is it still open?", () => {
     expect((await jobRow(row.id)).closedAt).toBeNull();
   });
 
+  it("asks the server the company is on, by the name it has there", async () => {
+    const user = await seeker();
+    const id = "7c1d2e3f-2222-4333-8444-555555555555";
+    web.page(`https://api.lever.co/v0/postings/NordLicht/${id}`, { id });
+    web.page(`https://api.eu.lever.co/v0/postings/nordlicht/${id}`, { id });
+    web.page("https://boards-api.eu.greenhouse.io/v1/boards/nordlicht/jobs/5", { id: 5 });
+    // A short link: nobody to ask, so the page itself has to say it
+    web.page("https://apply.workable.com/j/81B46579FE", "<title>Engineer 4 - Nordlicht</title>");
+    const links = [`https://jobs.lever.co/NordLicht/${id}/apply`, `https://jobs.eu.lever.co/nordlicht/${id}`, "https://job-boards.eu.greenhouse.io/nordlicht/jobs/5", "https://apply.workable.com/j/81B46579FE"];
+    for (const [i, url] of links.entries()) {
+      const { body } = await user.agent.post("/api/jobs/import").send({ title: `Engineer ${i + 1}`, company: "Nordlicht", url }).expect(201);
+      expect(await recheckJob(await jobRow(body.jobs[0].id)), url).toBe("open");
+    }
+    // The company is called what it's called, wherever its page is
+    web.page("https://api.eu.lever.co/v0/postings/polarhund?mode=json", [{ id, text: "Backend Engineer", hostedUrl: `https://jobs.eu.lever.co/polarhund/${id}`, categories: { location: "Oslo" }, descriptionPlain: WORK }]);
+    const { body } = await user.agent.post("/api/jobs/track-careers-page").send({ url: "https://jobs.eu.lever.co/polarhund" }).expect(200);
+    expect(body).toMatchObject({ company: { name: "Polarhund" }, imported: 1 });
+    expect(await companyRow(body.company.id)).toMatchObject({ atsType: "lever", atsToken: "polarhund@eu" });
+  });
+
   it("twenty jobs at one company are one question, and a posting that's only handed out by link counts as open", async () => {
     const all = Array.from({ length: 5 }, (_, i) => posting("askonce", { title: `Engineer ${i}` }));
     const { jobIds } = await ingestJobs(all);

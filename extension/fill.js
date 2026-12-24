@@ -11,10 +11,33 @@ export async function fillForm({ fields = {}, coverLetter = "", resume = null, d
     const group = el.closest('fieldset, [role="group"], [role="radiogroup"]');
     return clean(group?.querySelector(":scope > legend")?.textContent) || textOf(group?.getAttribute("aria-labelledby")) || clean(group?.getAttribute("aria-label"));
   };
+  /** What a part of the page says, without the choices and buttons in it. */
+  const wordsOf = (part, answers = []) => {
+    const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+    let words = "";
+    while (texts.nextNode()) {
+      const at = texts.currentNode.parentElement;
+      if (!at.closest("select, button, textarea, script, style") && !answers.some((a) => a.contains(at))) words += ` ${texts.currentNode.data}`;
+    }
+    return clean(words);
+  };
+  /** The part of the page with the question for these boxes, when nothing ties the two together. Not one that holds other boxes too. */
+  const askedIn = (boxes) => {
+    const answers = boxes.flatMap((x) => [...(x.labels ?? [])]);
+    let part = boxes[0].parentElement;
+    for (let i = 0; part && i < 6; i++, part = part.parentElement) {
+      if ([...part.querySelectorAll("input, textarea, select")].some((x) => x.type !== "hidden" && !boxes.includes(x))) return null;
+      if (boxes.every((x) => part.contains(x)) && wordsOf(part, answers).length > 3) return { words: wordsOf(part, answers), part };
+    }
+    return null;
+  };
   /** The question as the user reads it. */
   const labelOf = (el) => {
-    const label = clean([...(el.labels ?? [])].map((l) => l.querySelector(".application-label")?.textContent ?? l.textContent).join(" "));
-    return label || textOf(el.getAttribute("aria-labelledby")) || clean(el.getAttribute("aria-label")) || clean(el.placeholder);
+    const label = [...(el.labels ?? [])].map((l) => wordsOf(l.querySelector(".application-label") ?? l)).join(" ").trim();
+    const own = label || textOf(el.getAttribute("aria-labelledby")) || clean(el.getAttribute("aria-label"));
+    const hint = clean(el.placeholder);
+    // "Type your response" says nothing about the question
+    return own || (hint && !/^(?:type|enter|start|search|select|choose|write|your (?:answer|response|text))\b/i.test(hint) ? hint : askedIn([el])?.words || hint);
   };
   const bare = (label) => clean(label.replace(/[*✱]|\((?:required|optional|if any|if applicable)\)|\b(?:required|optional)$/gi, " ").replace(/[:?.\s]+$/, ""));
   const machine = (el) => [el.name, el.id, el.dataset.ui, el.dataset.qa].filter(Boolean);
@@ -34,6 +57,7 @@ export async function fillForm({ fields = {}, coverLetter = "", resume = null, d
   };
   const AUTOCOMPLETE = { name: "fullName", "given-name": "firstName", "family-name": "lastName", email: "email", tel: "phone", organization: "currentCompany", "organization-title": "currentTitle" };
   const link = (site) => new RegExp(`^(?:(?:please )?(?:share|add|enter|provide|link to) )?(?:your |a link to your |the url (?:to|of) your )?${site}(?:[ /-]*(?:profile|url|link|page|account|address|username|handle|website))*$`, "i");
+  const NOW = "(?:current|present|latest|last|most recent)(?: ?(?:or|/) ?(?:latest|last|most recent|previous))?";
   const LABELS = {
     fullName: /^(?:your |candidate |applicant )?(?:full |legal |full legal |complete )?name$|^(?:first (?:and|&) last|name and surname|first name (?:and|&) last name)(?: name)?$/i,
     firstName: /^(?:your |legal )?(?:first|given)[ -]name$/i,
@@ -43,8 +67,8 @@ export async function fillForm({ fields = {}, coverLetter = "", resume = null, d
     linkedin: link("linked ?in"),
     github: link("git ?hub"),
     portfolio: link("(?:portfolio|personal (?:web ?)?site|website|blog|portfolio (?:or|and|/|&) (?:personal )?website|website (?:or|and|/|&) portfolio)"),
-    currentCompany: /^(?:your )?(?:current|present|most recent|current or most recent|current\/most recent|current or previous) (?:company|employer|organi[sz]ation)(?: name)?$/i,
-    currentTitle: /^(?:your )?(?:current|present|most recent|current or most recent|current\/most recent|current or previous) (?:job )?(?:title|role|position|job)$/i,
+    currentCompany: new RegExp(`^(?:your )?${NOW} (?:company|employer|organi[sz]ation)(?: name)?$`, "i"),
+    currentTitle: new RegExp(`^(?:your )?${NOW} (?:job )?(?:title|role|position|job|designation)$`, "i"),
     school: /^(?:your )?(?:school|university|college|college or university|university or college|university\/college|college\/university)(?: name)?$/i,
     degree: /^degree$/i,
     yearsExperience: /^(?:total )?(?:number of )?years of (?:total |professional |work )?experience$/i,
@@ -99,7 +123,9 @@ export async function fillForm({ fields = {}, coverLetter = "", resume = null, d
       boxes: controls
         .filter((el) => typed(el) && seen(el) && !el.readOnly && !picksFromList(el))
         .map((el) => ({ el, key: meaning(el) }))
-        .filter(({ el, key }, i, all) => key && (all.findIndex((b) => b.key === key) === i || /^(?:confirm|re-?enter|repeat)/i.test(labelOf(el)))),
+        .filter(({ el, key }, i, all) => key && (all.findIndex((b) => b.key === key) === i || /^(?:confirm|re-?enter|repeat)/i.test(labelOf(el))))
+        // Where the school has to be picked from a list, a degree alone is half an entry
+        .filter(({ key }, _, all) => key !== "degree" || all.some((b) => b.key === "school")),
     };
   };
   const before = look();
@@ -123,11 +149,11 @@ export async function fillForm({ fields = {}, coverLetter = "", resume = null, d
       attached = upload.files.length || !upload.isConnected || document.body.innerText.includes(resume.name) ? "attached" : "failed";
     }
   }
-  const answers = { ...fields, coverLetter, yearsExperience: fields.yearsExperience === "0" ? "" : fields.yearsExperience }; // 0 can also mean we don't know
+  const values = { ...fields, coverLetter, yearsExperience: fields.yearsExperience === "0" ? "" : fields.yearsExperience }; // 0 can also mean we don't know
   const written = new Set();
   const fillEmpty = () => {
     for (const { el, key } of look()?.boxes ?? []) {
-      const value = answers[key];
+      const value = values[key];
       if (el.value || !value || (el.maxLength > 0 && value.length > el.maxLength)) continue;
       // The browser's own setter, so frameworks that watch the box notice the change
       Object.getOwnPropertyDescriptor(el.matches("textarea") ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value").set.call(el, value);
@@ -143,27 +169,26 @@ export async function fillForm({ fields = {}, coverLetter = "", resume = null, d
   // ---- What's left for the user: questions the form insists on that still have no answer
   const { controls, boxes } = look() ?? before;
   const togetherWith = (el) => controls.filter((x) => x === el || (x.name && x.name === el.name && x.type === el.type));
-  /** The words above a set of choices, when nothing in the page ties them together. */
-  const questionAbove = (el) => {
-    const choices = togetherWith(el);
-    let up = el.parentElement;
-    while (up && !choices.every((x) => up.contains(x))) up = up.parentElement;
-    for (let i = 0; up && i < 4; i++, up = up.parentElement) {
-      const words = clean(choices.reduce((s, x) => s.replace(labelOf(x), " "), clean(up.textContent)));
-      if (words.length > 3) return words.length < 200 ? words : "";
-    }
-    return "";
-  };
   const chosen = (el) => el.closest('[class*="control" i]')?.querySelector('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i], [class*="multiValue" i]');
+  /** Only the question: it comes first, or last after a long introduction. */
+  const short = (words) => {
+    if (bare(words).length <= 80) return bare(words);
+    const parts = words.split(/(?<=[.?!:][*✱]?)(?<!\b(?:e\.g|i\.e|etc|incl|vs)\.)\s+(?=[A-Z])/);
+    const question = bare((words.length > 200 && parts.findLast((p) => /[?:][\s*✱]*$/.test(p))) || parts[0]);
+    return question.length <= 80 ? question : `${question.slice(0, 79).replace(/[\s,;(–-]+\S*$/, "")}…`;
+  };
   const left = new Set();
   for (const el of controls) {
     const choice = ["radio", "checkbox"].includes(el.type);
     const several = choice && (el.type === "radio" || togetherWith(el).length > 1);
-    const label = (choice && groupOf(el)) || (several && questionAbove(el)) || (isResume(el) ? "Resume" : "") || labelOf(el) || groupOf(el);
-    if (!(el.required || el.getAttribute("aria-required") === "true" || el.closest('[role="radiogroup"][aria-required="true"], fieldset[aria-required="true"]') || /[*✱]\s*$/.test(label))) continue;
-    if (el.type !== "file" && !choice && !seen(el)) continue;
-    const done = choice ? togetherWith(el).some((x) => x.checked) : el.type === "file" ? el.files.length > 0 || (el === upload && attached === "attached") : Boolean(el.value || (picksFromList(el) && chosen(el)));
-    if (!done && bare(label)) left.add(bare(label).slice(0, 80));
+    const above = askedIn(several ? togetherWith(el) : [el]);
+    const label = (choice && groupOf(el)) || (several && above?.words) || (isResume(el) ? "Resume" : "") || labelOf(el) || groupOf(el);
+    const marked = [...(el.labels ?? []), ...(above?.part.querySelectorAll("label, legend") ?? [])].some((l) => /(?<!\bno[nt])(?:^|[\s_-])required/i.test(l.className));
+    if (!(el.required || el.getAttribute("aria-required") === "true" || el.closest('[role="radiogroup"][aria-required="true"], fieldset[aria-required="true"]') || marked || /[*✱]\s*$/.test(label))) continue;
+    // A box to tick is often drawn by something else, so there it's the question that has to be on the screen
+    if (choice ? !(above?.part ?? el.parentElement).checkVisibility({ checkVisibilityCSS: true }) : el.type !== "file" && !seen(el)) continue;
+    const done = choice ? togetherWith(el).some((x) => x.checked) || el.closest('[role="group"]')?.querySelector('[aria-pressed="true"]') : el.type === "file" ? el.files.length > 0 || (el === upload && attached === "attached") : Boolean(el.value || (picksFromList(el) && chosen(el)));
+    if (!done && bare(label)) left.add(short(label));
   }
   return { found: true, filled: boxes.filter(({ el, key }) => el.value && written.has(`${key} ${labelOf(el)}`)).length, resume: attached, left: [...left] };
 }

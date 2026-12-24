@@ -51,7 +51,7 @@ function withOffice(location: string | null, office: string | null): string | nu
 }
 
 /** "acme-labs" → "Acme Labs", for boards that don't give the company's name. */
-const nameFromToken = (token: string) => token.replace(/[-_]+/g, " ").replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase());
+const nameFromToken = (token: string) => token.split("@")[0].replace(/[-_]+/g, " ").replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase());
 
 /** The company's domain, when the address clearly belongs to a company of that name. */
 const ownDomain = (url: string | null | undefined, name: string) => {
@@ -62,6 +62,13 @@ const validDate = (d: string | number | null | undefined) => {
   const at = d ? new Date(d) : null;
   return at && !Number.isNaN(at.getTime()) ? at : null;
 };
+
+/** Greenhouse and Lever keep European companies on servers of their own. Here such a company's name ends in "@eu". */
+const server = (token: string) => (token.endsWith("@eu") ? ".eu" : "");
+const greenhouseApi = (token: string) => `https://boards-api${server(token)}.greenhouse.io/v1/boards/${token.split("@")[0]}/jobs`;
+const leverApi = (token: string) => `https://api${server(token)}.lever.co/v0/postings/${token.split("@")[0]}`;
+/** Where to ask for a single posting. The others only answer for the whole list. */
+export const postingApi = (type: string, token: string, id: string) => (type === "greenhouse" ? `${greenhouseApi(token)}/${id}` : type === "lever" ? `${leverApi(token)}/${id}` : null);
 
 // ---------------- Greenhouse ----------------
 interface GreenhouseResp { jobs: { id: number; title: string; absolute_url: string; company_name?: string; location?: { name?: string }; offices?: { name?: string }[]; content?: string; updated_at?: string; first_published?: string; departments?: { name: string }[] }[] }
@@ -92,7 +99,7 @@ export function parseGreenhouse(token: string, data: GreenhouseResp): RawJob[] {
   });
 }
 export async function fetchGreenhouse(token: string): Promise<RawJob[]> {
-  return parseGreenhouse(token, await getJson<GreenhouseResp>(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`));
+  return parseGreenhouse(token, await getJson<GreenhouseResp>(`${greenhouseApi(token)}?content=true`));
 }
 
 // ---------------- Lever ----------------
@@ -124,7 +131,7 @@ export function parseLever(company: string, data: LeverResp): RawJob[] {
   });
 }
 export async function fetchLever(company: string): Promise<RawJob[]> {
-  return parseLever(company, await getJson<LeverResp>(`https://api.lever.co/v0/postings/${company}?mode=json`));
+  return parseLever(company, await getJson<LeverResp>(`${leverApi(company)}?mode=json`));
 }
 
 // ---------------- Ashby ----------------
@@ -166,7 +173,7 @@ export async function fetchAshby(org: string): Promise<RawJob[]> {
 }
 
 // ---------------- Workable ----------------
-interface WorkableResp { name?: string; jobs: { title: string; shortcode: string; url?: string; shortlink?: string; city?: string; country?: string; locations?: { city?: string | null; country?: string | null }[]; telecommuting?: boolean; description?: string; employment_type?: string; published_on?: string }[] }
+interface WorkableResp { name?: string; jobs: { title: string; shortcode: string; city?: string; country?: string; locations?: { city?: string | null; country?: string | null }[]; telecommuting?: boolean; description?: string; employment_type?: string; published_on?: string }[] }
 export function parseWorkable(account: string, data: WorkableResp): RawJob[] {
   return data.jobs.map((j) => {
     const place = (l: { city?: string | null; country?: string | null }) => [l.city, l.country].filter(Boolean).join(", ");
@@ -175,7 +182,7 @@ export function parseWorkable(account: string, data: WorkableResp): RawJob[] {
     return {
       source: "workable",
       externalId: `workable:${account}:${j.shortcode}`,
-      url: j.url ?? j.shortlink ?? `https://apply.workable.com/${account}/j/${j.shortcode}/`,
+      url: `https://apply.workable.com/${account}/j/${j.shortcode}/`, // they give the short link, which leaves out the company
       title: j.title,
       company: data.name ?? nameFromToken(account),
       location,
@@ -379,17 +386,25 @@ export async function fetchFundingNews(feed: string): Promise<FundingItem[]> {
 }
 
 // ---------------- ATS detection from a careers URL ----------------
+const plainPath = (path: string) => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path; // a stray % that stands for nothing
+  }
+};
+
 export function detectAts(url: string): { type: "greenhouse" | "lever" | "ashby" | "workable"; token: string } | null {
-  const u = url.toLowerCase();
   // A form shown inside a company's own site has the address greenhouse.io/embed/job_app?for=acme&token=123
-  let m = u.match(/(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/[^?\s"']*\?(?:[^\s"']*(?:&|&amp;))?for=|(?!embed\b))([a-z0-9_-]+)/);
-  if (m) return { type: "greenhouse", token: m[1] };
-  m = u.match(/jobs\.(?:eu\.)?lever\.co\/([a-z0-9_.-]+)/);
-  if (m) return { type: "lever", token: m[1] };
-  m = u.match(/jobs\.ashbyhq\.com\/([a-z0-9_.%-]+)/);
-  if (m) return { type: "ashby", token: decodeURIComponent(m[1]) };
-  m = u.match(/apply\.workable\.com\/([a-z0-9_-]+)/);
-  if (m) return { type: "workable", token: m[1] };
+  let m = url.match(/(?:boards|job-boards)(\.eu)?\.greenhouse\.io\/(?:embed\/[^?\s"']*\?(?:[^\s"']*(?:&|&amp;))?for=|(?!embed\b))([a-z0-9_-]+)/i);
+  if (m) return { type: "greenhouse", token: m[2].toLowerCase() + (m[1] ? "@eu" : "") };
+  m = url.match(/jobs\.(eu\.)?lever\.co\/([a-z0-9_-]+(?:\.[a-z0-9_-]+)*)/i);
+  if (m) return { type: "lever", token: m[2] + (m[1] ? "@eu" : "") }; // only here "Acme" and "acme" are two companies
+  m = url.match(/jobs\.ashbyhq\.com\/([a-z0-9_%-]+(?:\.[a-z0-9_%-]+)*)/i);
+  if (m) return { type: "ashby", token: plainPath(m[1]).toLowerCase() };
+  // A short link, apply.workable.com/j/81B46579FE, doesn't say whose posting it is
+  m = url.match(/apply\.workable\.com\/(?!j\/)([a-z0-9_-]+)/i);
+  if (m) return { type: "workable", token: m[1].toLowerCase() };
   return null;
 }
 
@@ -407,7 +422,7 @@ export async function fetchAts(type: string, token: string): Promise<RawJob[]> {
 export async function fetchPostingIds(type: string, token: string): Promise<string[]> {
   if (type === "ashby") return (await readAshby(token)).jobs.map((j) => j.id);
   // Without the texts it's a hundredth of the size
-  if (type === "greenhouse") return (await getJson<GreenhouseResp>(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs`)).jobs.map((j) => String(j.id));
+  if (type === "greenhouse") return (await getJson<GreenhouseResp>(greenhouseApi(token))).jobs.map((j) => String(j.id));
   return (await fetchAts(type, token)).map((j) => j.externalId.split(":").slice(2).join(":"));
 }
 

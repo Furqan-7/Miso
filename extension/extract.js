@@ -63,9 +63,9 @@ export function extractPage() {
   }
 
   // Otherwise the address says whether this is one posting, a list of them, or just a site
-  const title = text("h1", ".posting-headline h2");
+  const title = text("h1", ".posting-headline h2", ".posting-header h2"); // Lever has no h1, and another heading above its form
   const onBoard = isOn(...boards) && location.pathname.split("/").filter(Boolean).length > 1;
-  const byAddress = /\/(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies)|roles?)\/[^/]+/i.test(location.pathname) || /[?&](?:gh_jid|job_?id|jid)=/i.test(location.search);
+  const byAddress = /\/(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies)|roles?)\/[^/]+/i.test(location.pathname) || /[?&](?:gh_jid|ashby_jid|job_?id|jid)=/i.test(location.search);
   const onePosting = onBoard || Boolean(formUrl) || (byAddress && /\bappl(?:y|ication)\b|\b(?:cv|resume)\b/i.test(main));
   const listHeading = /^(?:careers?|jobs?|all jobs|open (?:roles|positions|jobs)|openings|current openings|join (?:us|our)|work (?:with|at|for)|we.?re hiring|life at)\b/i;
   const named = title && !listHeading.test(title);

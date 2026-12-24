@@ -136,8 +136,14 @@ function pageKey(url: string): PageKey {
   const number = (system: string, id: string, token?: string): PageKey => ({ path: `${system}:${id.toLowerCase()}`, query: "", like: `%${id}%`, board: { system, id, token: token?.toLowerCase() } });
   const ref = atsRef({ externalId: null, url, sources: [] });
   if (ref) return number(ref.type, ref.id, ref.token);
-  const jid = u.searchParams.get("gh_jid"); // a Greenhouse posting on the company's own site
-  if (jid && /^\d+$/.test(jid)) return number("greenhouse", jid);
+  // On the company's own site, in a frame or as a short link, the address names the posting but not whose it is
+  const asked = (name: string) => u.searchParams.get(name) ?? "";
+  const greenhouse = (asked("gh_jid") || (/(?:^|\.)greenhouse\.io$/.test(u.hostname) ? asked("token") : "")).match(/^\d+$/);
+  if (greenhouse) return number("greenhouse", greenhouse[0]);
+  const ashby = asked("ashby_jid").match(/^[0-9a-f]{8}-[0-9a-f-]{27}$/i);
+  if (ashby) return number("ashby", ashby[0]);
+  const workable = u.hostname === "apply.workable.com" && u.pathname.match(/^\/j\/([A-Z0-9]+)/i);
+  if (workable) return number("workable", workable[1]);
   const seen = /(?:^|\.)linkedin\.com$/.test(u.hostname) ? (u.searchParams.get("currentJobId") ?? u.pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)/)?.[1]) : null;
   if (seen && /^\d+$/.test(seen)) return number("linkedin", seen);
   const path = `${u.origin}${u.pathname.replace(/\/(?:apply|application)\/?$/, "")}`.replace(/\/$/, "");
