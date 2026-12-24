@@ -2,17 +2,17 @@
 
 import { Bot, Megaphone, Plus, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Card, Empty, LinkButton, Loading, PageHeader, pct, StatusPill, timeAgo } from "@/app/components/common";
+import { Card, Empty, ErrorNote, LinkButton, Loading, PageHeader, pct, StatusPill, timeAgo } from "@/app/components/common";
 import { Progress } from "@/app/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/app/components/ui/table";
 import { useApi } from "@/app/hooks/useApi";
-import type { Campaign } from "@/app/types/api";
+import type { Campaign, SendingState } from "@/app/types/api";
 
 const STATUS_TONE = { active: "ok", paused: "warn", draft: "neutral", completed: "brand" } as const;
 
 export default function CampaignsPage() {
   const router = useRouter();
-  const { data, loading } = useApi<{ items: Campaign[] }>("/campaigns");
+  const { data, error, loading } = useApi<{ items: Campaign[]; autopilot: SendingState["autopilot"] }>("/campaigns");
   return (
     <>
       <PageHeader
@@ -24,7 +24,9 @@ export default function CampaignsPage() {
           </LinkButton>
         }
       />
-      {loading && !data ? (
+      {error ? (
+        <ErrorNote>{error}</ErrorNote>
+      ) : loading && !data ? (
         <Card>
           <Loading />
         </Card>
@@ -46,7 +48,7 @@ export default function CampaignsPage() {
                 <TableHead>Status</TableHead>
                 <TableHead>Progress</TableHead>
                 <TableHead className="text-right">Sent</TableHead>
-                <TableHead className="text-right">Opened</TableHead>
+                <TableHead className="text-right">Opened, roughly</TableHead>
                 <TableHead className="text-right">Replied</TableHead>
                 <TableHead className="pr-4 text-right">Created</TableHead>
               </TableRow>
@@ -79,7 +81,13 @@ export default function CampaignsPage() {
                         <Progress value={done * 100} className="h-1" />
                         <span className="text-[11px] tabular text-subtle-foreground">{s ? `${s.sent}/${s.total}` : "–"}</span>
                       </div>
-                      {s && s.pending > 0 && <p className="mt-1 text-[11px] text-warning">{s.pending} need approval</p>}
+                      {c.launchStatus === "running" ? (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Writing emails: {c.launchProgress.done} of {c.launchProgress.total}
+                        </p>
+                      ) : (
+                        !!s?.pending && <p className="mt-1 text-[11px] text-warning">{s.pending} need you</p>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular text-foreground">{s?.sent ?? 0}</TableCell>
                     <TableCell className="text-right tabular text-secondary-foreground">{s?.sent ? pct(s.opened / s.sent) : "–"}</TableCell>

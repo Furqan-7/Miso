@@ -4,7 +4,7 @@
  * App-level building blocks used by every page, built on the shadcn components in ./ui.
  * Keeps page code short: <PageHeader>, <Stat>, <Score>, <Empty>, labelled form fields, toasts.
  */
-import { AlertCircle, LoaderCircle } from "lucide-react";
+import { AlertCircle, Copy, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { Children, isValidElement, useId, useState, type ReactElement, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Switch } from "./ui/switch";
 import { Button as UIButton, buttonVariants } from "./ui/button";
 import { Card as UICard } from "./ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input as UIInput } from "./ui/input";
 import { Label } from "./ui/label";
 import { Select as UISelect, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
@@ -32,7 +33,7 @@ const variantMap = { primary: "default", secondary: "outline", ghost: "ghost", d
 
 export function Button({ variant = "primary", size = "md", loading, children, ...rest }: React.ComponentProps<"button"> & { variant?: Variant; size?: "sm" | "md" | "lg"; loading?: boolean }) {
   return (
-    <UIButton variant={variantMap[variant]} size={size === "md" ? "default" : size} disabled={rest.disabled || loading} {...rest}>
+    <UIButton {...rest} variant={variantMap[variant]} size={size === "md" ? "default" : size} disabled={rest.disabled || loading}>
       {loading && <LoaderCircle className="animate-spin" />}
       {children}
     </UIButton>
@@ -44,6 +45,16 @@ export function LinkButton({ href, variant = "primary", size = "md", className, 
     <Link href={href} className={cn(buttonVariants({ variant: variantMap[variant], size: size === "md" ? "default" : size }), className)}>
       {children}
     </Link>
+  );
+}
+
+/** Copies `text` and says so. */
+export function CopyButton({ text, label = "Copy", copied = "Copied", variant = "secondary" }: { text: string; label?: string; copied?: string; variant?: Variant }) {
+  const toast = useToast();
+  return (
+    <Button size="sm" variant={variant} onClick={() => navigator.clipboard.writeText(text).then(() => toast(copied), () => toast("Your browser didn't allow copying. Select the text instead.", "bad"))}>
+      <Copy /> {label}
+    </Button>
   );
 }
 
@@ -284,6 +295,45 @@ export function ErrorNote({ children }: { children: ReactNode }) {
   );
 }
 
+/** Something worth knowing that isn't an error, with an optional way to act on it. */
+export function Note({ tone = "neutral", icon, title, action, children }: { tone?: "neutral" | "ok" | "warn" | "bad"; icon?: ReactNode; title?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+  const look = { neutral: "border-border bg-muted/40 [&_svg]:text-muted-foreground", ok: "border-success/30 bg-success/10 [&_svg]:text-success", warn: "border-warning/30 bg-warning/10 [&_svg]:text-warning", bad: "border-destructive/30 bg-destructive/10 [&_svg]:text-destructive" }[tone];
+  return (
+    <div className={cn("flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border px-3.5 py-3 text-[13px] [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0", look)}>
+      {icon}
+      <div className="min-w-0 flex-1 basis-56 leading-relaxed text-secondary-foreground">
+        {title && <p className="font-medium text-foreground">{title}</p>}
+        {children}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/** Asks before something that can't be taken back. */
+export function ConfirmDialog({ open, title, children, confirm, danger, busy, onConfirm, onClose }: { open: boolean; title: string; children?: ReactNode; confirm: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onClose: () => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="leading-relaxed">{children}</div>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant={danger ? "danger" : "primary"} loading={busy} onClick={onConfirm}>
+            {confirm}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Match score as a ring: green 75+, amber 50+, grey below. */
 export function Score({ value, size = "md" }: { value: number; size?: "sm" | "md" | "lg" }) {
   const px = size === "lg" ? 64 : size === "sm" ? 34 : 42;
@@ -367,6 +417,21 @@ export function timeAgo(iso: string | null | undefined) {
   const v = a < 60 ? `${Math.round(a)}s` : a < 3600 ? `${Math.round(a / 60)}m` : a < 86400 ? `${Math.round(a / 3600)}h` : `${Math.round(a / 86400)}d`;
   return fut ? `in ${v}` : `${v} ago`;
 }
+
+/** "Thu, Dec 24, 10:12 AM", on the reader's own clock. */
+export function dateTime(at: string | Date | null | undefined) {
+  return at ? new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+}
+
+/** "Dec 24", with the year when it isn't this one. */
+export function dateOf(at: string | Date | null | undefined) {
+  if (!at) return "";
+  const d = new Date(at);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+}
+
+/** "3 jobs", "1 job". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 export function pct(n: number) {
   return `${Math.round(n * 100)}%`;

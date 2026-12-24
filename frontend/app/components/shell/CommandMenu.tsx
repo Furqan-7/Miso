@@ -1,11 +1,11 @@
 "use client";
 
-import { BarChart3, Briefcase, Building2, GraduationCap, Inbox, LayoutDashboard, Pause, Play, Plus, Send, Settings, ShieldCheck, SquareKanban, Zap } from "lucide-react";
+import { BarChart3, Briefcase, Building2, GraduationCap, Inbox, LayoutDashboard, Pause, Play, Plus, Send, ServerCog, Settings, ShieldCheck, SquareKanban, Users, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useAction } from "@/app/hooks/useAction";
 import { api, post } from "@/app/services/api";
-import type { Company, Job } from "@/app/types/api";
-import { useToast } from "../common";
+import type { Company, Job, User } from "@/app/types/api";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "../ui/command";
 
 const PAGES = [
@@ -15,15 +15,16 @@ const PAGES = [
   { href: "/campaigns", label: "Campaigns", icon: Zap },
   { href: "/inbox", label: "Inbox", icon: Inbox },
   { href: "/tracker", label: "Tracker", icon: SquareKanban },
+  { href: "/network", label: "Connections", icon: Users },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/deliverability", label: "Deliverability", icon: ShieldCheck },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 /** ⌘K: jump to a page, run an action, or find a job / company by name. */
-export function CommandMenu({ open, onOpenChange, isAdmin }: { open: boolean; onOpenChange: (o: boolean) => void; isAdmin: boolean }) {
+export function CommandMenu({ open, onOpenChange, user, onSendingChanged }: { open: boolean; onOpenChange: (o: boolean) => void; user: User; onSendingChanged: () => Promise<void> }) {
   const router = useRouter();
-  const toast = useToast();
+  const { run } = useAction({ toastErrors: true });
   const [q, setQ] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -53,7 +54,21 @@ export function CommandMenu({ open, onOpenChange, isAdmin }: { open: boolean; on
     router.push(href);
   };
   const matches = (label: string) => !query || label.toLowerCase().includes(query.toLowerCase());
-  const pages = [...PAGES, ...(isAdmin ? [{ href: "/org", label: "Placement cell", icon: GraduationCap }] : [])].filter((p) => matches(p.label));
+  const pages = [
+    ...PAGES,
+    ...(user.orgId ? [{ href: "/org", label: "Placement cell", icon: GraduationCap }] : []),
+    ...(user.admin ? [{ href: "/admin", label: "Server", icon: ServerCog }] : []),
+  ].filter((p) => matches(p.label));
+  const setPaused = (paused: boolean) =>
+    run(
+      "sending",
+      async () => {
+        onOpenChange(false);
+        await post(paused ? "/sending/pause" : "/sending/resume");
+        await onSendingChanged();
+      },
+      paused ? "All sending paused" : "Sending resumed",
+    );
   const showResults = query.length >= 2;
 
   return (
@@ -103,26 +118,12 @@ export function CommandMenu({ open, onOpenChange, isAdmin }: { open: boolean; on
               </CommandItem>
             )}
             {matches("pause") && (
-              <CommandItem
-                value="action-pause"
-                onSelect={async () => {
-                  await post("/sending/pause");
-                  toast("All sending paused");
-                  onOpenChange(false);
-                }}
-              >
+              <CommandItem value="action-pause" onSelect={() => void setPaused(true)}>
                 <Pause /> Pause all sending
               </CommandItem>
             )}
             {matches("resume") && (
-              <CommandItem
-                value="action-resume"
-                onSelect={async () => {
-                  await post("/sending/resume");
-                  toast("Sending resumed");
-                  onOpenChange(false);
-                }}
-              >
+              <CommandItem value="action-resume" onSelect={() => void setPaused(false)}>
                 <Play /> Resume sending
               </CommandItem>
             )}

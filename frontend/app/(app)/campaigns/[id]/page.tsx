@@ -1,57 +1,68 @@
 "use client";
 
-import { Bot, Ellipsis, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Bot, Ellipsis, Pause, Play, RefreshCw, Trash2, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
+import { LaunchCard } from "@/app/components/campaigns/LaunchCard";
 import { MessageList } from "@/app/components/outreach/MessageList";
-import { Button, Card, Empty, ErrorNote, Loading, PageHeader, pct, StatusPill, useToast } from "@/app/components/common";
+import { Button, Card, ConfirmDialog, Empty, ErrorNote, Loading, PageHeader, pct, StatusPill } from "@/app/components/common";
 import { Button as UIButton } from "@/app/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/app/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/app/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/app/components/ui/tabs";
+import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
-import { del, errorMessage, patch, post } from "@/app/services/api";
+import { del, patch, post } from "@/app/services/api";
 import type { Campaign, Message } from "@/app/types/api";
 
-type Filter = "all" | "pending_approval" | "scheduled" | "sent" | "replied";
+const FILTERS = {
+  all: { label: "All", has: () => true },
+  pending: { label: "Need approval", has: (m) => ["draft", "pending_approval"].includes(m.status) },
+  held: { label: "On hold", has: (m) => ["held", "failed"].includes(m.status) },
+  scheduled: { label: "Scheduled", has: (m) => ["scheduled", "sending", "planned"].includes(m.status) },
+  sent: { label: "Sent", has: (m) => m.status === "sent" },
+  replied: { label: "Replied", has: (m) => Boolean(m.repliedAt) },
+} satisfies Record<string, { label: string; has: (m: Message) => boolean }>;
+type Filter = keyof typeof FILTERS;
 
 export default function CampaignDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const toast = useToast();
+  const { busy, run } = useAction({ toastErrors: true });
   const { data, loading, error, reload } = useApi<{ campaign: Campaign; messages: Message[] }>(`/campaigns/${id}`);
-  const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const running = data?.campaign.launchStatus === "running";
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => void reload(), 2000);
+    return () => clearInterval(timer);
+  }, [running, reload]);
+
   if (loading && !data) return <Loading />;
-  if (error || !data) return <ErrorNote>{error ?? "Not found"}</ErrorNote>;
+  if (!data) return <ErrorNote>{error ?? "Not found"}</ErrorNote>;
   const { campaign, messages } = data;
 
-  const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
-    setBusy(what);
-    try {
-      await fn();
-      toast(ok);
-      await reload();
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const count = (s: string) => messages.filter((m) => m.status === s).length;
+  const change = (name: string, what: { status?: Campaign["status"]; mode?: Campaign["mode"] }, done: string) =>
+    run(
+      name,
+      async () => {
+        await patch(`/campaigns/${id}`, what);
+        await reload();
+      },
+      done,
+    );
+  const count = (f: Filter) => messages.filter(FILTERS[f].has).length;
   const sent = count("sent");
-  const replied = messages.filter((m) => m.repliedAt).length;
   const opened = messages.filter((m) => m.openedAt).length;
-  const shown = messages.filter((m) => (filter === "all" ? true : filter === "replied" ? Boolean(m.repliedAt) : m.status === filter));
+  const shown = messages.filter(FILTERS[filter].has);
   const stats = [
-    { label: "Need approval", value: count("pending_approval"), tone: "text-warning" },
+    { label: "Need approval", value: count("pending") + count("held"), tone: "text-warning" },
     { label: "Scheduled", value: count("scheduled"), tone: "text-brand" },
     { label: "Sent", value: sent, tone: "text-foreground" },
-    { label: "Open rate", value: sent ? pct(opened / sent) : "–", tone: "text-foreground" },
-    { label: "Reply rate", value: sent ? pct(replied / sent) : "–", tone: "text-success" },
+    { label: "Opened, roughly", value: sent ? pct(opened / sent) : "–", tone: "text-foreground" },
+    { label: "Reply rate", value: sent ? pct(count("replied") / sent) : "–", tone: "text-success" },
   ];
 
   return (
@@ -69,17 +80,19 @@ export default function CampaignDetail({ params }: { params: Promise<{ id: strin
         actions={
           <>
             {campaign.status === "paused" ? (
-              <Button loading={busy === "status"} onClick={() => act("status", () => patch(`/campaigns/${id}`, { status: "active" }), "Campaign resumed")}>
+              <Button loading={busy === "status"} onClick={() => change("status", { status: "active" }, "Campaign resumed")}>
                 <Play /> Resume
               </Button>
             ) : (
-              <Button variant="secondary" loading={busy === "status"} onClick={() => act("status", () => patch(`/campaigns/${id}`, { status: "paused" }), "Campaign paused")}>
+              <Button variant="secondary" loading={busy === "status"} onClick={() => change("status", { status: "paused" }, "Campaign paused")}>
                 <Pause /> Pause
               </Button>
             )}
-            <Button variant="secondary" loading={busy === "launch"} onClick={() => act("launch", () => post(`/campaigns/${id}/launch`), "Looked for new companies to contact")}>
-              <RefreshCw /> Add new matches
-            </Button>
+            {campaign.status !== "paused" && (
+              <Button variant="secondary" loading={busy === "launch"} disabled={running} onClick={() => run("launch", async () => { await post(`/campaigns/${id}/launch`); await reload(); })}>
+                <RefreshCw /> {campaign.launchStatus === "idle" ? "Launch" : "Add new matches"}
+              </Button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <UIButton variant="outline" size="icon" className="bg-transparent" aria-label="More campaign actions">
@@ -87,9 +100,13 @@ export default function CampaignDetail({ params }: { params: Promise<{ id: strin
                 </UIButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {campaign.mode === "approval" && (
-                  <DropdownMenuItem onSelect={() => void act("mode", () => patch(`/campaigns/${id}`, { mode: "autopilot" }), "Switched to autopilot")}>
+                {campaign.mode === "approval" ? (
+                  <DropdownMenuItem onSelect={() => void change("mode", { mode: "autopilot" }, "Switched to autopilot")}>
                     <Bot /> Switch to autopilot
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem onSelect={() => void change("mode", { mode: "approval" }, "Every email waits for your approval again")}>
+                    <UserCheck /> Approve emails myself
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
@@ -101,6 +118,8 @@ export default function CampaignDetail({ params }: { params: Promise<{ id: strin
           </>
         }
       />
+
+      <LaunchCard campaign={campaign} />
 
       <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-xl border bg-card sm:grid-cols-5 sm:divide-x">
         {stats.map((s) => (
@@ -114,58 +133,45 @@ export default function CampaignDetail({ params }: { params: Promise<{ id: strin
       <Card className="overflow-hidden">
         <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="gap-0">
           <TabsList className="px-3">
-            {(
-              [
-                ["all", "All", messages.length],
-                ["pending_approval", "Need approval", count("pending_approval")],
-                ["scheduled", "Scheduled", count("scheduled")],
-                ["sent", "Sent", sent],
-                ["replied", "Replied", replied],
-              ] as const
-            ).map(([v, l, n]) => (
-              <TabsTrigger key={v} value={v}>
-                {l} <span className="text-[11px] tabular text-subtle-foreground">{n}</span>
-              </TabsTrigger>
-            ))}
+            {(Object.keys(FILTERS) as Filter[])
+              .filter((f) => f !== "held" || count("held") > 0 || filter === "held")
+              .map((f) => (
+                <TabsTrigger key={f} value={f}>
+                  {FILTERS[f].label} <span className="text-[11px] tabular text-subtle-foreground">{count(f)}</span>
+                </TabsTrigger>
+              ))}
           </TabsList>
         </Tabs>
         {shown.length === 0 ? (
-          <Empty title={messages.length ? "Nothing in this view" : "No emails in this campaign"} body={messages.length ? undefined : "No company matched with a verified contact yet. Try lowering the minimum score, or find people on company pages first."} />
+          <Empty
+            title={messages.length ? "Nothing in this view" : running ? "The first emails are being written" : "No emails in this campaign"}
+            body={messages.length || running ? undefined : "No matching company with somebody to write to. Try a lower minimum score, or find people on the company pages first."}
+          />
         ) : (
           <MessageList items={shown} onChanged={() => void reload()} />
         )}
       </Card>
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete “{campaign.name}”?</DialogTitle>
-            <DialogDescription>Unsent emails and follow-ups are cancelled. Sent emails and replies stay in your tracker.</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="secondary">Keep it</Button>
-            </DialogClose>
-            <Button
-              variant="danger"
-              loading={busy === "delete"}
-              onClick={async () => {
-                setBusy("delete");
-                try {
-                  await del(`/campaigns/${id}`);
-                  toast("Campaign deleted");
-                  router.push("/campaigns");
-                } catch (e) {
-                  toast(errorMessage(e), "bad");
-                  setBusy(null);
-                }
-              }}
-            >
-              Delete campaign
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirmDelete}
+        title={`Delete “${campaign.name}”?`}
+        confirm="Delete campaign"
+        danger
+        busy={busy === "delete"}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() =>
+          void run(
+            "delete",
+            async () => {
+              await del(`/campaigns/${id}`);
+              router.push("/campaigns");
+            },
+            "Campaign deleted",
+          )
+        }
+      >
+        Unsent emails and follow-ups are cancelled. Sent emails and replies stay in your tracker.
+      </ConfirmDialog>
     </>
   );
 }

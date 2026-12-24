@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowRightLeft, BellRing, Building2, CalendarClock, CircleCheck, CircleSlash, FileText, Hammer, Inbox, Mail, MailX, MessageSquare, NotebookPen, Plane, Plus, RefreshCw, Send, Sparkles, StickyNote, Trophy } from "lucide-react";
 import Link from "next/link";
+import type { ReplyCategory } from "shared";
 import { use, useState, type ReactNode } from "react";
 import { CategoryBadge } from "@/app/components/inbox/CategoryBadge";
 import { Badge, Button, Card, CardHeader, CheckField, ErrorNote, initials, Loading, StatusPill, Tabs, timeAgo, useToast } from "@/app/components/common";
@@ -22,7 +23,7 @@ interface Detail {
   contact: { id: string; name: string; title: string | null; email: string | null } | null;
   events: { id: string; type: string; payload: Record<string, unknown>; createdAt: string }[];
   messages: Message[];
-  replies: { id: string; category: string; body: string; receivedAt: string; suggestedReply: string | null }[];
+  replies: { id: string; category: ReplyCategory; body: string; receivedAt: string; suggestedReply: string | null }[];
   reminders: { id: string; text: string; dueAt: string; done: boolean }[];
   prep: { content: { companyBrief: string; likelyQuestions: { question: string; why: string; category: string }[]; yourStories: { prompt: string; story: string; project?: string }[]; questionsToAsk: string[]; negotiation: string[]; checklist: string[] }; createdAt: string } | null;
 }
