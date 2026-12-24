@@ -183,8 +183,25 @@ export async function updateIntro(userId: string, id: string, input: { status?: 
   const [old] = await db.select().from(introRequests).where(and(eq(introRequests.id, id), eq(introRequests.userId, userId)));
   if (!old) throw notFound("Introduction not found");
   const [row] = await db.update(introRequests).set({ ...input, updatedAt: new Date() }).where(eq(introRequests.id, id)).returning();
-  if (input.status === "asked" && old.status === "draft") await db.insert(reminders).values({ userId, text: `Did ${old.connectorName} answer about the introduction?`, dueAt: new Date(Date.now() + 4 * 86_400_000) });
+  if (input.status === "asked" && old.status === "draft") await db.insert(reminders).values({ userId, text: didTheyAnswer(old.connectorName), dueAt: new Date(Date.now() + 4 * 86_400_000) });
+  if (input.status === "agreed" || input.status === "declined") await closeReminder(userId, old.connectorName);
   return row;
+}
+
+const didTheyAnswer = (name: string) => `Did ${name} answer about the introduction?`;
+
+/** They answered, or the user gave up on it: no need to ask about it in four days. */
+async function closeReminder(userId: string, name: string) {
+  const { reminders } = schema;
+  await db.update(reminders).set({ done: true }).where(and(eq(reminders.userId, userId), eq(reminders.text, didTheyAnswer(name)), eq(reminders.done, false)));
+}
+
+/** Forget a request. An email that leaned on it no longer may. */
+export async function forgetIntro(userId: string, id: string) {
+  const { introRequests } = schema;
+  const [gone] = await db.delete(introRequests).where(and(eq(introRequests.id, id), eq(introRequests.userId, userId))).returning();
+  if (!gone) throw notFound("Introduction not found");
+  await closeReminder(userId, gone.connectorName);
 }
 
 export async function removeConnections(userId: string, source?: Connection["source"]): Promise<number> {

@@ -513,6 +513,7 @@ describe("nobody gets at somebody else's things", () => {
     "POST /mailboxes/:id/placement-test": { of: ["mailbox"], body: { seedAccountId: "00000000-0000-4000-8000-000000000000" } },
     "DELETE /mailboxes/suppressions/:id": { of: ["suppression"] },
     "PATCH /network/intros/:id": { of: ["intro"], body: { status: "agreed" } },
+    "DELETE /network/intros/:id": { of: ["intro"] },
     "PATCH /proof/:id": { of: ["proof"], body: { published: true } },
     "DELETE /proof/:id": { of: ["proof"] },
   };

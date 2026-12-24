@@ -132,6 +132,8 @@ describe("warm introductions", () => {
     expect(reminders.filter((r) => r.text.includes("Meera Nair"))).toHaveLength(1);
     expect(await named(riya.id)).toBeUndefined();
     await set("agreed");
+    const left = (await user.agent.get("/api/crm/reminders")).body.items as { text: string }[];
+    expect(left.filter((r) => r.text.includes("Meera Nair"))).toEqual([]); // she answered: no need to ask
     expect(await named(riya.id)).toBe("Meera Nair");
     expect(await named(other.id)).toBeUndefined(); // she agreed to introduce Riya, nobody else
     const draft = (await user.agent.post("/api/outreach/drafts").send({ contactId: riya.id, jobId: opening.id })).body.message;
@@ -146,6 +148,11 @@ describe("warm introductions", () => {
     const result = await dispatchDue(new Date(Date.now() + 6 * MINUTE), NO_GAP);
     expect(result).toMatchObject({ sent: 0, held: 1 });
     expect(await message(draft.id)).toMatchObject({ status: "held", holdReasons: [expect.objectContaining({ code: "unsupported_claim" })] });
+    // A request can be forgotten altogether, and then nobody may be named either
+    await set("agreed");
+    expect((await user.agent.delete(`/api/network/intros/${intro.id}`)).status).toBe(200);
+    expect(await named(riya.id)).toBeUndefined();
+    expect((await user.agent.get(`/api/companies/${riya.companyId}`)).body.intros).toEqual([]);
   });
 
   it("a friend's name typed in works too; somebody else's list doesn't", async () => {

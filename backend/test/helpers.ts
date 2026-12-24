@@ -86,7 +86,7 @@ export async function job(companyId: string, companyName: string, o: Partial<typ
   const url = o.url ?? `https://jobs.example.com/${n}`;
   const [j] = await db
     .insert(schema.jobs)
-    .values({ companyId, companyName, title: "Frontend Engineer", url, source: "manual", externalId: `test:${n}`, dedupeKey: `test:${n}`, description: "React, Next.js and TypeScript. Remote.", remote: true, postedAt: new Date(), checkedAt: new Date(), lastSeenAt: new Date(), sources: [{ source: o.source ?? "manual", url }], ...o })
+    .values({ companyId, companyName, title: "Frontend Engineer", url, source: "manual", externalId: `test:${n}`, dedupeKey: `test:${n}`, description: "React, Next.js and TypeScript. Remote.", remote: true, postedAt: new Date(), checkedAt: new Date(), openAt: new Date(), lastSeenAt: new Date(), sources: [{ source: o.source ?? "manual", url }], ...o })
     .returning();
   return j;
 }

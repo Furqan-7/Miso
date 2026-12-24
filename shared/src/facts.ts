@@ -21,6 +21,13 @@ export interface SentenceCheck {
 /** Said when the words don't match. A second look for meaning may clear this one, never a wrong number or name. */
 export const NOT_IN_RESUME = "We couldn't find this in your resume";
 
+/** "ShopSmart. A storefront. Next.js, Stripe": one full stop between the parts, whether or not they bring their own. */
+const sentences = (parts: (string | null | undefined)[]) =>
+  parts
+    .map((p) => p?.trim().replace(/\.+$/, ""))
+    .filter(Boolean)
+    .join(". ");
+
 const MINE: SourceKind[] = ["resume", "profile"];
 const THEIRS: SourceKind[] = ["company", "job", "news", "post", "person"];
 
@@ -34,8 +41,8 @@ export function collectSources(ctx: EmailContext): SourceLine[] {
   add("resume", "Your headline", s.headline);
   add("resume", "Your summary", s.summary);
   add("resume", "Your skills", s.skills.join(", "));
-  for (const p of s.projects) add("resume", `Your project ${p.name}`, [p.name, p.description, p.technologies.join(", "), ...(p.highlights ?? []).filter((h) => !p.description.includes(h))].filter(Boolean).join(". "), p.url);
-  for (const e of s.experience ?? []) add("resume", `Your work at ${e.company || e.title}`, [`${e.title} at ${e.company}`, [e.start, e.end].filter(Boolean).join(" to "), e.description, (e.technologies ?? []).join(", ")].filter(Boolean).join(". "));
+  for (const p of s.projects) add("resume", `Your project ${p.name}`, sentences([p.name, p.description, p.technologies.join(", "), ...(p.highlights ?? []).filter((h) => !p.description.includes(h))]), p.url);
+  for (const e of s.experience ?? []) add("resume", `Your work at ${e.company || e.title}`, sentences([`${e.title} at ${e.company}`, [e.start, e.end].filter(Boolean).join(" to "), e.description, (e.technologies ?? []).join(", ")]));
   for (const e of s.education ?? []) add("resume", "Your education", [e.degree, e.field, e.institution, e.start, e.end, e.grade].filter(Boolean).join(", "));
   add("profile", "Your college", s.college);
   const interns = (s.experience ?? []).filter((e) => /intern/i.test(e.title)).length;
@@ -45,10 +52,10 @@ export function collectSources(ctx: EmailContext): SourceLine[] {
   if (ctx.intro) add("profile", "Your introduction", `${ctx.intro} suggested I write`);
   if (ctx.proof) add("profile", "Your page for this company", ctx.proof.title, ctx.proof.url);
   const c = ctx.company;
-  add("company", `About ${c.name}`, [c.name, c.product, c.description, c.industry].filter(Boolean).join(". "), c.website);
+  add("company", `About ${c.name}`, sentences([c.name, c.product, c.description, c.industry]), c.website);
   add("company", `${c.name}'s tech stack`, (c.techStack ?? []).join(", "));
   for (const n of c.recentNews ?? []) add("news", "News", n.title, n.url);
-  if (ctx.job) add("job", "The job post", `${ctx.job.title}. ${ctx.job.description ?? ""}`, ctx.job.url);
+  if (ctx.job) add("job", "The job post", sentences([ctx.job.title, ctx.job.description]), ctx.job.url);
   add("person", ctx.recipient.name, [ctx.recipient.name, ctx.recipient.title].filter(Boolean).join(", "));
   for (const p of ctx.recipient.recentPosts ?? []) add("post", `${ctx.recipient.name}'s post`, p.title, p.url);
   for (const f of ctx.facts ?? []) add("profile", "What you told us", f);

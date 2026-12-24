@@ -443,7 +443,7 @@ export interface JobDetail {
   application: Application | null;
   ghost: GhostCheck;
   replyScore: ReplyScore | null;
-  yearlyPay: { min: number | null; max: number | null; currency: string } | null;
+  yearlyPay: { min: number | null; max: number | null; currency: string | null } | null;
   connections: Connection[];
   intros: Intro[];
   proof: ProofPage | null;

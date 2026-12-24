@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { me } from "../lib/auth";
 import { applyKit, markApplied, writeCoverLetter } from "../services/applyKit";
-import { draftIntro, importConnections, networkSummary, removeConnections, saveConnections, updateIntro } from "../services/intros";
+import { draftIntro, forgetIntro, importConnections, networkSummary, removeConnections, saveConnections, updateIntro } from "../services/intros";
 import { deleteProof, draftProof, updateProof } from "../services/proof";
 import { tailorFor, tailoredFor, tailoredPdf, undoLines } from "../services/tailor";
 import { badRequest } from "../lib/errors";
@@ -76,6 +76,11 @@ networkRouter.post("/intros", async (req, res) => {
 networkRouter.patch("/intros/:id", async (req, res) => {
   const body = z.object({ status: z.enum(["draft", "asked", "agreed", "declined"]).optional(), text: z.string().trim().min(1).max(5000).optional() }).parse(req.body);
   res.json({ intro: await updateIntro(me(req).id, req.params.id, body) });
+});
+
+networkRouter.delete("/intros/:id", async (req, res) => {
+  await forgetIntro(me(req).id, req.params.id);
+  res.json({ ok: true });
 });
 
 /** Pages made for one company. */

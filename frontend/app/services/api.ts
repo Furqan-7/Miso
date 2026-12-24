@@ -17,8 +17,8 @@ export class ApiError extends Error {
   }
 }
 
-/** Calls the API on this same site, so the session cookie goes along. Throws ApiError with the server's own words. */
-export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+/** The request itself. Throws ApiError with the server's own words when it says no. */
+async function request(path: string, init: RequestInit & { json?: unknown }): Promise<Response> {
   const { json, ...rest } = init;
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
@@ -28,19 +28,36 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   }).catch(() => {
     throw new ApiError(0, "Can't reach Miso. Check your connection and try again.");
   });
-  const text = await res.text();
-  const data = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
-  if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/auth")) {
-      window.location.href = new URL(`/auth/signin?next=${encodeURIComponent(location.pathname + location.search)}`, window.location.origin).toString();
-      // The page is on its way out: nothing to show, and nothing should run after this
-      return new Promise(() => undefined);
-    }
-    const said = (data as { error?: string } | null)?.error;
-    throw new ApiError(res.status, said ?? (res.status >= 500 ? "Something went wrong on our side. Try again in a moment." : res.statusText), (data as { details?: unknown } | null)?.details);
+  if (res.ok) return res;
+  if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/auth")) {
+    window.location.href = new URL(`/auth/signin?next=${encodeURIComponent(location.pathname + location.search)}`, window.location.origin).toString();
+    // The page is on its way out: nothing to show, and nothing should run after this
+    return new Promise(() => undefined);
   }
-  if (rest.method && rest.method !== "GET" && typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED));
+  const said = parse(await res.text()) as { error?: string; details?: unknown } | null;
+  throw new ApiError(res.status, said?.error ?? (res.status >= 500 ? "Something went wrong on our side. Try again in a moment." : res.statusText), said?.details);
+}
+
+function parse(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return text;
+  }
+}
+
+/** Calls the API on this same site, so the session cookie goes along. */
+export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const data = parse(await (await request(path, init)).text());
+  if (init.method && init.method !== "GET" && typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED));
   return data as T;
+}
+
+/** Fetches a file and hands it to the browser to save, so a refusal shows up as a message and not as a broken page. */
+export async function download(path: string, name: string): Promise<void> {
+  const url = URL.createObjectURL(await (await request(path, {})).blob());
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export const post = <T = unknown>(path: string, json?: unknown) => api<T>(path, { method: "POST", json: json ?? {} });

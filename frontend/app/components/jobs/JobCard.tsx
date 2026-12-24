@@ -1,10 +1,10 @@
 "use client";
 
-
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Job } from "@/app/types/api";
-import { Badge, Score, timeAgo } from "../common";
+import { Badge, plural, Score, timeAgo } from "../common";
+import { GHOST } from "./GhostCard";
 
 export const SOURCE_LABEL: Record<string, string> = {
   greenhouse: "Greenhouse",
@@ -22,16 +22,22 @@ export const SOURCE_LABEL: Record<string, string> = {
   extension: "Extension",
 };
 
-export function salary(job: Pick<Job, "salaryMin" | "salaryMax" | "currency">) {
+const PER = { hour: "an hour", day: "a day", week: "a week", month: "a month", year: "a year" } as const;
+
+/** "₹18L–24L a year". Without a period when the post doesn't give one. */
+export function salary(job: Pick<Job, "salaryMin" | "salaryMax" | "currency" | "salaryPeriod">) {
   if (!job.salaryMin && !job.salaryMax) return null;
-  const f = (n: number) => (n >= 100000 && job.currency === "INR" ? `${(n / 100000).toFixed(1)}L` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
-  const sym = job.currency === "INR" ? "₹" : job.currency === "EUR" ? "€" : job.currency === "GBP" ? "£" : "$";
-  return job.salaryMin && job.salaryMax && job.salaryMin !== job.salaryMax ? `${sym}${f(job.salaryMin)}–${f(job.salaryMax)}` : `${sym}${f((job.salaryMax ?? job.salaryMin)!)}`;
+  const f = (n: number) => (n >= 100000 && job.currency === "INR" ? `${(n / 100000).toFixed(1).replace(/\.0$/, "")}L` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+  const sym = { INR: "₹", EUR: "€", GBP: "£", USD: "$" }[job.currency ?? ""] ?? (job.currency ? `${job.currency} ` : "");
+  const amount = job.salaryMin && job.salaryMax && job.salaryMin !== job.salaryMax ? `${sym}${f(job.salaryMin)}–${f(job.salaryMax)}` : `${sym}${f((job.salaryMax ?? job.salaryMin)!)}`;
+  return job.salaryPeriod ? `${amount} ${PER[job.salaryPeriod]}` : amount;
 }
 
 /** One job as a dense list row: score ring, title, company, why it matches, where it was found. */
 export function JobCard({ job, actions }: { job: Job; actions?: ReactNode }) {
   const pay = salary(job);
+  const ghost = job.ghost && GHOST[job.ghost.level];
+  const closed = job.match && !job.match.eligible;
   return (
     <div className="group flex gap-3.5 px-4 py-3.5 transition-colors hover:bg-accent/30">
       <Score value={job.match?.score ?? 0} size="sm" />
@@ -41,6 +47,7 @@ export function JobCard({ job, actions }: { job: Job; actions?: ReactNode }) {
             {job.title}
           </Link>
           {job.isHiringPost && <Badge tone="info">Hiring post</Badge>}
+          {ghost && job.ghost!.level !== "unsure" && <Badge tone={ghost.tone}>{ghost.label}</Badge>}
           {job.scamScore >= 25 && <Badge tone={job.scamScore >= 50 ? "bad" : "warn"}>Possible scam</Badge>}
         </div>
         <p className="mt-0.5 text-[13px] text-muted-foreground">
@@ -54,8 +61,14 @@ export function JobCard({ job, actions }: { job: Job; actions?: ReactNode }) {
           {job.location && <> · {job.location}</>}
           {pay && <> · {pay}</>}
         </p>
-        {job.match?.reasons?.length ? <p className="mt-1.5 line-clamp-1 text-xs text-subtle-foreground">{job.match.reasons.slice(0, 3).join(" · ")}</p> : null}
+        {closed ? (
+          <p className="mt-1.5 text-xs text-warning">You probably can&apos;t apply: {job.match!.ineligibleReason ?? "it's closed to your country"}</p>
+        ) : job.match?.reasons?.length ? (
+          <p className="mt-1.5 line-clamp-1 text-xs text-subtle-foreground">{job.match.reasons.slice(0, 3).join(" · ")}</p>
+        ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {job.youKnow ? <Badge tone="violet">You know {plural(job.youKnow, "person", "people")} here</Badge> : null}
+          {job.replyScore?.known && <Badge tone="ok">{job.replyScore.text.replace(/\.$/, "")}</Badge>}
           {job.remote && <Badge tone="brand">Remote</Badge>}
           {job.employmentType && <Badge>{job.employmentType.replace("_", " ")}</Badge>}
           {job.company?.size && <Badge>{job.company.size}</Badge>}
@@ -71,4 +84,3 @@ export function JobCard({ job, actions }: { job: Job; actions?: ReactNode }) {
     </div>
   );
 }
-
