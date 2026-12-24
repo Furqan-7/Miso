@@ -29,15 +29,18 @@ export async function isSuppressed(userId: string, email: string, q: Conn = db) 
 /**
  * Never write to this address again. "platform" covers every Miso user and is for people who asked to be
  * left alone; bounces and the user's own list stay with that user. A wider block is never narrowed, and
- * "they asked" is never replaced by a reason the user could take back.
+ * "they asked" is never replaced by a reason the user could take back. No user: the sender's account is closed.
  */
-export async function suppress(input: { userId: string; email: string; reason: Reason; scope?: "user" | "platform" }, q: Conn = db) {
+export async function suppress(input: { userId: string | null; email: string; reason: Reason; scope?: "user" | "platform" }, q: Conn = db) {
+  const { suppressions: s } = schema;
   const scope = input.scope ?? "user";
+  const email = input.email.trim().toLowerCase();
+  if (!input.userId && (await q.select({ id: s.id }).from(s).where(and(eq(s.email, email), eq(s.scope, "platform")))).length) return;
   await q
-    .insert(schema.suppressions)
-    .values({ userId: input.userId, email: input.email.trim().toLowerCase(), reason: input.reason, scope })
+    .insert(s)
+    .values({ userId: input.userId, email, reason: input.reason, scope })
     .onConflictDoUpdate({
-      target: [schema.suppressions.email, schema.suppressions.userId],
-      set: { reason: sql`case when ${schema.suppressions.scope} = 'platform' or ${schema.suppressions.reason} in ('unsubscribe', 'complaint') then ${schema.suppressions.reason} else excluded.reason end`, scope: sql`case when ${schema.suppressions.scope} = 'platform' then 'platform' else excluded.scope end` },
+      target: [s.email, s.userId],
+      set: { reason: sql`case when ${s.scope} = 'platform' or ${s.reason} in ('unsubscribe', 'complaint') then ${s.reason} else excluded.reason end`, scope: sql`case when ${s.scope} = 'platform' then 'platform' else excluded.scope end` },
     });
 }

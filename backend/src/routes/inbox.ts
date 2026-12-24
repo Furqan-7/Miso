@@ -5,7 +5,7 @@ import { z } from "zod";
 import { me } from "../lib/auth";
 import { config } from "../config";
 import { db, schema } from "db";
-import { randomToken, safeEqual } from "../lib/crypto";
+import { decrypt, randomToken, safeEqual } from "../lib/crypto";
 import { badRequest, forbidden, notFound } from "../lib/errors";
 import { escapeHtml } from "../services/mail/mime";
 import { logger } from "../lib/logger";
@@ -13,6 +13,7 @@ import { answer, bookingLinks, bookInterview, openAnswers } from "../services/an
 import { outlookClientState } from "../services/mail/providers";
 import { correctCategory, ingestInbound, unsubscribeFrom } from "../services/replies";
 import { UNDO_MS, type ConfirmCode } from "../services/sequencer";
+import { suppress } from "../services/suppression";
 import { trySync } from "../services/sync";
 import { sendingNote } from "./outreach";
 
@@ -166,29 +167,49 @@ const SOURCE: Record<string, string> = {
   user: "the sender, who already had it",
 };
 
+/** Who the link was made for. The email itself is gone once its sender has closed their account. */
+function addressIn(req: Request): string | null {
+  try {
+    return decrypt(String(req.params.to));
+  } catch {
+    return null;
+  }
+}
+const brokenLink = (res: Response) =>
+  res
+    .status(404)
+    .type("html")
+    .send(page(`<h1 style="font-size:1.25rem">We can't tell who this link is for</h1><p>Part of it may be missing. Or the person who wrote to you has closed their account, and then they can't write to you through Miso any more.</p><p>To be sure that nobody else does, <a href="${config.APP_URL}/privacy">tell us your address</a>.</p>`));
+
 /**
  * Why did I get this, and how do I make it stop? A GET only shows a button, because link scanners in
  * corporate mail open every link.
  */
 export async function unsubscribePage(req: Request, res: Response) {
   const id = String(req.params.id).replace(/[^A-Za-z0-9_-]/g, "");
+  const to = addressIn(req);
   const [m] = await db
     .select({ sender: schema.users.name, to: schema.messages.toEmail, sentAt: schema.messages.sentAt, source: schema.contacts.emailSource })
     .from(schema.messages)
     .innerJoin(schema.users, eq(schema.messages.userId, schema.users.id))
     .leftJoin(schema.contacts, eq(schema.messages.contactId, schema.contacts.id))
     .where(eq(schema.messages.trackingId, id));
+  if (!m && !to) return brokenLink(res);
+  const from = m?.source && SOURCE[m.source];
   const why = m
-    ? `<p><b>${escapeHtml(m.sender)}</b> wrote to <b>${escapeHtml(m.to)}</b>${m.sentAt ? ` on ${m.sentAt.toISOString().slice(0, 10)}` : ""} to ask about a job. They used Miso to write the email and sent it from their own mailbox.</p><p>We got your address from ${SOURCE[m.source ?? "guess"] ?? SOURCE.guess}.</p>`
-    : "";
+    ? `<p><b>${escapeHtml(m.sender)}</b> wrote to <b>${escapeHtml(m.to)}</b>${m.sentAt ? ` on ${m.sentAt.toISOString().slice(0, 10)}` : ""} to ask about a job. They used Miso to write the email and sent it from their own mailbox.</p>${from ? `<p>We got your address from ${from}.</p>` : ""}`
+    : `<p>Somebody used Miso to write to <b>${escapeHtml(to!)}</b> about a job. They have closed their account since.</p>`;
   res
     .type("html")
-    .send(page(`<h1 style="font-size:1.25rem">Don't want these emails?</h1>${why}<form method="post" action="/api/t/u/${id}"><button style="padding:.6rem 1rem;border-radius:8px;border:1px solid #a8a29e;background:#1c1917;color:#fff;font:inherit;cursor:pointer">Unsubscribe</button></form><p style="font-size:.875rem;color:#57534e">This stops emails from everyone who uses Miso, not only this sender.</p>`));
+    .send(page(`<h1 style="font-size:1.25rem">Don't want these emails?</h1>${why}<form method="post" action="/api/t/u/${id}${to ? `/${String(req.params.to)}` : ""}"><button style="padding:.6rem 1rem;border-radius:8px;border:1px solid #a8a29e;background:#1c1917;color:#fff;font:inherit;cursor:pointer">Unsubscribe</button></form><p style="font-size:.875rem;color:#57534e">This stops emails from everyone who uses Miso, not only this sender.</p>`));
 }
 
 /** RFC 8058 one-click unsubscribe (POST from the mail client or the confirmation page). */
 export async function unsubscribe(req: Request, res: Response) {
   const [m] = await db.select().from(schema.messages).where(eq(schema.messages.trackingId, String(req.params.id)));
+  const to = addressIn(req);
   if (m) await unsubscribeFrom(m);
+  else if (to) await suppress({ userId: null, email: to, reason: "unsubscribe", scope: "platform" });
+  else return brokenLink(res);
   res.type("html").send(page(`<h1 style="font-size:1.25rem">Done</h1><p>You won't get any more emails through Miso. Sorry for the interruption.</p>`));
 }

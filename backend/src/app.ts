@@ -63,8 +63,8 @@ export function createApp() {
   api.post("/webhooks/gmail", gmailWebhook);
   api.post("/webhooks/outlook", outlookWebhook);
   api.get("/t/o/:id", openPixel);
-  api.get("/t/u/:id", unsubscribePage);
-  api.post("/t/u/:id", unsubscribe); // RFC 8058 one-click
+  api.get("/t/u/:id{/:to}", unsubscribePage);
+  api.post("/t/u/:id{/:to}", unsubscribe); // RFC 8058 one-click
   api.use("/public", publicRouter);
 
   // Everything from here on is somebody's own data

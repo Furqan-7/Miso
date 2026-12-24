@@ -11,6 +11,9 @@ export function encrypt(plain: string): string {
   return [iv.toString("base64"), cipher.getAuthTag().toString("base64"), enc.toString("base64")].join(".");
 }
 
+/** The same, in letters that fit in a link. `decrypt` reads both. */
+export const encryptForLink = (plain: string) => encrypt(plain).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+
 export function decrypt(payload: string): string {
   const [iv, tag, data] = payload.split(".");
   const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64"));

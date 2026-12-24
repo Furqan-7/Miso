@@ -9,6 +9,7 @@ import { hashPassword, isAdmin, type SessionUser, signSession, verifyPassword } 
 import { decrypt, derive, encrypt, fingerprint, randomToken, safeEqual } from "../lib/crypto";
 import { badRequest, conflict, forbidden, HttpError, pgCode } from "../lib/errors";
 import { logger } from "../lib/logger";
+import { limit } from "../lib/rateLimit";
 import { deleteResume } from "../lib/storage";
 import { matchCode, newBackupCodes, newSecret, otpauthUrl } from "../lib/totp";
 import type { Conn } from "./applications";
@@ -212,6 +213,8 @@ export async function finishTwoStep(ticket: string, code: string): Promise<Sessi
   const [t] = await db.select({ userId: authTokens.userId }).from(authTokens).where(live("two_step", ticket));
   const [user] = t ? await db.select().from(users).where(eq(users.id, t.userId)) : [];
   if (!user) throw badRequest("That took too long. Sign in again.");
+  // Whoever knows the password gets a new ticket whenever they like, so the account counts too. A new password starts from zero
+  await limit("two-step-user", `${user.id}:${user.sessionVersion}`, 30, 24 * 3600_000, "That was too many codes for one day. Choose a new password to go on, or try again tomorrow.");
   if (!(await secondStep(user, code))) throw badRequest("That code isn't right");
   if (!(await takeToken("two_step", ticket))) throw badRequest("That took too long. Sign in again.");
   return user;

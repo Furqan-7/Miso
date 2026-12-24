@@ -247,6 +247,18 @@ describe("two-step login", () => {
     expect((await s.agent.post("/api/auth/two-step").send({ ticket: s.res.body.twoStep, code: codeOf(u.secret) })).status).toBe(429);
   });
 
+  it("signing in again and again gives no more tries, until the password changes", async () => {
+    const u = await withTwoStep();
+    const use = async (password: string, code: string) => {
+      const s = await signIn(u.email, password);
+      return (await s.agent.post("/api/auth/two-step").send({ ticket: s.res.body.twoStep, code })).status;
+    };
+    for (let i = 0; i < 30; i++) expect(await use("supersecret1", String(100_000 + i))).toBe(400);
+    expect(await use("supersecret1", codeOf(u.secret))).toBe(429);
+    await u.agent.post("/api/auth/password").send({ current: "supersecret1", password: "supersecret2" }).expect(200);
+    expect(await use("supersecret2", codeOf(u.secret))).toBe(200);
+  });
+
   it("switching it off takes a code", async () => {
     const u = await withTwoStep();
     expect((await u.agent.post("/api/auth/two-step/disable").send({ code: "111111" })).status).toBe(400);

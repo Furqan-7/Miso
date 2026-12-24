@@ -334,12 +334,13 @@ class MailServer {
       sentDateTime: m.at.toISOString(),
       internetMessageHeaders: Object.entries(m.headers).map(([name, value]) => ({ name, value })),
     });
-    type Fields = { subject?: string; body?: { content: string }; toRecipients?: { emailAddress: { address: string; name?: string } }[]; internetMessageHeaders?: { name: string; value: string }[] };
+    type Fields = { subject?: string; body?: { content: string }; toRecipients?: { emailAddress: { address: string; name?: string } }[]; internetMessageHeaders?: { name: string; value: string }[]; singleValueExtendedProperties?: { id: string; value: string }[] };
     const apply = (m: Mail, f: Fields) => {
       if (f.subject !== undefined) m.headers.Subject = f.subject;
       if (f.body) m.html = f.body.content;
       if (f.toRecipients) m.headers.To = f.toRecipients.map((r) => (r.emailAddress.name ? `${r.emailAddress.name} <${r.emailAddress.address}>` : r.emailAddress.address)).join(", ");
       for (const h of f.internetMessageHeaders ?? []) m.headers[h.name] = h.value;
+      for (const p of f.singleValueExtendedProperties ?? []) if (p.id === "String 0x1045") m.headers["List-Unsubscribe"] = p.value;
     };
     const draft = (threadId?: string) => box.add({ labels: ["DRAFT"], headers: { From: box.email, "Message-ID": `<${randomBytes(10).toString("hex")}@outlook.com>` }, threadId: threadId ?? `c-${randomBytes(6).toString("hex")}` });
 

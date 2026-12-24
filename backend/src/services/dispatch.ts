@@ -5,6 +5,7 @@ import type { HoldReason } from "db/schema";
 import { config } from "../config";
 import { needsCheck, recheckJob } from "../ingest/jobCheck";
 import { mapLimit, retry } from "../lib/async";
+import { encryptForLink } from "../lib/crypto";
 import { logger } from "../lib/logger";
 import { readResume } from "../lib/storage";
 import { advanceStage, logEvent, type Conn } from "./applications";
@@ -293,8 +294,9 @@ async function compose({ m, account, user }: Claim): Promise<{ email: OutgoingEm
       references: [...before.map((b) => b.rfcMessageId), answered?.rfcMessageId].filter((x): x is string => Boolean(x)),
       headers: {
         "X-Miso-Id": m.trackingId,
-        // Not on a personal answer in a conversation they're part of
-        ...(reply ? {} : { "List-Unsubscribe": `<${config.API_URL}/api/t/u/${m.trackingId}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }),
+        // Not on a personal answer in a conversation they're part of. The address goes along, so that the link
+        // still works once the sender has closed their account
+        ...(reply ? {} : { "List-Unsubscribe": `<${config.API_URL}/api/t/u/${m.trackingId}/${encryptForLink(m.toEmail)}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }),
       },
       attachments: file ? [{ filename: resumeFileName(user.name), contentType: "application/pdf", content: file }] : undefined,
     },

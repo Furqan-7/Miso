@@ -90,6 +90,38 @@ describe("someone asks to be left alone", () => {
     expect((await notices(s.user)).some((n) => n.type === "opt_out")).toBe(true);
   });
 
+  it.each(["gmail", "outlook"] as const)("the link in the email still works after its sender closed their account (%s)", async (provider) => {
+    const s = await wrote(provider);
+    const path = new URL(s.sent.headers["List-Unsubscribe"].match(/<([^>]+)>/)![1]).pathname;
+    await s.user.agent.post("/api/account/delete").send({ email: s.user.email, password: "supersecret1" }).expect(200);
+    const { default: request } = await import("supertest");
+    const seen = await request(app).get(path).expect(200);
+    expect(seen.text).toContain(s.to.email!);
+    expect(seen.text).toContain("closed their account");
+    expect(seen.text).toContain(`action="${path}"`);
+    for (let i = 0; i < 2; i++) await request(app).post(path).expect(200);
+    expect(await blocked(s.to.email!)).toMatchObject([{ reason: "unsubscribe", scope: "platform", userId: null }]);
+    expect((await (await newUser(app)).agent.post("/api/outreach/drafts").send({ contactId: s.to.id })).status).toBe(400);
+  });
+
+  it("a link that says nothing never claims it worked", async () => {
+    const { default: request } = await import("supertest");
+    for (const path of ["/api/t/u/nobody", "/api/t/u/nobody/cut.off"]) {
+      expect((await request(app).get(path).expect(404)).text).not.toContain("<form");
+      expect((await request(app).post(path).expect(404)).text).not.toContain("Done");
+    }
+  });
+
+  it("the page says where the address came from, or nothing", async () => {
+    const s = await wrote();
+    const { default: request } = await import("supertest");
+    const why = async () => (await request(app).get(new URL(s.sent.headers["List-Unsubscribe"].match(/<([^>]+)>/)![1]).pathname).expect(200)).text;
+    await db.update(schema.contacts).set({ emailSource: "published" }).where(eq(schema.contacts.id, s.to.id));
+    expect(await why()).toContain("We got your address from your company's website");
+    await db.update(schema.messages).set({ contactId: null }).where(eq(schema.messages.id, s.first.id)); // we know nothing about them any more
+    expect(await why()).not.toContain("We got your address");
+  });
+
   it("reads an answer that has no plain text", async () => {
     const s = await wrote();
     mail.reply(s.email, s.sent, "<html><body><div>Hi,</div><div>Please don&rsquo;t email me again.</div><div>Riya</div></body></html>", { html: true, at: later() });

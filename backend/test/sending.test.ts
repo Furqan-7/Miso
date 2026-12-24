@@ -605,11 +605,20 @@ describe("what the other side receives", () => {
     await go(after((await message(planned.id)).scheduledAt!, MINUTE));
     const [one, two] = mail.sentTo(to.email!);
     expect(two, "the follow-up reached them, not the sender").toBeTruthy();
+    for (const m of [one, two]) expect(m.headers["List-Unsubscribe"]).toMatch(/^<https?:.*\/api\/t\/u\/[^>]+>$/);
     expect(mail.sentTo(email)).toHaveLength(0);
     expect(two.threadId).toBe(one.threadId);
     expect(two.headers["In-Reply-To"]).toBe(one.headers["Message-ID"]);
     expect(decodeWords(two.headers.Subject)).toBe(`Re: ${decodeWords(one.headers.Subject)}`);
     expect((await message(planned.id)).providerMessageId).toBe(two.id); // also after Outlook moved it to Sent
+  });
+
+  it("an email Outlook won't put the unsubscribe link on still leaves, once", async () => {
+    const { user, to } = await setup("outlook");
+    await approved(user, to);
+    mail.trouble(/PATCH .*messages\/[^/]+$/, { status: 400 }, 9);
+    expect((await go(soon())).sent).toBe(1);
+    expect(mail.sentTo(to.email!)).toHaveLength(1);
   });
 
   it("asks Outlook for permanent ids on every request", async () => {

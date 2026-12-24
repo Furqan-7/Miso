@@ -143,7 +143,7 @@ Every email goes from the user's own mailbox, never a shared server.
 
 **Being left alone**
 
-- `List-Unsubscribe` + one-click (RFC 8058) headers on every first email and follow-up. The link asks for confirmation, so corporate link scanners can't unsubscribe people by accident.
+- `List-Unsubscribe` on every first email and follow-up, so that mail apps show an unsubscribe button: one click from Gmail (RFC 8058), and a link to our page from Outlook, where Microsoft allows no more. That page asks for confirmation, so corporate link scanners can't unsubscribe people by accident. The link keeps working after the sender has closed their account.
 - Whoever unsubscribes, or clearly answers that they don't want more, is never emailed by any Miso user again.
 
 ## Security notes

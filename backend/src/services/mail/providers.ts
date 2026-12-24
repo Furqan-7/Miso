@@ -372,6 +372,13 @@ async function outlookSend(account: EmailAccount, email: OutgoingEmail, opts: Se
       },
     }),
   );
+  // Not an x- header, but a mailbox has a place of its own for it. The email can go without, so a refusal is no reason to stop
+  const unsubscribe = email.headers?.["List-Unsubscribe"];
+  if (unsubscribe) {
+    await api(account, `${GRAPH}/me/messages/${draft.id}`, { method: "PATCH", json: { singleValueExtendedProperties: [{ id: "String 0x1045", value: unsubscribe }] } }).catch((e) =>
+      logger.warn("Outlook didn't take the unsubscribe link", { error: String(e) }),
+    );
+  }
   for (const a of email.attachments ?? []) await outlookAttach(account, draft.id, a);
   await api(account, `${GRAPH}/me/messages/${draft.id}/send`, { method: "POST", sends: true, timeoutMs: 60_000 });
   return { providerMessageId: draft.id, threadId: draft.conversationId, rfcMessageId: draft.internetMessageId };
