@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell, CreditCard, Mail, ShieldCheck, Target, UserRound } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, PageHeader } from "@/app/components/common";
 import { AccountTab } from "@/app/components/settings/AccountTab";
@@ -23,15 +23,14 @@ const TABS = [
 
 function Settings() {
   const params = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const wanted = params.get("tab");
   // Coming back from connecting a mailbox
   const tab = TABS.some((t) => t.id === wanted) ? wanted! : params.get("connect") || params.get("mailbox_error") ? "mailboxes" : "profile";
   return (
     <>
       <PageHeader title="Settings" subtitle="Your profile, what you're looking for, the mailboxes we send from and your account." />
-      <Tabs value={tab} onValueChange={(t) => router.replace(`${pathname}?tab=${t}`, { scroll: false })}>
+      {/* Only the address changes: nothing has to be loaded for it */}
+      <Tabs value={tab} onValueChange={(t) => window.history.replaceState(null, "", `/settings?tab=${t}`)}>
         <TabsList>
           {TABS.map((t) => (
             <TabsTrigger key={t.id} value={t.id}>

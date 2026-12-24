@@ -22,7 +22,7 @@ const PAGES = [
 ];
 
 /** ⌘K: jump to a page, run an action, or find a job / company by name. */
-export function CommandMenu({ open, onOpenChange, user, onSendingChanged }: { open: boolean; onOpenChange: (o: boolean) => void; user: User; onSendingChanged: () => Promise<void> }) {
+export function CommandMenu({ open, onOpenChange, user, onSendingChanged }: { open: boolean; onOpenChange: (o: boolean) => void; user: User; onSendingChanged: () => Promise<boolean> }) {
   const router = useRouter();
   const { run } = useAction({ toastErrors: true });
   const [q, setQ] = useState("");

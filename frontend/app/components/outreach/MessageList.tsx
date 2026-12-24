@@ -8,7 +8,7 @@ import { cn } from "@/app/lib/utils";
 import { post } from "@/app/services/api";
 import type { Message } from "@/app/types/api";
 import { Badge, Button, dateOf, initials, StatusPill, timeAgo } from "../common";
-import { MessageEditor } from "./MessageEditor";
+import { hasUnsaved, MessageEditor } from "./MessageEditor";
 
 const TONE = { draft: "neutral", planned: "neutral", pending_approval: "warn", held: "bad", scheduled: "brand", sending: "brand", sent: "ok", bounced: "bad", failed: "bad", cancelled: "neutral" } as const;
 const LABEL: Record<Message["status"], string> = {
@@ -40,6 +40,11 @@ export function whenSent(m: Message) {
 /** Expandable email rows: recipient, subject, status; opens the editor inline. `focus` opens one of them. */
 export function MessageList({ items, onChanged, focus }: { items: Message[]; onChanged: () => void; focus?: string | null }) {
   const [open, setOpen] = useState<string | null>(focus ?? null);
+  // What was saved in the one that closes shows up in its row
+  const toggle = (id: string) => {
+    setOpen(open === id ? null : id);
+    if (open) onChanged();
+  };
   const { busy, run } = useAction({ toastErrors: true });
   return (
     <ul className="divide-y">
@@ -48,12 +53,13 @@ export function MessageList({ items, onChanged, focus }: { items: Message[]; onC
         return (
           <li key={m.id}>
             <div className={cn("flex items-center transition-colors hover:bg-accent/40", isOpen && "bg-accent/40")}>
-              <button className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : m.id)}>
+              <button className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left" aria-expanded={isOpen} onClick={() => toggle(m.id)}>
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted text-[11px] font-semibold text-secondary-foreground">{initials(m.contact?.name ?? m.toEmail)}</span>
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 text-[13px]">
                     <span className="truncate font-medium text-foreground">{m.subject || "Not written yet"}</span>
                     {m.sample && m.status === "pending_approval" && <Badge tone="violet">Autopilot check</Badge>}
+                    {!isOpen && hasUnsaved(m) && <Badge tone="warn">Changes not saved</Badge>}
                   </p>
                   <p className="truncate text-xs text-subtle-foreground">
                     To <span className="text-muted-foreground">{m.contact?.name ?? m.toEmail}</span>
@@ -84,7 +90,7 @@ export function MessageList({ items, onChanged, focus }: { items: Message[]; onC
                         await post(`/outreach/messages/${m.id}/undo`);
                         onChanged();
                       },
-                      "Taken back. It's waiting for your approval again",
+                      "Taken back. It's waiting for your approval again.",
                     )
                   }
                 >

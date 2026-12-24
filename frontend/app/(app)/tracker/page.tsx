@@ -48,12 +48,13 @@ export default function TrackerPage() {
     void adding.run(
       "add",
       async () => {
-        await post("/crm/applications", { ...form, stage: addTo, website: form.website || undefined, appliedVia: form.appliedVia || undefined });
+        const { application } = await post<{ application: Application }>("/crm/applications", { ...form, stage: addTo, website: form.website || undefined, appliedVia: form.appliedVia || undefined });
         setAddTo(null);
         setForm(EMPTY);
         void reload();
+        return application.stage;
       },
-      "Added to your tracker",
+      (stage) => (stage === addTo ? "Added to your tracker" : `You already track this one. It's under ${STAGE_LABEL[stage]}`),
     );
   };
   const box = (key: keyof typeof EMPTY) => ({ value: form[key], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: e.target.value }) });
@@ -108,6 +109,8 @@ export default function TrackerPage() {
                         layoutId={a.id}
                         transition={{ type: "spring", stiffness: 500, damping: 40 }}
                         draggable
+                        // Some browsers only start a drag that carries something
+                        onDragStartCapture={(e) => e.dataTransfer.setData("text/plain", a.company.name)}
                         onDragStart={() => setDragging(a.id)}
                         onDragEnd={() => setDragging(null)}
                         className={cn("group cursor-grab rounded-lg border bg-card p-3 shadow-sm shadow-black/20 transition-colors hover:border-border-strong active:cursor-grabbing", dragging === a.id && "opacity-40")}
@@ -158,7 +161,7 @@ export default function TrackerPage() {
                           </DropdownMenu>
                         </div>
                         <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-subtle-foreground">
-                          <span className="truncate">{a.job?.closedAt ? <span className="text-warning">Job closed</span> : a.contact ? a.contact.name : a.source === "manual" ? "Applied by you" : "No contact yet"}</span>
+                          <span className="truncate">{a.job?.closedAt ? <span className="text-warning">Job closed</span> : a.contact ? a.contact.name : a.appliedAt ? "Applied by you" : "No contact yet"}</span>
                           <span className="shrink-0">{timeAgo(a.updatedAt)}</span>
                         </div>
                       </motion.article>
@@ -194,7 +197,7 @@ export default function TrackerPage() {
             <Input label="Company" required {...box("company")} />
             <Input label="Role" {...box("roleTitle")} />
             <Input label="Company website" placeholder="acme.com" {...box("website")} />
-            <Input label="Job link" {...box("url")} />
+            <Input label="Job link" inputMode="url" {...box("url")} />
             <Input label="Applied via" placeholder="LinkedIn Easy Apply, referral…" {...box("appliedVia")} />
             <Select label="Stage" value={addTo ?? "emailed"} onChange={(e) => setAddTo(e.target.value as Stage)}>
               {Object.entries(STAGE_LABEL).map(([k, v]) => (

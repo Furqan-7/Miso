@@ -5,6 +5,7 @@ import { z } from "zod";
 import { me } from "../lib/auth";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
+import { WebLink } from "../lib/http";
 import { likeText } from "../lib/sql";
 import { companyDomain, companyForBoard, findOrCreateCompany, nameFromDomain } from "../services/companies";
 import { contactsFor } from "../services/contacts";
@@ -22,7 +23,8 @@ import { spendQuota } from "../services/usage";
 
 export const jobsRouter = Router();
 
-const HttpUrl = z.url({ protocol: /^https?$/, error: "Use a full web address, like https://example.com" });
+const HINT = "Enter a web address, like https://example.com/jobs/1";
+const Link = WebLink(HINT).pipe(z.string(HINT));
 
 /** What a list needs to know about each job, without a request per job. */
 async function cards(userId: string, rows: Awaited<ReturnType<typeof dailyFeed>>["rows"]) {
@@ -115,7 +117,7 @@ jobsRouter.post("/:id/ai-match", async (req, res) => {
 const ImportJob = z.object({
   title: z.string().trim().min(1).max(300),
   company: z.string().trim().min(1).max(200),
-  url: HttpUrl,
+  url: Link,
   description: z.string().max(100_000).default(""),
   location: z.string().max(300).optional(),
   remote: z.boolean().optional(),
@@ -126,7 +128,7 @@ const ImportJob = z.object({
 
 /** Add jobs by hand or from the Chrome extension (LinkedIn, Wellfound and X pages can't be fetched server-side). */
 jobsRouter.post("/import", async (req, res) => {
-  const items = z.array(ImportJob).min(1).max(100).or(ImportJob.transform((j) => [j])).parse(req.body);
+  const items = z.array(ImportJob).min(1).max(100).parse([req.body].flat());
   const added = await addUserJobs(
     me(req).id,
     items.map((i) => ({
@@ -160,7 +162,7 @@ jobsRouter.post("/discover", async (req, res) => {
 
 /** Track a company's careers page: detects Greenhouse/Lever/Ashby/Workable and pulls its jobs. */
 jobsRouter.post("/track-careers-page", async (req, res) => {
-  const { url, companyName } = z.object({ url: HttpUrl, companyName: z.string().trim().max(200).optional() }).parse(req.body);
+  const { url, companyName } = z.object({ url: Link, companyName: z.string().trim().max(200).optional() }).parse(req.body);
   const user = me(req);
   await spendQuota(user, "discoveries");
   const ats = detectAts(url);

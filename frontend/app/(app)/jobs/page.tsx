@@ -2,7 +2,7 @@
 
 import { Bookmark, BookmarkCheck, CircleCheck, Ellipsis, EyeOff, ExternalLink, Globe, Plus, Search } from "lucide-react";
 import { useState } from "react";
-import { Button, Card, Empty, ErrorNote, Input, Loading, PageHeader, plural, Select, SwitchField, Textarea } from "@/app/components/common";
+import { Badge, Button, Card, Empty, ErrorNote, Input, Loading, PageHeader, plural, Select, SwitchField, Textarea } from "@/app/components/common";
 import { JobCard, SOURCE_LABEL } from "@/app/components/jobs/JobCard";
 import { Button as UIButton } from "@/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/app/components/ui/dialog";
@@ -157,16 +157,23 @@ export default function JobsPage() {
           <div className="divide-y">
             {items.map((j) => {
               const saved = j.match?.status === "saved";
+              const applied = j.match?.status === "applied";
               return (
                 <JobCard
                   key={j.id}
                   job={j}
                   actions={
                     <>
-                      <UIButton size="sm" variant={saved ? "secondary" : "outline"} className="bg-transparent" disabled={act.busy !== null} onClick={() => setStatus(j, saved ? "new" : "saved")}>
-                        {saved ? <BookmarkCheck /> : <Bookmark />}
-                        {saved ? "Saved" : "Save"}
-                      </UIButton>
+                      {applied ? (
+                        <Badge tone="ok" className="my-1.5">
+                          Applied
+                        </Badge>
+                      ) : (
+                        <UIButton size="sm" variant={saved ? "secondary" : "outline"} className="bg-transparent" disabled={act.busy !== null} onClick={() => setStatus(j, saved ? "new" : "saved")}>
+                          {saved ? <BookmarkCheck /> : <Bookmark />}
+                          {saved ? "Saved" : "Save"}
+                        </UIButton>
+                      )}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <UIButton size="icon-sm" variant="ghost" aria-label={`More actions for ${j.title}`}>
@@ -174,9 +181,11 @@ export default function JobsPage() {
                           </UIButton>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => setStatus(j, "applied")}>
-                            <CircleCheck /> I applied
-                          </DropdownMenuItem>
+                          {!applied && (
+                            <DropdownMenuItem onSelect={() => setStatus(j, "applied")}>
+                              <CircleCheck /> I applied
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem asChild>
                             <a href={j.url} target="_blank" rel="noreferrer">
                               <ExternalLink /> Open posting
@@ -218,7 +227,7 @@ export default function JobsPage() {
           <form onSubmit={addJob} className="grid gap-3 sm:grid-cols-2">
             <Input label="Job title" required value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
             <Input label="Company" required value={draft.company} onChange={(e) => setDraft({ ...draft, company: e.target.value })} />
-            <Input label="Link" type="url" required value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} />
+            <Input label="Link" inputMode="url" required value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} />
             <Input label="Location" value={draft.location} onChange={(e) => setDraft({ ...draft, location: e.target.value })} />
             <div className="sm:col-span-2">
               <Textarea label="Description" hint="Paste the whole post: the score, your tailored resume and your emails rest on it." rows={4} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
@@ -244,7 +253,7 @@ export default function JobsPage() {
             <DialogDescription>We read Greenhouse, Lever, Ashby and Workable pages, and look again every time Miso searches for jobs.</DialogDescription>
           </DialogHeader>
           <form onSubmit={track} className="grid gap-3">
-            <Input label="Careers page URL" type="url" required placeholder="https://jobs.ashbyhq.com/company" value={careers.url} onChange={(e) => setCareers({ ...careers, url: e.target.value })} />
+            <Input label="Careers page URL" inputMode="url" required placeholder="jobs.ashbyhq.com/company" value={careers.url} onChange={(e) => setCareers({ ...careers, url: e.target.value })} />
             <Input label="Company name" value={careers.companyName} onChange={(e) => setCareers({ ...careers, companyName: e.target.value })} />
             {form.error && <ErrorNote>{form.error}</ErrorNote>}
             <DialogFooter>

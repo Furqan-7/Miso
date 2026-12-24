@@ -46,6 +46,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/app/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
+import { forgetAllEdits } from "@/app/hooks/useEdits";
 import { stopPush } from "@/app/lib/push";
 import { cn } from "@/app/lib/utils";
 import { api, post } from "@/app/services/api";
@@ -55,7 +56,7 @@ interface Session {
   user: User;
   profile: Profile;
   org: Org | null;
-  reload: () => Promise<void>;
+  reload: () => Promise<boolean>;
 }
 const SessionCtx = createContext<Session | null>(null);
 export function useSession() {
@@ -562,6 +563,7 @@ export function Shell({ children }: { children: ReactNode }) {
     // Whoever uses this browser next shouldn't see this account's replies pop up
     await stopPush().catch(() => undefined);
     await post("/auth/logout");
+    forgetAllEdits();
     router.push("/auth/signin");
   };
   const fullBleed = pathname === "/dashboard";

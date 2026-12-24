@@ -1,5 +1,5 @@
 import { computeInsights, groupRates, localParts, PLAN_LIMITS, STAGES, zonedTimeToUtc } from "shared";
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { db, schema } from "db";
@@ -64,8 +64,16 @@ dashboardRouter.get("/dashboard", async (req, res) => {
     count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, ["sent", "bounced"]), gte(schema.messages.sentAt, from), lt(schema.messages.sentAt, to))));
   const repliesIn = (from: Date, to: Date) =>
     count(db.select({ n: sql<number>`count(*)::int` }).from(schema.replies).where(and(eq(schema.replies.userId, user.id), ne(schema.replies.category, "out_of_office"), gte(schema.replies.receivedAt, from), lt(schema.replies.receivedAt, to))));
+  // Only what the list of jobs shows: open, not a scam, not hidden, and this user can apply
+  const { jobMatches: m, jobs: j } = schema;
   const matchesIn = (from: Date, to: Date) =>
-    count(db.select({ n: sql<number>`count(*)::int` }).from(schema.jobMatches).where(and(eq(schema.jobMatches.userId, user.id), gte(schema.jobMatches.score, 50), gte(schema.jobMatches.createdAt, from), lt(schema.jobMatches.createdAt, to))));
+    count(
+      db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(m)
+        .innerJoin(j, eq(m.jobId, j.id))
+        .where(and(eq(m.userId, user.id), gte(m.score, 50), eq(m.eligible, true), ne(m.status, "dismissed"), isNull(j.closedAt), lt(j.scamScore, 50), gte(m.createdAt, from), lt(m.createdAt, to))),
+    );
   const [sent, sentPrev, replies, repliesPrev, matches, matchesToday] = await Promise.all([
     sentIn(since, now),
     sentIn(prevSince, since),

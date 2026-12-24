@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, CalendarRange, LayoutGrid, LoaderCircle, Sparkles, UserRound } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useSession } from "@/app/(app)/AppShell";
 import { Empty, ErrorNote, initials, Loading, LinkButton } from "@/app/components/common";
@@ -40,7 +40,6 @@ function LiveSwitch({ paused, onToggle, busy }: { paused: boolean; onToggle: () 
 
 function DashboardInner() {
   const { user, profile, reload } = useSession();
-  const router = useRouter();
   const params = useSearchParams();
   const [days, setDays] = useState(7);
   const tab = params.get("tab") ?? "summary";
@@ -53,7 +52,7 @@ function DashboardInner() {
     const p = new URLSearchParams(params.toString());
     if (value === null) p.delete(key);
     else p.set(key, value);
-    router.replace(`/dashboard${p.size ? `?${p}` : ""}`, { scroll: false });
+    window.history.replaceState(null, "", `/dashboard${p.size ? `?${p}` : ""}`);
   };
 
   const toggleSending = () =>

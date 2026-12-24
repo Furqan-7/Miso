@@ -7,6 +7,7 @@ import { config } from "../config";
 import { db, schema } from "db";
 import { decrypt, randomToken, safeEqual } from "../lib/crypto";
 import { badRequest, forbidden, notFound } from "../lib/errors";
+import { WebLink } from "../lib/http";
 import { escapeHtml } from "../services/mail/mime";
 import { logger } from "../lib/logger";
 import { answer, bookingLinks, bookInterview, openAnswers } from "../services/answers";
@@ -68,12 +69,10 @@ inboxRouter.post("/:id/respond", async (req, res) => {
   res.status(201).json({ message, undoUntil: message.approvedAt ? new Date(message.approvedAt.getTime() + UNDO_MS) : null, note: await sendingNote(user, message.emailAccountId) });
 });
 
-const WebLink = z.url({ protocol: /^https?$/ }).max(1000);
-
 /** Mark that a meeting was booked, moving the card to Interview. */
 inboxRouter.post("/:id/interview", async (req, res) => {
-  const { at, link } = z.object({ at: z.iso.datetime({ offset: true }).optional(), link: z.union([WebLink, z.literal("")]).optional() }).parse(req.body ?? {});
-  await bookInterview(me(req), req.params.id, { at: at ? new Date(at) : undefined, link: link || undefined });
+  const { at, link } = z.object({ at: z.iso.datetime({ offset: true }).optional(), link: WebLink("Enter the meeting's web address, like https://meet.google.com/abc").optional() }).parse(req.body ?? {});
+  await bookInterview(me(req), req.params.id, { at: at ? new Date(at) : undefined, link });
   res.json({ ok: true });
 });
 

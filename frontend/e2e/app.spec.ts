@@ -199,11 +199,18 @@ test("a warm introduction through somebody from your LinkedIn file", async ({ pa
     buffer: Buffer.from("First Name,Last Name,URL,Email Address,Company,Position,Connected On\nMeera,Iyer,https://www.linkedin.com/in/meera-iyer,,PayNest,Product Designer,12 Mar 2025\n"),
   });
   await expect(page.getByText(/Imported 1 person/)).toBeVisible();
-  await openJob(page, "Frontend Engineering Intern");
+  const job = await openJob(page, "Frontend Engineering Intern");
   await expect(page.getByText("Meera Iyer").first()).toBeVisible();
   await page.getByRole("button", { name: "Ask for an introduction" }).first().click();
-  await expect(page.getByLabel("Message to Meera Iyer")).toHaveValue(/PayNest/);
+  const message = page.getByLabel("Message to Meera Iyer");
+  await expect(message).toHaveValue(/PayNest/);
   await shot(page, "12-introduction");
+  // Edited, then sent by hand: we keep the words that were really used
+  await message.fill("Hi Meera, could you introduce me to the team that hires interns at PayNest?");
+  await page.getByRole("button", { name: "I sent it" }).click();
+  await expect(page.getByText("What did they say?")).toBeVisible();
+  const { intros } = await api<{ intros: { status: string; text: string }[] }>(page, "get", `/jobs/${job}`);
+  expect(intros).toMatchObject([{ status: "asked", text: "Hi Meera, could you introduce me to the team that hires interns at PayNest?" }]);
 });
 
 test("a page made for one company: private, then live, then gone", async ({ page, browser }) => {
@@ -272,11 +279,23 @@ test("inbox: answering somebody leaves five minutes to change your mind", async 
   const undo = page.getByRole("button", { name: "Undo", exact: true });
   await expect(undo.or(page.getByLabel("Your reply"))).toBeVisible();
   if (await undo.isVisible()) await undo.click();
-  await expect(page.getByLabel("Your reply")).toHaveValue(/Hi Maya/);
+  const answer = page.getByLabel("Your reply");
+  await expect(answer).toHaveValue(/Hi Maya/);
+  // Looking something up in another conversation doesn't cost what was typed
+  await answer.fill("Hi Maya, Tuesday at 4 works for me.");
+  await page.getByRole("button", { name: /Jon Park/ }).first().click();
+  await expect(answer).not.toHaveValue(/Maya/);
+  await page.getByRole("button", { name: /Maya Chen/ }).first().click();
+  await expect(answer).toHaveValue("Hi Maya, Tuesday at 4 works for me.");
+  await page.getByRole("button", { name: "Start again from our suggestion" }).click();
+  await expect(answer).toHaveValue(/Hi Maya/);
+  await expect(answer).not.toHaveValue(/Tuesday at 4/);
   await page.getByRole("button", { name: "Send reply" }).click();
   await expect(page.getByText("Your answer leaves in five minutes")).toBeVisible();
+  await expect(page.getByLabel("Your reply")).toBeHidden();
   await page.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText(/Taken back/)).toBeVisible();
+  await expect(page.getByText(/Taken back/).first()).toBeVisible();
+  await expect(page.getByLabel("Your reply")).toHaveValue(/Hi Maya/);
 });
 
 test("the switch that stops everything", async ({ page }) => {
@@ -313,18 +332,78 @@ test("phone layout: no horizontal scroll, menu opens", async ({ browser }) => {
   await page.close();
 });
 
-test("tracker: moving a card to Interview builds the prep pack", async ({ page }) => {
+test("an email you're editing is still there after you closed it", async ({ page }) => {
+  await newUser(page);
+  await openJob(page, "Full-stack Engineer");
+  await page.getByRole("button", { name: "Write", exact: true }).first().click();
+  await page.getByRole("button", { name: "Draft email" }).click();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(/Sam/);
+  await page.getByRole("link", { name: "Outreach", exact: true }).first().click();
+  const row = page.getByRole("button", { name: /Sam Lee/ }).first();
+  await row.click();
+  const subject = page.getByLabel("Subject", { exact: true });
+  await expect(subject).not.toHaveValue("");
+  await subject.fill("Checkout ideas for Lumen");
+  await row.click();
+  await expect(subject).toBeHidden();
+  await expect(row).toContainText("Changes not saved");
+  await row.click();
+  await expect(subject).toHaveValue("Checkout ideas for Lumen");
+  // Saved and closed, the row says the new subject too
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  // "Approve all" means the text as it was typed, also in a row that's closed by now
+  const { items } = await api<{ items: { id: string; title: string }[] }>(page, "get", "/jobs");
+  const other = items.find((j) => j.title === "AI Engineer (LLM applications)")!;
+  const { contacts } = await api<{ contacts: { id: string }[] }>(page, "get", `/jobs/${other.id}`);
+  await api(page, "post", "/outreach/drafts", { contactId: contacts[0].id, jobId: other.id });
+  await row.click();
+  await expect(row).toContainText("Checkout ideas for Lumen");
+  await expect(row).not.toContainText("Changes not saved");
+  await row.click();
+  await subject.fill("Second thoughts for Lumen");
+  await row.click();
+  await page.getByRole("button", { name: /^Approve all/ }).click();
+  await expect.poll(async () => (await api<{ items: { subject: string }[] }>(page, "get", "/outreach/messages")).items.map((m) => m.subject)).toContain("Second thoughts for Lumen");
+});
+
+test("a refusal without words still says that something went wrong", async ({ page }) => {
+  await loginDemo(page);
+  await page.goto("/jobs");
+  await page.getByRole("button", { name: "Add a job" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Job title").fill("Engineer");
+  await dialog.getByLabel("Company").fill("Lumen");
+  await dialog.getByLabel("Link").fill("not a link");
+  await dialog.getByRole("button", { name: "Add job" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Enter a web address");
+  await page.route("**/backend/jobs/import", (route) => route.fulfill({ status: 403, contentType: "text/html", body: "" }));
+  await dialog.getByRole("button", { name: "Add job" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("That didn't work (error 403)");
+});
+
+test("tracker: a card can be dragged, and Interview builds the prep pack", async ({ page }) => {
   await loginDemo(page);
   const company = `E2E Corp ${Date.now()}`;
-  const created = await page.request.post("/backend/crm/applications", { data: { company, roleTitle: "Frontend Intern", stage: "found" } });
-  expect(created.status()).toBe(201);
   await page.goto("/tracker");
+  await page.getByRole("button", { name: "Add to Found" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Company", { exact: true }).fill(company);
+  await form.getByLabel("Role").fill("Frontend Intern");
+  await form.getByLabel("Job link").fill("jobs.example.com/frontend-intern");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("Added to your tracker")).toBeVisible();
+  const card = page.getByRole("article").filter({ hasText: company });
+  // Dropped near the top of the column: if the page had to scroll first, another card would be under the mouse
+  await card.dragTo(page.getByRole("region", { name: "Emailed" }), { targetPosition: { x: 60, y: 60 } });
+  await expect(page.getByRole("region", { name: "Emailed" }).getByRole("article").filter({ hasText: company })).toBeVisible();
   // Card menu → Move to → Interview (shadcn DropdownMenu submenu)
   await page.getByRole("button", { name: `Actions for ${company}` }).click();
   await page.getByRole("menuitem", { name: "Move to" }).click();
   await page.getByRole("menuitemradio", { name: "Interview" }).click();
   await expect(page.getByText("Interview prep pack is ready")).toBeVisible();
   await page.getByRole("region", { name: "Interview" }).getByRole("link", { name: new RegExp(company) }).click();
+  await expect(page.getByRole("link", { name: "Job posting" })).toHaveAttribute("href", "https://jobs.example.com/frontend-intern");
   await page.getByRole("tab", { name: "Interview prep" }).click();
   await expect(page.getByText("Likely questions")).toBeVisible();
   await expect(page.getByText("Negotiation")).toBeVisible();
@@ -347,12 +426,24 @@ test("deliverability: run SPF/DKIM/DMARC checks", async ({ page }) => {
   await shot(page, "28-deliverability-checked");
 });
 
-test("uploading a PDF resume keeps you signed in (pdf.js base64 regression)", async ({ page }) => {
+test("uploading a PDF resume keeps you signed in and what you were typing (pdf.js base64 regression)", async ({ page }) => {
   const { makePdf } = await import("../../backend/test/pdf");
   await newUser(page);
   await page.goto("/settings");
+  await page.getByLabel("Headline").fill("Payments engineer who likes small teams");
+  // Neither another tab, nor loading the page again, nor an upload costs what was typed
+  await page.getByRole("tab", { name: "Job search" }).click();
+  await expect(page.getByLabel("Times that suit you")).toBeVisible();
+  await page.getByRole("tab", { name: "Profile" }).click();
+  await expect(page.getByLabel("Headline")).toHaveValue("Payments engineer who likes small teams");
+  await page.reload();
+  await expect(page.getByLabel("Headline")).toHaveValue("Payments engineer who likes small teams");
+  await expect(page.getByText("Changes not saved")).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles({ name: "resume.pdf", mimeType: "application/pdf", buffer: makePdf(["Kiran Rao", "SKILLS", "TypeScript, Next.js, PostgreSQL, Redis"]) });
   await expect(page.getByText(/We read \d+ skills?/)).toBeVisible();
+  await expect(page.getByLabel("Headline")).toHaveValue("Payments engineer who likes small teams");
+  await expect(page.getByText("Changes not saved")).toBeHidden();
+  expect((await api<{ profile: { headline: string; skills: string[] } }>(page, "get", "/profile")).profile).toMatchObject({ headline: "Payments engineer who likes small teams", skills: expect.arrayContaining(["Redis"]) });
   await page.goto("/jobs");
   await expect(page.getByRole("heading", { name: "Jobs" })).toBeVisible();
   const me = await page.request.get("/backend/auth/me");

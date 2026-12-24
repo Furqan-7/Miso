@@ -43,8 +43,12 @@ async function request(path: string, init: RequestInit & { json?: unknown }): Pr
     return new Promise(() => undefined);
   }
   const said = parse(await res.text()) as { error?: string; details?: unknown } | null;
-  throw new ApiError(res.status, said?.error ?? (res.status >= 500 ? "Something went wrong on our side. Try again in a moment." : res.statusText), said?.details);
+  throw new ApiError(res.status, said?.error || unexplained(res.status), said?.details);
 }
+
+/** For an answer without words of its own: something between here and the API sent it. */
+const unexplained = (status: number) =>
+  status >= 500 ? "Something went wrong on our side. Try again in a moment." : status === 413 ? "That's too big to send." : `That didn't work (error ${status}). Try again in a moment.`;
 
 function parse(text: string): unknown {
   try {

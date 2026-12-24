@@ -279,8 +279,8 @@ const SECTIONS: LegalSection[] = [
     body: (
       <p>
         Miso uses one cookie to keep you signed in. Scripts on the page can’t read it, and it lasts 30 days or until you sign out. If you sign in with Google, a second
-        one ties the steps together and is gone within 15 minutes. Your browser also remembers small things for the page itself, such as a tip you closed. We don’t use
-        advertising cookies or third-party analytics.
+        one ties the steps together and is gone within 15 minutes. Your browser also remembers small things for the page itself: a tip you closed, or text you typed and
+        haven’t saved yet, which goes when you save it, sign out or close the tab. We don’t use advertising cookies or third-party analytics.
       </p>
     ),
   },

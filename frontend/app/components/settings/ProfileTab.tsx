@@ -4,6 +4,7 @@ import { ExternalLink, FileText, Plus, Trash2, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useSession } from "@/app/(app)/AppShell";
 import { useAction } from "@/app/hooks/useAction";
+import { useEdits } from "@/app/hooks/useEdits";
 import { cn } from "@/app/lib/utils";
 import { api, API_BASE, del, errorMessage, post, put } from "@/app/services/api";
 import type { Profile } from "@/app/types/api";
@@ -62,58 +63,49 @@ export function ProfileTab() {
   const toast = useToast();
   const { user, profile, reload } = useSession();
   const { busy, error, run } = useAction();
-  const [name, setName] = useState(user.name);
-  const [weeklyGoal, setWeeklyGoal] = useState(String(user.weeklyGoal));
-  const [p, setP] = useState(profile);
+  const { value: p, changed, set, clear } = useEdits(`profile:${user.id}`, { ...profile, name: user.name, weeklyGoal: String(user.weeklyGoal) });
   const [fresh, setFresh] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const set = (change: Partial<Profile>) => setP({ ...p, ...change });
 
+  const saveAll = async () => {
+    const links = Object.fromEntries(LINKS.filter((k) => (p.links[k] ?? "") !== (profile.links[k] ?? "")).map((k) => [k, p.links[k] ?? ""]));
+    const text = (v: string | null) => v ?? "";
+    await put("/profile", {
+      name: p.name,
+      weeklyGoal: Math.min(500, Math.max(1, Math.round(Number(p.weeklyGoal)) || 1)),
+      college: text(p.college),
+      headline: text(p.headline),
+      summary: text(p.summary),
+      skills: p.skills,
+      projects: p.projects.filter((x) => x.name.trim()),
+      experience: p.experience.filter((x) => x.company.trim() || x.title.trim()),
+      education: p.education.filter((x) => x.institution.trim()),
+      links,
+      resumeUrl: text(p.resumeUrl),
+      writingSample: text(p.writingSample),
+      publicVisible: p.publicVisible,
+    });
+    // Everything is saved by now; reading the new pages can still go wrong
+    if (Object.keys(links).length) {
+      const { errors } = await post<{ errors: string[] }>("/profile/enrich", links).catch((err) => ({ errors: [`We couldn't read your links: ${errorMessage(err)}`] }));
+      errors.forEach((x) => toast(x, "bad"));
+    }
+    if (await reload()) clear(p);
+  };
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    void run(
-      "save",
-      async () => {
-        const links = Object.fromEntries(LINKS.filter((k) => (p.links[k] ?? "") !== (profile.links[k] ?? "")).map((k) => [k, p.links[k] ?? ""]));
-        const text = (v: string | null) => v ?? "";
-        let saved = (
-          await put<{ profile: Profile }>("/profile", {
-            name,
-            weeklyGoal: Math.min(500, Math.max(1, Math.round(Number(weeklyGoal)) || 1)),
-            college: text(p.college),
-            headline: text(p.headline),
-            summary: text(p.summary),
-            skills: p.skills,
-            projects: p.projects.filter((x) => x.name.trim()),
-            experience: p.experience.filter((x) => x.company.trim() || x.title.trim()),
-            education: p.education.filter((x) => x.institution.trim()),
-            links,
-            resumeUrl: text(p.resumeUrl),
-            writingSample: text(p.writingSample),
-            publicVisible: p.publicVisible,
-          })
-        ).profile;
-        // Everything is saved by now; reading the new pages can still go wrong
-        if (Object.keys(links).length) {
-          const read = await post<{ profile: Profile; errors: string[] }>("/profile/enrich", links).catch((err) => ({ profile: saved, errors: [`We couldn't read your links: ${errorMessage(err)}`] }));
-          saved = read.profile;
-          read.errors.forEach((x) => toast(x, "bad"));
-        }
-        setP(saved);
-        await reload();
-      },
-      "Profile saved",
-    );
+    void run("save", saveAll, "Profile saved");
   };
 
   const upload = (file: File) =>
     run(
       "resume",
       async () => {
+        // The answer fills this page again, so what was typed so far has to be in it
+        if (changed) await saveAll();
         const form = new FormData();
         form.append("file", file);
         const r = await api<{ profile: Profile }>(`/profile/resume${fresh ? "?mode=replace" : ""}`, { method: "POST", body: form });
-        setP(r.profile);
         await reload();
         return r.profile;
       },
@@ -122,7 +114,8 @@ export function ProfileTab() {
 
   return (
     <Card>
-      <form onSubmit={save} className="divide-y">
+      {/* While the file is read, its skills, projects and jobs are on their way into these boxes */}
+      <form onSubmit={save} inert={busy === "resume"} className={cn("divide-y", busy === "resume" && "opacity-60")}>
         <Row title="Resume" description="A PDF. We read your skills, projects and experience from it, and attach it when somebody asks for it.">
           <div className="flex flex-wrap items-center gap-2">
             <label className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer bg-transparent focus-within:ring-[3px] focus-within:ring-ring/25", busy && "pointer-events-none opacity-60")}>
@@ -154,7 +147,7 @@ export function ProfileTab() {
         </Row>
         <Row title="About you" description="Every claim in your emails comes from this page. If something here is wrong, it ends up in an email.">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Input label="Name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+            <Input label="Name" required maxLength={80} value={p.name} onChange={(e) => set({ name: e.target.value })} />
             <Input label="College" value={p.college ?? ""} onChange={(e) => set({ college: e.target.value })} />
           </div>
           <Input label="Headline" placeholder="Full-stack developer (Next.js, Node.js)" value={p.headline ?? ""} onChange={(e) => set({ headline: e.target.value })} />
@@ -218,7 +211,7 @@ export function ProfileTab() {
           <Textarea aria-label="Writing sample" rows={5} value={p.writingSample ?? ""} onChange={(e) => set({ writingSample: e.target.value })} />
         </Row>
         <Row title="Weekly goal" description="How many emails you aim to send each week. You see it on your dashboard.">
-          <Input type="number" min={1} max={500} aria-label="Weekly goal" value={weeklyGoal} onChange={(e) => setWeeklyGoal(e.target.value)} className="w-24" />
+          <Input type="number" min={1} max={500} aria-label="Weekly goal" value={p.weeklyGoal} onChange={(e) => set({ weeklyGoal: e.target.value })} className="w-24" />
         </Row>
         <Row title="Public profile" description="A page recruiters can open from your emails. It shows your name, summary, skills, projects, experience, education, links and your resume file, with the contact details that are in it.">
           <SwitchField
@@ -241,6 +234,7 @@ export function ProfileTab() {
               <ErrorNote>{error}</ErrorNote>
             </div>
           )}
+          {changed && busy === null && <p className="text-xs text-warning">Changes not saved</p>}
           <Button type="submit" loading={busy === "save"} disabled={busy !== null}>
             Save profile
           </Button>

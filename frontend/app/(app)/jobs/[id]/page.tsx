@@ -67,9 +67,11 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
             <a href={job.url} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline" }), "bg-transparent")}>
               <ExternalLink /> Open posting
             </a>
-            <Button variant="secondary" loading={busy === "save"} onClick={() => run("save", () => post(`/jobs/${job.id}/status`, { status: saved ? "new" : "saved" }), saved ? "Not saved any more. It's still in your tracker" : "Saved to your tracker").then(reload)}>
-              {saved ? <BookmarkCheck /> : <Bookmark />} {saved ? "Saved" : "Save"}
-            </Button>
+            {match?.status !== "applied" && (
+              <Button variant="secondary" loading={busy === "save"} onClick={() => run("save", () => post(`/jobs/${job.id}/status`, { status: saved ? "new" : "saved" }), saved ? "Not saved any more. It's still in your tracker" : "Saved to your tracker").then(reload)}>
+                {saved ? <BookmarkCheck /> : <Bookmark />} {saved ? "Saved" : "Save"}
+              </Button>
+            )}
           </>
         }
       />
@@ -89,7 +91,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
         {match && !match.eligible && (
           <Note tone="warn" title="You probably can't apply for this one">
             {match.ineligibleReason ?? "It's closed to people in your country."} If that&apos;s wrong, set the countries where you can work in{" "}
-            <Link href="/settings" className="underline underline-offset-2">
+            <Link href="/settings?tab=search" className="underline underline-offset-2">
               Settings
             </Link>
             .

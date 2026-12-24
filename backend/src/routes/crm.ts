@@ -1,8 +1,8 @@
-import { singleLine, STAGE_LABEL, STAGES } from "shared";
+import { singleLine, STAGE_LABEL, STAGES, type Stage } from "shared";
 import { and, asc, desc, eq, lte } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { me } from "../lib/auth";
+import { me, type SessionUser } from "../lib/auth";
 import { db, schema } from "db";
 import { conflict, notFound, pgCode } from "../lib/errors";
 import { WebLink } from "../lib/http";
@@ -36,6 +36,13 @@ async function ownApp(userId: string, id: string) {
   return a;
 }
 
+/** The user moved a card: waiting emails stop once there's an answer, and an interview gets its prep pack. */
+async function movedByUser(user: SessionUser, app: { id: string; stage: Stage }, to: Stage) {
+  await logEvent(app.id, "stage_changed", { from: app.stage, to, reason: "moved by you" });
+  const stopped = ["replied", "interview", "offer", "rejected"].includes(to) ? await stopSequence({ applicationId: app.id }, `You moved this to ${STAGE_LABEL[to]}`) : 0;
+  return { stopped, prepReady: to === "interview" && (await ensurePrepPack(user, app.id)) };
+}
+
 crmRouter.patch("/applications/:id", async (req, res) => {
   const user = me(req);
   const body = z.object({ stage: z.enum(STAGES).optional(), position: z.number().int().min(-1_000_000).max(1_000_000).optional(), roleTitle: z.string().trim().min(1).max(200).optional() }).parse(req.body);
@@ -49,13 +56,8 @@ crmRouter.patch("/applications/:id", async (req, res) => {
       if (pgCode(e) === "23505") throw conflict("You already track that role at this company.");
       throw e;
     });
-  let [stopped, prepReady] = [0, false];
-  if (body.stage && body.stage !== app.stage) {
-    await logEvent(app.id, "stage_changed", { from: app.stage, to: body.stage, reason: "moved by you" });
-    if (["replied", "interview", "offer", "rejected"].includes(body.stage)) stopped = await stopSequence({ applicationId: app.id }, `You moved this to ${STAGE_LABEL[body.stage]}`);
-    if (body.stage === "interview") prepReady = await ensurePrepPack(user, app.id);
-  }
-  res.json({ application: u, stopped, prepReady });
+  const done = body.stage && body.stage !== app.stage ? await movedByUser(user, app, body.stage) : { stopped: 0, prepReady: false };
+  res.json({ application: u, ...done });
 });
 
 /** Log a job you applied to yourself (company site, LinkedIn Easy Apply, referral…). */
@@ -73,8 +75,16 @@ crmRouter.post("/applications", async (req, res) => {
     })
     .parse(req.body);
   const company = await findOrCreateCompany({ name: body.company, domain: companyDomain(body.website, body.company), byUser: true });
-  const app = await upsertApplication({ userId: user.id, companyId: company.id, source: "manual", roleTitle: body.roleTitle ? singleLine(body.roleTitle) : null, stage: body.stage, appliedVia: body.appliedVia ?? body.url, appliedAt: body.stage === "found" ? null : new Date() });
-  await logEvent(app.id, "manual_apply", { url: body.url, via: body.appliedVia });
+  const applied = body.stage !== "found";
+  let app = await upsertApplication({ userId: user.id, companyId: company.id, source: "manual", roleTitle: body.roleTitle ? singleLine(body.roleTitle) : null, stage: body.stage, appliedVia: body.appliedVia ?? body.url, appliedAt: applied ? new Date() : null });
+  if (applied) await logEvent(app.id, "manual_apply", { url: body.url, via: body.appliedVia });
+  else if (body.url) await logEvent(app.id, "job_link", { url: body.url });
+  // They tracked this one already, and now it's further along. Never back: "emailed" is only where the form starts.
+  if (STAGES.indexOf(body.stage) > STAGES.indexOf(app.stage)) {
+    const from = app;
+    [app] = await db.update(schema.applications).set({ stage: body.stage, updatedAt: new Date() }).where(eq(schema.applications.id, app.id)).returning();
+    await movedByUser(user, from, body.stage);
+  }
   if (body.note) await logEvent(app.id, "note", { text: body.note });
   res.status(201).json({ application: app });
 });

@@ -623,3 +623,67 @@ describe("what the user hears about", () => {
     expect((await notices(user)).map((x) => `${x.title} ${x.body}`).join("\n")).toContain("Did Kabir Shah answer about the introduction?");
   });
 });
+
+describe("the tracker", () => {
+  const log = async (user: TestUser, body: object) => (await user.agent.post("/api/crm/applications").send(body).expect(201)).body.application as typeof schema.applications.$inferSelect;
+
+  it("keeps the link the user typed, and says they applied only when they did", async () => {
+    const user = await newUser(app);
+    const events = async (id: string) => ((await user.agent.get(`/api/crm/applications/${id}`)).body.events as { type: string; payload: { url?: string } }[]).map((e) => `${e.type} ${e.payload.url ?? ""}`.trim());
+    const found = await log(user, { company: "Notion", roleTitle: "Designer", url: "notion.so/careers/7", stage: "found" });
+    expect(found).toMatchObject({ stage: "found", appliedAt: null });
+    expect((await events(found.id)).sort()).toEqual(["created", "job_link https://notion.so/careers/7"]);
+    const applied = await log(user, { company: "Notion", roleTitle: "Engineer", url: "https://notion.so/careers/8" });
+    expect(applied).toMatchObject({ stage: "emailed", appliedAt: expect.any(String) });
+    expect(await events(applied.id)).toContain("manual_apply https://notion.so/careers/8");
+  });
+
+  it("logging a company again moves its card on and stops what's waiting, but never drags it back", async () => {
+    const user = await newUser(app, { plan: "pro" });
+    await connect(user);
+    const { company, ...contact } = await person();
+    const waiting = await approved(user, contact);
+    const again = { company: company.name, website: company.domain };
+    expect(await log(user, { ...again, stage: "interview" })).toMatchObject({ id: waiting.applicationId, stage: "interview" });
+    expect((await message(waiting.id)).status).toBe("cancelled");
+    expect(await log(user, again)).toMatchObject({ id: waiting.applicationId, stage: "interview" });
+  });
+
+  it("takes a link without https, and refuses what isn't a link", async () => {
+    const user = await candidate();
+    const add = (url: string) => user.agent.post("/api/jobs/import").send({ title: "Frontend Engineer", company: "Linkless", url, description: "React" });
+    await add("linkless.dev/jobs/1").expect(201);
+    const { items } = (await user.agent.get("/api/jobs?q=Linkless")).body;
+    expect(items.map((j: { url: string }) => j.url)).toEqual(["https://linkless.dev/jobs/1"]);
+    for (const bad of ["", "my notes", "javascript:alert(1)"]) {
+      const res = await add(bad);
+      expect(res.status, bad).toBe(400);
+      expect(res.body.error, bad).toContain("Enter a web address");
+    }
+  });
+
+  it("says which box is wrong, and why", async () => {
+    const user = await newUser(app);
+    const said = async (body: object) => (await user.agent.post("/api/crm/applications").send({ company: "Notion", ...body }).expect(400)).body.error;
+    expect(await said({ note: "x".repeat(5001) })).toBe("The note is too long, 5,000 characters at most");
+    expect(await said({ company: " " })).toBe("The company is missing");
+    expect(await said({ url: "my notes" })).toContain("Enter the job's web address");
+    expect((await user.agent.put("/api/profile").send({ weeklyGoal: 900 }).expect(400)).body.error).toBe("The weekly goal can't be more than 500");
+  });
+
+  it("the dashboard counts the matches the list shows, and no others", async () => {
+    const user = await newUser(app);
+    const { company } = await person();
+    const match = async (o: Partial<typeof schema.jobMatches.$inferInsert>, j: Partial<typeof schema.jobs.$inferInsert> = {}) =>
+      db.insert(schema.jobMatches).values({ userId: user.id, jobId: (await job(company.id, company.name, j)).id, score: 80, ...o });
+    await match({});
+    await match({ status: "saved" });
+    await match({ status: "dismissed" });
+    await match({ eligible: false });
+    await match({ score: 49 });
+    await match({}, { closedAt: new Date() });
+    await match({}, { scamScore: 70 });
+    expect((await user.agent.get("/api/dashboard")).body.overview.matches.value).toBe(2);
+    expect((await user.agent.get("/api/jobs?minScore=50")).body.items).toHaveLength(2);
+  });
+});

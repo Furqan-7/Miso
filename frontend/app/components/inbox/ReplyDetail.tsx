@@ -6,6 +6,7 @@ import { REPLY_CATEGORIES, type ReplyCategory } from "shared";
 import { useState } from "react";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
+import { useEdits } from "@/app/hooks/useEdits";
 import { undoToast, useSend } from "@/app/hooks/useSend";
 import { cn } from "@/app/lib/utils";
 import { post } from "@/app/services/api";
@@ -20,15 +21,15 @@ import { Separator } from "../ui/separator";
 import { CATEGORY, CategoryBadge } from "./CategoryBadge";
 
 /** One reply: their message, your email, and an editable answer. Keyed by reply id. */
-export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () => Promise<void> }) {
+export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () => Promise<boolean> }) {
   const { busy, error, run } = useAction();
   const { send, dialog } = useSend();
   const links = useApi<{ calCom: string | null; googleCalendar: string }>(`/inbox/${reply.id}/booking-links`);
   const waiting = reply.answer; // what the user wrote back and that hasn't left yet
   const leaving = waiting?.status === "scheduled" || waiting?.status === "sending";
-  // Empty until the user types: a better suggestion can still arrive
-  const [typed, setTyped] = useState<string | null>(null);
-  const draft = typed ?? waiting?.body ?? reply.suggestedReply ?? "";
+  // Until the user types, a better suggestion can still take its place
+  const text = useEdits(`answer:${reply.id}`, { body: waiting?.body ?? reply.suggestedReply ?? "" });
+  const draft = text.value.body;
   const [attach, setAttach] = useState(reply.category === "asked_for_resume");
   const [booking, setBooking] = useState(false);
   const linkBtn = cn(buttonVariants({ variant: "outline", size: "sm" }), "bg-transparent");
@@ -38,7 +39,7 @@ export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () 
     run("send", async () => {
       const r = await send((confirm) => post<Approved>(`/inbox/${reply.id}/respond`, { body: draft, attachResume: attach, confirm })).finally(onChanged);
       if (!r) return;
-      setTyped(null);
+      text.clear({ body: draft });
       undoToast(r, () => void onChanged());
     });
   const correct = (category: ReplyCategory) =>
@@ -46,7 +47,6 @@ export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () 
       "category",
       async () => {
         await post(`/inbox/${reply.id}/category`, { category });
-        setTyped(null);
         await onChanged();
       },
       `Changed to “${CATEGORY[category].label}”`,
@@ -126,7 +126,7 @@ export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () 
                   title={waiting.status === "sending" ? "Your answer is on its way" : `Your answer leaves ${dateTime(waiting.scheduledAt)}`}
                   action={
                     waiting.status === "scheduled" ? (
-                      <Button size="sm" variant="secondary" loading={busy === "undo"} onClick={() => run("undo", async () => { await post(`/outreach/messages/${waiting.id}/undo`); await onChanged(); }, "Taken back. Edit it and send it when you're ready")}>
+                      <Button size="sm" variant="secondary" loading={busy === "undo"} onClick={() => run("undo", async () => { await post(`/outreach/messages/${waiting.id}/undo`); await onChanged(); }, "Taken back. Edit it and send it when you're ready.")}>
                         <Undo2 /> Undo
                       </Button>
                     ) : undefined
@@ -137,7 +137,18 @@ export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () 
             ) : (
               <>
                 {waiting && <HoldReasons reasons={waiting.holdReasons} />}
-                <Textarea label="Your reply" rows={7} value={draft} onChange={(e) => setTyped(e.target.value)} hint={waiting ? "You haven't sent this yet." : reply.suggestedReply ? "Suggested from their message. Edit freely." : undefined} />
+                <Textarea
+                  label="Your reply"
+                  rows={7}
+                  value={draft}
+                  onChange={(e) => text.set({ body: e.target.value })}
+                  hint={waiting || text.changed ? "You haven't sent this yet." : reply.suggestedReply ? "Suggested from their message. Edit freely." : undefined}
+                />
+                {text.changed && reply.suggestedReply && (
+                  <button className="text-[11px] text-secondary-foreground underline-offset-2 hover:underline" onClick={() => text.set({ body: reply.suggestedReply! })}>
+                    Start again from our suggestion
+                  </button>
+                )}
                 <CheckField label="Attach my resume (PDF)" checked={attach} onChange={setAttach} />
               </>
             )}
@@ -221,7 +232,7 @@ function InterviewDialog({ busy, error, onSave, onClose }: { busy: boolean; erro
           }}
         >
           <Input label="When (your time)" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
-          <Input label="Meeting link" type="url" placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />
+          <Input label="Meeting link" inputMode="url" placeholder="meet.google.com/…" value={link} onChange={(e) => setLink(e.target.value)} />
           {error && <ErrorNote>{error}</ErrorNote>}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>

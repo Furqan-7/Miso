@@ -223,6 +223,21 @@ describe("answers of every kind", () => {
     expect((await draft(moved.body.contact.id)).status).toBe(201);
   });
 
+  it("a call is booked: the card moves, and the reminders carry the link as a link", async () => {
+    const s = await wrote();
+    mail.reply(s.email, s.sent, "Happy to talk! Does Tuesday at 10 work?", { at: later() });
+    await s.read();
+    const [r] = await s.answers();
+    const book = (body: object) => s.user.agent.post(`/api/inbox/${r.id}/interview`).send(body);
+    expect((await book({ link: "call me on Tuesday" }).expect(400)).body.error).toContain("Enter the meeting's web address");
+    await book({ at: new Date(Date.now() + 3 * DAY).toISOString(), link: "meet.google.com/abc-defg-hij" }).expect(200);
+    expect((await application(s.first.applicationId!)).stage).toBe("interview");
+    const reminders = await db.select().from(schema.reminders).where(and(eq(schema.reminders.userId, s.user.id), eq(schema.reminders.kind, "interview")));
+    expect(reminders).toHaveLength(2);
+    expect(reminders.every((x) => x.text.endsWith("(https://meet.google.com/abc-defg-hij)"))).toBe(true);
+    await book({ link: "" }).expect(200); // neither is known yet
+  });
+
   it("correcting us undoes what followed from the wrong reading", async () => {
     const s = await wrote();
     mail.reply(s.email, s.sent, "I'm not interested in this.", { at: later() });

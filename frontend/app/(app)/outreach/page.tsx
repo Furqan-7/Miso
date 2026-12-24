@@ -3,7 +3,7 @@
 import { CheckCheck, FileText, MessageSquare, PauseCircle, Send, StickyNote } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { MessageEditor } from "@/app/components/outreach/MessageEditor";
+import { MessageEditor, saveUnsaved } from "@/app/components/outreach/MessageEditor";
 import { MessageList } from "@/app/components/outreach/MessageList";
 import { Button, Card, CardHeader, CopyButton, Empty, ErrorNote, LinkButton, Loading, Note, PageHeader, plural, sentence, Tabs, timeAgo } from "@/app/components/common";
 import { useAction } from "@/app/hooks/useAction";
@@ -48,6 +48,7 @@ function Outreach() {
     run(
       "all",
       async () => {
+        await saveUnsaved(items);
         const r = await post<{ approved: number; needsLook: typeof needsLook }>("/outreach/messages/approve-all");
         setNeedsLook(r.needsLook);
         await all.reload();

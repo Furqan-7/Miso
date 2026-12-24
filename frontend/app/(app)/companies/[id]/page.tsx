@@ -270,7 +270,7 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
             <Input label="Full name" required value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} />
             <Input label="Title" value={add.title} onChange={(e) => setAdd({ ...add, title: e.target.value })} />
             <Input label="Email (if known)" type="email" value={add.email} onChange={(e) => setAdd({ ...add, email: e.target.value })} />
-            <Input label="LinkedIn URL" type="url" value={add.linkedinUrl} onChange={(e) => setAdd({ ...add, linkedinUrl: e.target.value })} />
+            <Input label="LinkedIn URL" inputMode="url" value={add.linkedinUrl} onChange={(e) => setAdd({ ...add, linkedinUrl: e.target.value })} />
             {adding.error && (
               <div className="sm:col-span-2">
                 <ErrorNote>{adding.error}</ErrorNote>

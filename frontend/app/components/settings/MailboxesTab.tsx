@@ -1,7 +1,7 @@
 "use client";
 
 import { FlaskConical, Mail, Pause, Play, RefreshCw, Unplug } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
@@ -25,7 +25,7 @@ const CONNECT_ERROR: Record<string, string> = {
 /** Outlook accounts connected before we saved drafts first are missing a permission. */
 const missingPermission = (a: EmailAccount) => a.provider === "outlook" && Boolean(a.scopes) && !/Mail\.ReadWrite/i.test(a.scopes!);
 
-function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: () => Promise<void>; onConnect: () => void }) {
+function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: () => Promise<boolean>; onConnect: () => void }) {
   const { busy, error, run } = useAction();
   const [limit, setLimit] = useState(String(box.dailyLimit));
   const [leaving, setLeaving] = useState(false);
@@ -168,8 +168,6 @@ function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: 
 
 export function MailboxesTab() {
   const params = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const { busy, error, run } = useAction();
   const { data, error: loadError, reload } = useApi<Mailboxes>("/mailboxes", { live: true });
   const ticket = params.get("connect");
@@ -187,7 +185,7 @@ export function MailboxesTab() {
     if (!ticket || finishing.current) return;
     finishing.current = true;
     void run("finish", () => post<{ account: EmailAccount }>("/mailboxes/oauth/finish", { ticket }), (r) => `${r.account.email} is connected. We watch it for replies.`).then(async () => {
-      router.replace(`${pathname}?tab=mailboxes`, { scroll: false });
+      window.history.replaceState(null, "", "/settings?tab=mailboxes");
       await reload();
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

@@ -207,7 +207,9 @@ export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () =
               ? `Sent to ${message.toEmail} on ${dateTime(message.sentAt)}.`
               : message.status === "scheduled"
                 ? `Approved. Goes out ${dateTime(message.scheduledAt)}.`
-                : `“${message.subject || "Not written yet"}” is waiting for you.`
+                : message.status === "sending"
+                  ? `On its way to ${message.toEmail}.`
+                  : `“${message.subject || "Not written yet"}” is waiting for you.`
             : contact
               ? [contact.title, applied ? "The email will mention that you applied." : "Apply first and the email can say so."].filter(Boolean).join(". ")
               : "We don't have an address here yet."}

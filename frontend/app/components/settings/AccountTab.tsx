@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useSession } from "@/app/(app)/AppShell";
 import { useAction } from "@/app/hooks/useAction";
+import { forgetAllEdits } from "@/app/hooks/useEdits";
 import { download, post } from "@/app/services/api";
 import { Badge, Button, Card, CopyButton, ErrorNote, Input } from "../common";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -92,7 +93,8 @@ function TwoStep() {
         </Button>
       </div>
       <Dialog open={open} onOpenChange={(o) => !o && close()}>
-        <DialogContent>
+        {/* The backup codes are shown once: a stray click or key must not take them away */}
+        <DialogContent onInteractOutside={(e) => codes && e.preventDefault()} onEscapeKeyDown={(e) => codes && e.preventDefault()}>
           {codes ? (
             <>
               <DialogHeader>
@@ -195,6 +197,7 @@ function CloseAccount() {
               e.preventDefault();
               void run("close", async () => {
                 await post("/account/delete", { email, password: user.hasPassword ? password : undefined });
+                forgetAllEdits();
                 router.push("/");
                 await new Promise(() => undefined); // nothing to press here any more
               });

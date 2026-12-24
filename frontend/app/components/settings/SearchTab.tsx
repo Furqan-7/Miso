@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { useSession } from "@/app/(app)/AppShell";
 import { useAction } from "@/app/hooks/useAction";
+import { useEdits } from "@/app/hooks/useEdits";
 import { put } from "@/app/services/api";
-import type { Profile } from "@/app/types/api";
 import { Button, Card, ErrorNote, Input } from "../common";
 import { PlaceFields, RoleFields } from "../profile/PreferenceFields";
 import { Row } from "./Row";
@@ -22,17 +21,17 @@ const sameClock = (a: string, b: string) => {
 
 /** What the user is looking for, and when they can talk about it. */
 export function SearchTab() {
-  const { profile, reload } = useSession();
+  const { user, profile, reload } = useSession();
   const { busy, error, run } = useAction();
-  const [p, setP] = useState<Profile>(profile);
+  const { value: p, changed, set, clear } = useEdits(`search:${user.id}`, profile);
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     const { experienceLevel, yearsExperience, targetRoles, preferences, timezone, availability, bookingUrl } = p;
     void run(
       "save",
       async () => {
-        setP((await put<{ profile: Profile }>("/profile", { experienceLevel, yearsExperience, targetRoles, preferences, timezone, availability: availability ?? "", bookingUrl: bookingUrl ?? "" })).profile);
-        await reload();
+        await put("/profile", { experienceLevel, yearsExperience, targetRoles, preferences, timezone, availability: availability ?? "", bookingUrl: bookingUrl ?? "" });
+        if (await reload()) clear(p);
       },
       "Saved, and your jobs are scored again",
     );
@@ -41,17 +40,17 @@ export function SearchTab() {
     <Card>
       <form onSubmit={save} className="divide-y">
         <Row title="The work" description="Your match scores are built on this.">
-          <RoleFields profile={p} onChange={setP} />
+          <RoleFields profile={p} onChange={set} />
         </Row>
         <Row title="Where and for whom" description="Jobs you can't take, because of where they are, stay out of your feed. The rest only changes the score.">
-          <PlaceFields profile={p} onChange={setP} />
+          <PlaceFields profile={p} onChange={set} />
         </Row>
         <Row title="When you can talk" description="If somebody asks for a time, drafts offer only what you write here.">
-          <Input label="Times that suit you" placeholder="Weekdays after 5 PM India time" maxLength={300} value={p.availability ?? ""} onChange={(e) => setP({ ...p, availability: e.target.value })} />
-          <Input label="Booking page" placeholder="https://cal.com/you" value={p.bookingUrl ?? ""} onChange={(e) => setP({ ...p, bookingUrl: e.target.value })} />
+          <Input label="Times that suit you" placeholder="Weekdays after 5 PM India time" maxLength={300} value={p.availability ?? ""} onChange={(e) => set({ availability: e.target.value })} />
+          <Input label="Booking page" placeholder="https://cal.com/you" value={p.bookingUrl ?? ""} onChange={(e) => set({ bookingUrl: e.target.value })} />
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-56 flex-1">
-              <Input label="Your time zone" list="zones" required value={p.timezone} onChange={(e) => setP({ ...p, timezone: e.target.value })} />
+              <Input label="Your time zone" list="zones" required value={p.timezone} onChange={(e) => set({ timezone: e.target.value })} />
               <datalist id="zones">
                 {Intl.supportedValuesOf("timeZone").map((z) => (
                   <option key={z} value={z} />
@@ -59,7 +58,7 @@ export function SearchTab() {
               </datalist>
             </div>
             {!sameClock(p.timezone, here()) && (
-              <Button type="button" variant="secondary" onClick={() => setP({ ...p, timezone: here() })}>
+              <Button type="button" variant="secondary" onClick={() => set({ timezone: here() })}>
                 Use {here().replace(/_/g, " ")}
               </Button>
             )}
@@ -72,6 +71,7 @@ export function SearchTab() {
               <ErrorNote>{error}</ErrorNote>
             </div>
           )}
+          {changed && busy === null && <p className="text-xs text-warning">Changes not saved</p>}
           <Button type="submit" loading={busy === "save"}>
             Save
           </Button>

@@ -29,12 +29,21 @@ export function pgCode(err: unknown): string | undefined {
   return undefined;
 }
 
+/** A limit somebody ran into, with the box it's about: "The role title is too long, 200 characters at most". */
+function limitInWords(i: ZodError["issues"][number]): string | undefined {
+  const box = i.path.filter((p) => typeof p === "string").at(-1)?.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`);
+  if (!box || (i.code !== "too_big" && i.code !== "too_small")) return undefined;
+  if (i.origin === "string") return i.code === "too_big" ? `The ${box} is too long, ${i.maximum.toLocaleString("en-US")} characters at most` : i.minimum === 1 ? `The ${box} is missing` : undefined;
+  if (i.origin === "number") return i.code === "too_big" ? `The ${box} can't be more than ${i.maximum}` : `The ${box} can't be less than ${i.minimum}`;
+  return undefined;
+}
+
 export function errorHandler(err: unknown, _req: Request, res: Response, next: NextFunction) {
   if (res.headersSent) return next(err);
   if (err instanceof ZodError) {
     // Messages we wrote say what to do; the library's own ("Invalid input: expected string…") don't help anybody
     const said = err.issues.find((i) => !/^(?:invalid|too (?:small|big)|unrecognized)/i.test(i.message));
-    return res.status(400).json({ error: said?.message ?? "Invalid input", details: err.issues });
+    return res.status(400).json({ error: said?.message ?? err.issues.map(limitInWords).find(Boolean) ?? "Invalid input", details: err.issues });
   }
   if (err instanceof HttpError) {
     if (err.retryAfter) res.setHeader("retry-after", err.retryAfter);

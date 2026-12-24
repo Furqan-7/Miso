@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Badge, Button, Card, CardHeader, ErrorNote, Input, StatusPill, Textarea, useToast } from "@/app/components/common";
 import { useAction } from "@/app/hooks/useAction";
+import { useEdits } from "@/app/hooks/useEdits";
 import { del, patch, post } from "@/app/services/api";
 import type { Connection, Intro } from "@/app/types/api";
 
@@ -12,19 +13,33 @@ const SOURCE: Record<Connection["source"], string> = { linkedin: "LinkedIn", alu
 const STATUS = { draft: { label: "Not sent yet", tone: "neutral" }, asked: { label: "Asked", tone: "warn" }, agreed: { label: "Said yes", tone: "ok" }, declined: { label: "Said no", tone: "neutral" } } as const;
 
 /** One request for an introduction. The user sends it: Miso never writes to their friends. */
-function IntroItem({ intro, company, onChanged }: { intro: Intro; company: string; onChanged: () => void }) {
+function IntroItem({ intro, company, onChanged }: { intro: Intro; company: string; onChanged: () => Promise<boolean> }) {
   const toast = useToast();
   const { busy, error, run } = useAction();
-  const [text, setText] = useState(intro.text);
+  const edits = useEdits(`intro:${intro.id}`, { text: intro.text });
+  const { text } = edits.value;
   const url = `/network/intros/${intro.id}`;
-  const edited = text.trim() && text !== intro.text ? { text } : {};
-  const set = (status: Intro["status"], done: string) => run(status, () => patch(url, { status, ...edited }), done).then(onChanged);
+  const save = async (change: { status?: Intro["status"] }) => {
+    await patch(url, { ...change, ...(edits.changed && text.trim() ? { text } : {}) });
+    if (await onChanged()) edits.clear({ text });
+  };
+  const set = (status: Intro["status"], done: string) => run(status, () => save({ status }), done);
   const copy = () =>
     run("copy", async () => {
       await navigator.clipboard.writeText(text);
-      if ("text" in edited) await patch(url, edited);
+      if (edits.changed) await save({});
       toast(`Copied. Send it to ${intro.connectorName} yourself`);
     });
+  const remove = () =>
+    run(
+      "remove",
+      async () => {
+        await del(url);
+        edits.clear();
+        await onChanged();
+      },
+      "Removed",
+    );
   const status = STATUS[intro.status];
 
   return (
@@ -33,13 +48,13 @@ function IntroItem({ intro, company, onChanged }: { intro: Intro; company: strin
         <p className="flex items-center gap-2 text-[13px] font-medium text-foreground">
           {intro.connectorName} <StatusPill tone={status.tone}>{status.label}</StatusPill>
         </p>
-        <Button size="sm" variant="ghost" aria-label={`Remove the request to ${intro.connectorName}`} loading={busy === "remove"} onClick={() => run("remove", () => del(url), "Removed").then(onChanged)}>
+        <Button size="sm" variant="ghost" aria-label={`Remove the request to ${intro.connectorName}`} loading={busy === "remove"} onClick={remove}>
           <Trash2 />
         </Button>
       </div>
       {intro.status === "draft" && (
         <div className="mt-2 space-y-2">
-          <Textarea aria-label={`Message to ${intro.connectorName}`} rows={6} value={text} onChange={(e) => setText(e.target.value)} />
+          <Textarea aria-label={`Message to ${intro.connectorName}`} rows={6} value={text} onChange={(e) => edits.set({ text: e.target.value })} />
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" variant="secondary" loading={busy === "copy"} disabled={!text.trim()} onClick={copy}>
               <Copy /> Copy the message
@@ -75,7 +90,7 @@ function IntroItem({ intro, company, onChanged }: { intro: Intro; company: strin
 }
 
 /** Who the user already knows at a company, and asking them for an introduction. */
-export function PeopleYouKnow({ company, jobId, connections, intros, classmates = [], onChanged }: { company: { id: string; name: string }; jobId?: string; connections: Connection[]; intros: Intro[]; classmates?: { name: string; title: string }[]; onChanged: () => void }) {
+export function PeopleYouKnow({ company, jobId, connections, intros, classmates = [], onChanged }: { company: { id: string; name: string }; jobId?: string; connections: Connection[]; intros: Intro[]; classmates?: { name: string; title: string }[]; onChanged: () => Promise<boolean> }) {
   const { busy, error, run } = useAction();
   const [all, setAll] = useState(false);
   const [someone, setSomeone] = useState("");

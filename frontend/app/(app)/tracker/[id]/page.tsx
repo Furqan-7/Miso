@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRightLeft, BellRing, Building2, CalendarClock, CircleCheck, CircleSlash, Clock, FileText, Hammer, Inbox, Mail, MailX, MessageSquare, NotebookPen, Plane, Plus, RefreshCw, Send, Sparkles, StickyNote, Trash2, Trophy } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, BellRing, Building2, CalendarClock, CircleCheck, CircleSlash, Clock, ExternalLink, FileText, Hammer, Inbox, Mail, MailX, MessageSquare, NotebookPen, Plane, Plus, RefreshCw, Send, Sparkles, StickyNote, Trash2, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { STAGE_LABEL, STAGES, type ReplyCategory, type Stage } from "shared";
@@ -32,6 +32,7 @@ interface Detail {
   prep: { content: { companyBrief: string; likelyQuestions: { question: string; why: string; category: string }[]; yourStories: { prompt: string; story: string; project?: string }[]; questionsToAsk: string[]; negotiation: string[]; checklist: string[] }; createdAt: string } | null;
 }
 
+const isLink = (u: unknown): u is string => typeof u === "string" && /^https?:/i.test(u);
 const stage = (s: unknown) => STAGE_LABEL[s as Stage] ?? String(s);
 
 const EVENT: Record<string, { icon: typeof Mail; tone: string; text: (p: Record<string, unknown>) => string }> = {
@@ -47,6 +48,7 @@ const EVENT: Record<string, { icon: typeof Mail; tone: string; text: (p: Record<
   delivery_delayed: { icon: Clock, tone: "text-muted-foreground", text: (p) => `The email to ${p.to} is delayed. Their mail server keeps trying` },
   out_of_office: { icon: Plane, tone: "text-muted-foreground", text: () => "Out-of-office reply. Follow-ups wait until they're back" },
   manual_apply: { icon: CircleCheck, tone: "text-success", text: (p) => `You applied${p.via ? ` via ${p.via}` : ""}` },
+  job_link: { icon: ExternalLink, tone: "text-muted-foreground", text: () => "You saved the link to the job" },
   interview_scheduled: { icon: CalendarClock, tone: "text-warning", text: (p) => (p.at ? `Interview on ${dateTime(p.at as string)}` : "Interview booked") },
   linkedin_note_generated: { icon: StickyNote, tone: "text-brand", text: () => "LinkedIn note written" },
   linkedin_dm_generated: { icon: MessageSquare, tone: "text-brand", text: () => "LinkedIn message written" },
@@ -121,6 +123,8 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
 
   const thread = [...messages.map((m) => ({ kind: "out" as const, at: m.sentAt ?? m.scheduledAt ?? m.createdAt, m })), ...replies.map((r) => ({ kind: "in" as const, at: r.receivedAt, r }))].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
   const outline = cn(buttonVariants({ variant: "outline" }), "bg-transparent");
+  // The link typed in with an application the user logged themselves, when it's not a job we know
+  const posting = job?.url ?? events.map((e) => e.payload.url).find(isLink);
 
   return (
     <>
@@ -165,6 +169,11 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
+          {posting && (
+            <a href={posting} target="_blank" rel="noreferrer" className={outline}>
+              <ExternalLink /> Job posting
+            </a>
+          )}
           <Link href={`/companies/${company.id}`} className={outline}>
             <Building2 /> Company
           </Link>
@@ -215,6 +224,11 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
                       </span>
                       <div className="min-w-0 flex-1 pt-1">
                         <p className={cn("text-[13px]", e.type === "note" ? "prose-plain rounded-lg border bg-muted/40 px-3 py-2 text-foreground" : "text-secondary-foreground")}>{ev.text(e.payload)}</p>
+                        {isLink(e.payload.link) && (
+                          <a href={e.payload.link} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-xs text-foreground hover:underline">
+                            Open the meeting link <ExternalLink className="size-3" />
+                          </a>
+                        )}
                         <p className="mt-0.5 text-[11px] text-subtle-foreground" title={new Date(e.createdAt).toLocaleString()}>
                           {new Date(e.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
                         </p>

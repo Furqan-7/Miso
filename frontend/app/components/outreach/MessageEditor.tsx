@@ -2,12 +2,13 @@
 
 import { Paperclip, PenLine, Save, Send, Trash2, Undo2, WandSparkles } from "lucide-react";
 import { checkSpam, removeSentences, TONES, type Tone } from "shared";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Button, dateTime, ErrorNote, Input, Note, Select, StatusPill, Textarea, useToast } from "@/app/components/common";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/app/components/ui/dropdown-menu";
 import { Button as UIButton } from "@/app/components/ui/button";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
+import { editsOf, forgetEdits, useEdits } from "@/app/hooks/useEdits";
 import { undoToast, useSend } from "@/app/hooks/useSend";
 import { patch, post } from "@/app/services/api";
 import type { Approved, Message, MessageDetail } from "@/app/types/api";
@@ -36,6 +37,18 @@ function SpamMeter({ subject, body }: { subject: string; body: string }) {
 }
 
 const REVIEWABLE = ["draft", "pending_approval", "held", "failed"];
+const canEdit = (status: Message["status"]) => status === "scheduled" || REVIEWABLE.includes(status);
+
+/** Whether text was typed in this email that won't go out, because it was never saved. */
+export const hasUnsaved = (m: Message) => canEdit(m.status) && editsOf(m.id) !== undefined;
+
+/** Saves what was typed in these emails, also in the ones that are closed by now. */
+export async function saveUnsaved(messages: Message[]): Promise<void> {
+  for (const { id } of messages.filter(hasUnsaved)) {
+    await patch(`/outreach/messages/${id}`, editsOf(id));
+    forgetEdits(id);
+  }
+}
 
 /**
  * One email: what it says, what every sentence rests on, and what can still be done with it. Before it
@@ -45,24 +58,21 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
   const toast = useToast();
   const { busy, error, run } = useAction();
   const { send, dialog } = useSend();
-  const detail = useApi<MessageDetail>(`/outreach/messages/${message.id}`);
+  const detail = useApi<MessageDetail>(`/outreach/messages/${message.id}`, { live: true });
   const m = detail.data?.message ?? message;
-  // What the user typed; empty means the saved text
-  const [edits, setEdits] = useState<{ subject?: string; body?: string }>({});
-  const subject = edits.subject ?? m.subject;
-  const body = edits.body ?? m.body;
-  const dirty = subject !== m.subject || body !== m.body;
-
   const reviewable = REVIEWABLE.includes(m.status);
   const scheduled = m.status === "scheduled";
-  const editable = reviewable || scheduled;
+  const editable = canEdit(m.status);
+  const edits = useEdits(message.id, { subject: m.subject, body: m.body });
+  // Once it's gone, only what went out counts
+  const { subject, body } = editable ? edits.value : m;
+  const dirty = editable && edits.changed;
   const first = m.kind === "cold";
   const words = body.trim() ? body.trim().split(/\s+/).length : 0;
   const url = `/outreach/messages/${m.id}`;
 
-  const refresh = async () => {
-    await detail.reload();
-    setEdits({});
+  const refresh = async (sent?: { subject: string; body: string }) => {
+    if (await detail.reload()) edits.clear(sent);
   };
   const approve = (name: string, sendNow?: boolean) =>
     run(name, async () => {
@@ -72,13 +82,14 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
         throw e;
       });
       if (!r) return detail.reload();
+      edits.clear({ subject, body });
       undoToast(r, onDone);
       onDone?.();
     });
   const save = () =>
     run("save", async () => {
       const r = await patch<{ message: Message }>(url, { subject, body });
-      await refresh();
+      await refresh({ subject, body });
       if (scheduled && r.message.status !== "scheduled") {
         toast("Saved. The new text needs your approval again", "bad");
         onDone?.();
@@ -98,6 +109,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
       "cancel",
       async () => {
         await post(`${url}/cancel`);
+        edits.clear();
         onDone?.();
       },
       scheduled || m.status === "planned" ? "Cancelled. It won't go out" : "Discarded",
@@ -141,13 +153,13 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
                 <Input
                   label="Subject"
                   value={subject}
-                  onChange={(e) => setEdits((x) => ({ ...x, subject: e.target.value }))}
+                  onChange={(e) => edits.set({ subject: e.target.value })}
                   disabled={!editable || !first}
                   hint={editable && !first ? "Follow-ups stay in the same conversation, so the subject can't change." : undefined}
                 />
               </div>
               {first && editable && m.subjectVariants.length > 1 && (
-                <Select label="Other subject ideas" value="" onChange={(e) => e.target.value && setEdits((x) => ({ ...x, subject: e.target.value }))} className="sm:w-64">
+                <Select label="Other subject ideas" value="" onChange={(e) => e.target.value && edits.set({ subject: e.target.value })} className="sm:w-64">
                   <option value="">Pick one…</option>
                   {m.subjectVariants.map((s) => (
                     <option key={s} value={s}>
@@ -159,7 +171,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
             </div>
           )}
           {editable ? (
-            <Textarea label="Email" rows={10} value={body} onChange={(e) => setEdits((x) => ({ ...x, body: e.target.value }))} className="leading-relaxed" />
+            <Textarea label="Email" rows={10} value={body} onChange={(e) => edits.set({ body: e.target.value })} className="leading-relaxed" />
           ) : (
             <div className="prose-plain rounded-lg border bg-card p-3.5 text-[13px] leading-relaxed text-secondary-foreground">{m.body}</div>
           )}
@@ -203,7 +215,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
               <Button variant={dirty ? "primary" : "secondary"} loading={busy === "save"} disabled={!dirty} onClick={save}>
                 <Save /> Save changes
               </Button>
-              <Button variant="secondary" loading={busy === "undo"} onClick={() => run("undo", async () => { await post(`${url}/undo`); onDone?.(); }, "Taken back. It's waiting for your approval again")}>
+              <Button variant="secondary" loading={busy === "undo"} onClick={() => run("undo", async () => { await post(`${url}/undo`); onDone?.(); }, "Taken back. It's waiting for your approval again.")}>
                 <Undo2 /> Undo approval
               </Button>
               {!m.sendNow && (
@@ -252,7 +264,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
           {m.kind !== "reply" && !dirty && (
             <section className="border-t pt-3">
               <h3 className="mb-2 text-xs font-medium text-foreground">Where each claim comes from</h3>
-              <Sources evidence={m.evidence} onRemove={editable ? (s) => setEdits((x) => ({ ...x, body: removeSentences(body, [s]) })) : undefined} />
+              <Sources evidence={m.evidence} onRemove={editable ? (s) => edits.set({ body: removeSentences(body, [s]) }) : undefined} />
             </section>
           )}
         </aside>

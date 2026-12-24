@@ -70,10 +70,10 @@ function EditContact({ contact, onClose, onSaved }: { contact: Contact; onClose:
           }}
         >
           <Input label="Title" {...field("title")} />
-          <Input label="Email" type="email" {...field("email")} />
-          <Input label="LinkedIn" type="url" {...field("linkedinUrl")} />
-          <Input label="X" type="url" {...field("twitterUrl")} />
-          <Input label="GitHub" type="url" {...field("githubUrl")} />
+          <Input label="Email" type="email" required={Boolean(contact.email)} {...field("email")} />
+          <Input label="LinkedIn" inputMode="url" {...field("linkedinUrl")} />
+          <Input label="X" inputMode="url" {...field("twitterUrl")} />
+          <Input label="GitHub" inputMode="url" {...field("githubUrl")} />
           {error && (
             <div className="sm:col-span-2">
               <ErrorNote>{error}</ErrorNote>
