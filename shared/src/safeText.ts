@@ -13,6 +13,9 @@ export function singleLine(s: string, max = 200): string {
     .trim();
 }
 
+/** "Acme's", "Grist Labs'" */
+export const possessive = (name: string) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
+
 const NOT_A_GIVEN_NAME = /^(cto|ceo|coo|cpo|cfo|vp|svp|evp|md|phd|mba|msc|bsc|jr|sr|ii|iii|esq|founder|co-?founder|engineer|developer|manager|director|head|lead|recruiter|inc|llc)\.?$/i;
 
 /** A person's name that is safe to show, greet with and put in a To header. Null when it isn't a name. */

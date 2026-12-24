@@ -1,4 +1,4 @@
-import { bestProject, checkFacts, extractSkills, humanList, removeSentences, singleLine } from "shared";
+import { bestProject, checkFacts, extractSkills, humanList, removeSentences, roleInWords, singleLine } from "shared";
 import { and, eq, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "db";
@@ -10,7 +10,7 @@ import { aiStructured } from "../lib/llm";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
 import { openTo } from "./jobs";
 import { incrementUsage, spendQuota, type PlanUser } from "./usage";
-import { loadEmailContext, proofUrl, type LoadedContext } from "./writer";
+import { jobFacts, loadEmailContext, proofUrl, type LoadedContext } from "./writer";
 
 export type ProofPage = typeof schema.proofPages.$inferSelect;
 export type ProofKind = ProofPage["kind"];
@@ -45,10 +45,12 @@ function honest(text: string, ctx: LoadedContext, tools: boolean): string {
 
 /** What we can say without AI: what the post asks for and which project fits. The idea itself is the user's to write. */
 function outline(ctx: LoadedContext): Omit<ProofContent, "project"> {
-  const asks = extractSkills(`${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""}`).slice(0, 4);
+  const asks = extractSkills(`${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""}`, ctx.company.name).slice(0, 4);
+  const { name } = roleInWords(ctx.job, ctx.sender, ctx.company.name);
+  const post = name ? `Your ${name} post ${asks.length ? `asks for ${humanList(asks)}` : "is open"}.` : `You're hiring${asks.length ? `, and your post mentions ${humanList(asks)}` : ""}.`;
   return {
     headline: `An idea for ${ctx.company.name}`,
-    noticed: ctx.job ? `Your ${ctx.job.title} post${asks.length ? ` asks for ${humanList(asks)}` : ` is open`}.` : ctx.company.product ? `Your site says: ${ctx.company.product}` : "",
+    noticed: ctx.job ? post : ctx.company.product ? `Your site says: ${ctx.company.product}` : "",
     idea: "",
     steps: [],
   };
@@ -73,11 +75,12 @@ export async function draftProof(user: PlanUser, companyId: string, input: { kin
 - Base it only on <company>, <job> and <notes>. Never say the sender uses the product, talked to customers or measured something, unless <notes> says so.
 - No invented numbers or results. Say "could" where it isn't certain.
 - Prefer something the sender can build with the skills in <sender>.
+- Call the job what "sayItAs" in <job> says. Where that's null, only say that they're hiring.
 ${UNTRUSTED_RULE}`,
     prompt: [
       `<sender>${JSON.stringify({ headline: ctx.sender.headline, skills: ctx.sender.skills, projects: ctx.sender.projects })}</sender>`,
       `<company>\n${untrusted("the company's website", { ...ctx.company, recentNews: undefined })}\n</company>`,
-      ctx.job ? `<job>\n${untrusted("the job post", { title: ctx.job.title, description: ctx.job.description?.slice(0, 4000) })}\n</job>` : "",
+      jobFacts(ctx),
       notes ? `<notes>\n${notes}\n</notes>` : "",
     ].filter(Boolean).join("\n"),
     effort: "medium",

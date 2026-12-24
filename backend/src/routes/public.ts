@@ -1,4 +1,4 @@
-import { rankProjects } from "shared";
+import { rankProjects, spokenRole, type TargetRole } from "shared";
 import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
@@ -52,6 +52,6 @@ publicRouter.get("/:slug", async (req, res) => {
     experienceLevel: p.experienceLevel,
     targetRoles: p.targetRoles,
     hasResume: Boolean(p.resumeFileName),
-    tailoredFor: job ? `${job.title} at ${job.companyName}` : null,
+    tailoredFor: job ? [spokenRole(job.title, p.targetRoles as TargetRole[], job.companyName), job.companyName].filter(Boolean).join(" at ") : null,
   });
 });

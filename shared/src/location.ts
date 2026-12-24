@@ -94,6 +94,14 @@ export function placesIn(text: string | null | undefined, opts: { cities?: boole
   return { codes: new Set(found.codes), names: [...found.names] };
 }
 
+const PLACE_NAMES = [...Object.values(COUNTRIES).flatMap((c) => [c.re, c.cities, c.states]), ...REGIONS.map((r) => r.re)].flatMap((re) => (re ? [new RegExp(re.source, `g${re.flags.replace("g", "")}`)] : []));
+/** Nothing but places: "London", "Japan, Singapore", "US West". Not "US Government". */
+export function onlyPlaces(text: string): boolean {
+  if (!placesIn(text, { cities: true }).codes.size) return false;
+  const rest = PLACE_NAMES.reduce((t, re) => t.replace(re, " "), text);
+  return !/\p{L}/u.test(rest.replace(/\b(?:and|or|the|remote|market|region|area|greater|metro|city|north|south|east|west|central)\b/gi, " "));
+}
+
 const WORLDWIDE = /\b(worldwide|anywhere|global(ly)?|international(ly)?|any (country|location|time ?zone)|fully distributed|all over the world)\b/i;
 /** "US / EU time zones" is about hours, not about who may apply. */
 const ZONES = /(?:\b(?:north(?:ern)?|south(?:ern)?|east(?:ern)?|west(?:ern)?|central|pacific|mountain|atlantic|coast|latin|the|US|USA|UK|EU|united states|europe(?:an)?|americas?|americans?|canad(?:a|ian)|asian?|africa|india(?:n)?|australia(?:n)?|apac|emea|amer|latam|[A-Z]{2,4}|(?:UTC|GMT)\s?[+-]?\d*)\b[\s/&+-]*(?:(?:and|or|to|through)\b\s*)?){1,8}(?:based |friendly |compatible |aligned )?(?:time[- ]?zones?(?: overlap)?|working hours|business hours|overlap|hours|time|TZs?)\b/gi;

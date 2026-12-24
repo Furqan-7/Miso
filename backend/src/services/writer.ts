@@ -8,6 +8,7 @@ import {
   noSourceFor,
   NOT_IN_RESUME,
   removeSentences,
+  roleInWords,
   singleLine,
   subjectLines,
   templateCoverLetter,
@@ -19,6 +20,7 @@ import {
   type EmailContext,
   type ReplyCategory,
   type SentenceCheck,
+  type TargetRole,
   type Tone,
 } from "shared";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
@@ -47,6 +49,7 @@ const EmailSchema = z.object({
 const FACT_RULES = `- Use only facts from <sender>, <recipient>, <company>, <news>, <job> and the notes. Never invent numbers, employers, links, meetings or shared contacts.
 - Never say the sender uses, follows or admires the product, has applied, or was referred, unless the notes say so.
 - Never name days or times the sender is free unless <sender> has "availability".
+- Call the job what "sayItAs" in <job> says ("the ... role"). Where that's null the post names no particular job: say that the company is hiring and which kind of role the sender wants, and never use the post's title as the name of a role.
 - ${UNTRUSTED_RULE}`;
 
 const SYSTEM = `You write cold emails from job seekers to people at companies (founders, CTOs, hiring managers, recruiters).
@@ -125,6 +128,7 @@ export async function loadEmailContext(userId: string, to: string | { companyId:
       yearsExperience: profile.yearsExperience,
       links: profile.links,
       experienceLevel: profile.experienceLevel,
+      targetRoles: profile.targetRoles as TargetRole[],
       college: profile.college ?? undefined,
       availability: profile.availability?.trim() || undefined,
       bookingUrl: profile.bookingUrl ?? undefined,
@@ -165,13 +169,21 @@ export function allowedLinks(ctx: EmailContext): string[] {
   return [ctx.resumeUrl, s.links.portfolio, s.links.github, s.links.linkedin, s.bookingUrl, ctx.proof?.url, ctx.job?.url, ctx.company.website, ...s.projects.map((p) => p.url)].filter((x): x is string => Boolean(x));
 }
 
+/** The job for a prompt, with what to call it: a title like "Engineer (m/w/d) - Berlin [R1234]" isn't how anybody says it. */
+export function jobFacts(ctx: EmailContext): string {
+  if (!ctx.job) return "";
+  const { name } = roleInWords(ctx.job, ctx.sender, ctx.company.name);
+  return `<job>\n${untrusted("the job post", { sayItAs: name, title: ctx.job.title, description: ctx.job.description?.slice(0, 4000) })}\n</job>`;
+}
+
 /** The facts, as they go into a prompt: the user's own words as they are, everything from outside marked. */
 function facts(ctx: EmailContext): string {
   const s = ctx.sender;
   const sender = { ...s, summary: s.summary?.slice(0, 800), experience: s.experience?.map((e) => ({ ...e, description: e.description?.slice(0, 500) })) };
   const { recentNews, ...company } = ctx.company;
   const notes = [
-    ctx.applied ? `The sender sent the application form for ${ctx.job?.title ?? "this role"} too.` : "",
+    ctx.applied ? "The sender sent the application form for this job too." : "",
+    ctx.job && !roleInWords(ctx.job, ctx.sender, ctx.company.name).name ? `The sender is looking for ${roleInWords(undefined, ctx.sender).role}.` : "",
     ctx.intro ? `${ctx.intro} agreed to be named: open with "${ctx.intro} suggested I write to you."` : "",
     ctx.proof ? `The sender made a short page for this company, "${ctx.proof.title}": ${ctx.proof.url} Mention it once.` : "",
     ctx.resumeUrl ? `Resume/portfolio link to include once: ${ctx.resumeUrl}` : "",
@@ -182,7 +194,7 @@ function facts(ctx: EmailContext): string {
     `<recipient>\n${untrusted("the recipient's profile and posts", ctx.recipient)}\n</recipient>`,
     `<company>\n${untrusted("the company's website", company)}\n</company>`,
     recentNews?.length ? `<news>\n${untrusted("news headlines", recentNews.map((n) => n.title))}\n</news>` : "",
-    ctx.job ? `<job>\n${untrusted("the job post", { title: ctx.job.title, description: ctx.job.description?.slice(0, 4000) })}\n</job>` : "",
+    jobFacts(ctx),
     notes.length ? `<notes>\n${notes.join("\n")}\n</notes>` : "",
   ].filter(Boolean).join("\n");
 }

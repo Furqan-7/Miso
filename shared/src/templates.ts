@@ -1,7 +1,8 @@
 import { bestProject } from "./projectMatch";
-import { greetingName } from "./safeText";
+import { roleInWords, shortRole } from "./roleNames";
+import { greetingName, possessive } from "./safeText";
 import { humanList } from "./scoring";
-import type { EducationItem, ExperienceItem, Project, Tone } from "./types";
+import type { EducationItem, ExperienceItem, Project, TargetRole, Tone } from "./types";
 
 export interface EmailContext {
   sender: {
@@ -15,6 +16,8 @@ export interface EmailContext {
     yearsExperience?: number;
     links: { github?: string; portfolio?: string; linkedin?: string };
     experienceLevel: string;
+    /** What they look for, first choice first. */
+    targetRoles?: TargetRole[];
     college?: string;
     /** When the user says they're free, in their own words. Never guessed. */
     availability?: string;
@@ -48,6 +51,17 @@ export interface DraftEmail {
   projectUsed?: string;
 }
 
+/** "Asha Verma, full stack developer", ready for the middle of a sentence. */
+const introduced = (s: EmailContext["sender"]) => [s.name, s.headline?.trim().replace(/[.,;\s]+$/, "")].filter(Boolean).join(", ");
+
+/** One line about the sender for when there's no project to show. Empty while the profile says nothing. */
+function aboutSender(s: EmailContext["sender"]): string {
+  if (s.skills.length) return `I work mostly with ${humanList(s.skills.slice(0, 4))}.`;
+  if (s.headline?.trim()) return `I'm ${introduced(s)}.`;
+  const employer = s.experience?.find((e) => e.company.trim())?.company.trim();
+  return employer ? `I've worked at ${employer}.` : "";
+}
+
 function first(name: string, fallback?: string) {
   return fallback || greetingName(name) || "there";
 }
@@ -62,18 +76,19 @@ export function templateEmail(ctx: EmailContext): DraftEmail {
   const match = bestProject(ctx.sender.projects, target);
   const project = match?.project;
   const overlap = match?.overlap.length ? match.overlap : ctx.sender.skills.filter((s) => (ctx.company.techStack ?? []).includes(s)).slice(0, 3);
-  const role = ctx.job?.title ?? (ctx.sender.experienceLevel === "fresher" ? "an internship or junior role" : "an engineering role");
-  const theRole = ctx.job ? `the ${role} role` : role;
+  const { name: jobName, role, label } = roleInWords(ctx.job, ctx.sender, ctx.company.name);
   const hook = ctx.recipient.recentPosts?.[0]
     ? `I came across your post "${ctx.recipient.recentPosts[0].title}"`
-    : ctx.job
-      ? `I saw the ${ctx.job.title} opening at ${ctx.company.name}`
-      : ctx.company.product
-        ? `I came across ${ctx.company.name}'s ${ctx.company.product}`
-        : `I came across ${ctx.company.name}`;
+    : jobName
+      ? `I saw the ${jobName} opening at ${ctx.company.name}`
+      : ctx.job
+        ? `I saw that ${ctx.company.name} is hiring`
+        : ctx.company.product
+          ? `I came across ${possessive(ctx.company.name)} ${ctx.company.product}`
+          : `I came across ${ctx.company.name}`;
   const projectLine = project
     ? `I built ${project.name}${project.description ? ` (${lowerFirst(project.description.split(/[.!](?:\s|$)/)[0].trim())})` : ""}${overlap.length ? ` with ${humanList(overlap.slice(0, 3))}` : ""}.`
-    : `I work mostly with ${humanList(ctx.sender.skills.slice(0, 4))}.`;
+    : aboutSender(ctx.sender);
   const links = [ctx.sender.links.portfolio, ctx.sender.links.github].filter(Boolean) as string[];
   const linkLine = [
     ctx.proof ? `I also put together a short page for ${ctx.company.name}: ${ctx.proof.url}` : "",
@@ -83,22 +98,22 @@ export function templateEmail(ctx: EmailContext): DraftEmail {
 
   if ((ctx.step ?? 0) > 0) {
     const followups = [
-      `Hi ${fn},\n\nBumping this in case it got buried. I'd still love to help with ${theRole} at ${ctx.company.name}. Happy to do a small trial task if that's easier.\n\n${ctx.sender.name}`,
+      `Hi ${fn},\n\nBumping this in case it got buried. I'm still very interested in ${role} at ${ctx.company.name}. Happy to do a small trial task if that's easier.\n\n${ctx.sender.name}`,
       `Hi ${fn},\n\nOne more idea: ${project ? `I could walk you through ${project.name} in 15 minutes` : "I could show you a quick demo of my work"}. If the timing isn't right, no worries at all.\n\n${ctx.sender.name}`,
-      `Hi ${fn},\n\nI'll stop here so I don't crowd your inbox. If ${theRole} opens up later at ${ctx.company.name}, I'd love to be considered.\n\nThanks,\n${ctx.sender.name}`,
+      `Hi ${fn},\n\nI'll stop here so I don't crowd your inbox. If the timing is better later, I'd love to be considered for ${role} at ${ctx.company.name}.\n\nThanks,\n${ctx.sender.name}`,
     ];
     const body = followups[Math.min(ctx.step! - 1, followups.length - 1)];
-    const subject = ctx.previous ? (/^re:/i.test(ctx.previous.subject) ? ctx.previous.subject : `Re: ${ctx.previous.subject}`) : `Re: ${role} at ${ctx.company.name}`;
+    const subject = ctx.previous ? (/^re:/i.test(ctx.previous.subject) ? ctx.previous.subject : `Re: ${ctx.previous.subject}`) : `Re: ${label} at ${ctx.company.name}`;
     return { subject, subjects: [subject], body, projectUsed: project?.name };
   }
 
   let body: string;
   if (ctx.tone === "formal") {
-    body = `Dear ${fn},\n\n${opener} I'm writing to express my interest in ${theRole}.\n\n${projectLine}\n\nI would welcome the chance to discuss how I could contribute.\n\n${linkLine}\n\nKind regards,\n${ctx.sender.name}`;
+    body = `Dear ${fn},\n\n${opener} I'm writing to express my interest in ${role}.\n\n${projectLine}\n\nI would welcome the chance to discuss how I could contribute.\n\n${linkLine}\n\nKind regards,\n${ctx.sender.name}`;
   } else if (ctx.tone === "founder") {
-    body = `Hey ${fn},\n\n${opener} I like building things too: ${projectLine.startsWith("I ") ? projectLine : lowerFirst(projectLine)}\n\nI'd love to help ${ctx.company.name} ship faster. Worth a 15-min chat this week?\n\n${linkLine}\n\n${ctx.sender.name}`;
+    body = `Hey ${fn},\n\n${opener} I like building things too${project ? ":" : "."} ${projectLine}\n\nI'd love to help ${ctx.company.name} ship faster. Worth a 15-min chat this week?\n\n${linkLine}\n\n${ctx.sender.name}`;
   } else {
-    body = `Hi ${fn},\n\n${opener} ${projectLine}\n\nI'd love to be considered for ${theRole}. Open to a quick call?\n\n${linkLine}\n\nThanks,\n${ctx.sender.name}`;
+    body = `Hi ${fn},\n\n${opener} ${projectLine}\n\nI'd love to be considered for ${role}. Open to a quick call?\n\n${linkLine}\n\nThanks,\n${ctx.sender.name}`;
   }
   body = body.replace(/\n{3,}/g, "\n\n").replace(/ \n/g, "\n");
 
@@ -111,17 +126,21 @@ export function templateEmail(ctx: EmailContext): DraftEmail {
  * "names the role") and not two random lines.
  */
 export const SUBJECT_STRATEGIES = { A: "Leads with your project", B: "Names the role and company" } as const;
+const LONGEST_SUBJECT = 70;
 
 export function subjectLines(ctx: EmailContext, opts: { project?: string; overlap?: string[] } = {}): string[] {
-  const role = ctx.job?.title ?? (ctx.sender.experienceLevel === "fresher" ? "Internship" : "Engineering role");
+  const words = roleInWords(ctx.job, ctx.sender, ctx.company.name);
   const fn = greetingName(ctx.recipient.name);
+  const about = fn ? `${fn}, about` : "About";
+  // A job with a long name goes by a shorter one here, so the line isn't cut off
+  const fitting = (name: string, line: (name: string) => string) => line(shortRole(name, LONGEST_SUBJECT - line("").length));
   return [
-    opts.project ? `${ctx.sender.experienceLevel === "fresher" ? "Intern" : "Engineer"} who built ${opts.project}` : `${humanList(ctx.sender.skills.slice(0, 2)) || "Engineer"} for ${ctx.company.name}`,
-    `${role} at ${ctx.company.name}`,
-    `Question about ${ctx.company.name}'s ${ctx.company.product && ctx.company.product.length < 30 ? ctx.company.product : "team"}`,
-    opts.overlap?.length ? `${humanList(opts.overlap.slice(0, 2))} dev for ${ctx.company.name}?` : `Can I help ${ctx.company.name}?`,
-    fn ? `${fn}, about ${role}` : `About ${role}`,
-  ].map((s) => (s.length > 70 ? `${s.slice(0, 67).trimEnd()}...` : s));
+    opts.project ? `${words.person} who built ${opts.project}` : `${humanList(ctx.sender.skills.slice(0, 2)) || words.person} for ${ctx.company.name}`,
+    fitting(words.label, (name) => `${name} at ${ctx.company.name}`),
+    `Question about ${possessive(ctx.company.name)} ${ctx.company.product && ctx.company.product.length < 30 ? ctx.company.product : "team"}`,
+    opts.overlap?.length ? `${humanList(opts.overlap.slice(0, 2))} ${words.helper} for ${ctx.company.name}?` : `Can I help ${ctx.company.name}?`,
+    words.name ? fitting(words.name, (name) => `${about} the ${name} role`) : `${about} ${words.role}`,
+  ].map((s) => (s.length > LONGEST_SUBJECT ? `${s.slice(0, LONGEST_SUBJECT - 3).trimEnd()}...` : s));
 }
 
 function lowerFirst(s: string) {
@@ -133,8 +152,9 @@ function lowerFirst(s: string) {
 export function templateLinkedInNote(ctx: EmailContext): string {
   const fn = first(ctx.recipient.name, ctx.recipient.firstName);
   const match = bestProject(ctx.sender.projects, `${ctx.job?.title ?? ""} ${ctx.company.product ?? ""} ${(ctx.company.techStack ?? []).join(" ")}`);
-  const about = ctx.job ? ` about the ${ctx.job.title} role` : "";
-  const long = `Hi ${fn}, I'm ${ctx.sender.name}${ctx.sender.headline ? `, ${ctx.sender.headline}` : ""}. ${match ? `I built ${match.project.name}${match.overlap.length ? ` with ${humanList(match.overlap.slice(0, 2))}` : ""}.` : `I came across ${ctx.company.name}.`} Would love to connect${about}!`;
+  const { name } = roleInWords(ctx.job, ctx.sender, ctx.company.name);
+  const about = name ? ` about the ${name} role` : ctx.job ? ` about working at ${ctx.company.name}` : "";
+  const long = `Hi ${fn}, I'm ${introduced(ctx.sender)}. ${match ? `I built ${match.project.name}${match.overlap.length ? ` with ${humanList(match.overlap.slice(0, 2))}` : ""}.` : `I came across ${ctx.company.name}.`} Would love to connect${about}!`;
   // Too long: say less, never cut a sentence in half
   const options = [long, `Hi ${fn}, I'm ${ctx.sender.name}.${match ? ` I built ${match.project.name}.` : ""} Would love to connect${about}!`, `Hi ${fn}, I'm ${ctx.sender.name}. Would love to connect!`];
   return options.find((o) => o.length <= 300) ?? options[2].slice(0, 300);
@@ -146,7 +166,7 @@ export function templateLinkedInNote(ctx: EmailContext): string {
  */
 export function templateIntroAsk(ctx: EmailContext, about: { worksThere: boolean; contact?: { name: string; title?: string | null } }): string {
   const match = bestProject(ctx.sender.projects, `${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""} ${ctx.company.product ?? ""} ${(ctx.company.techStack ?? []).join(" ")}`);
-  const role = ctx.job ? `the ${ctx.job.title} role` : ctx.sender.experienceLevel === "fresher" ? "an internship or junior role" : "an engineering role";
+  const { role } = roleInWords(ctx.job, ctx.sender, ctx.company.name);
   const who = about.contact ? `${about.contact.name}${about.contact.title ? ` (${about.contact.title})` : ""}` : "whoever is hiring for it";
   const built = match ? ` I built ${match.project.name}${match.overlap.length ? ` with ${humanList(match.overlap.slice(0, 3))}` : ""}.` : ctx.sender.skills.length ? ` I work with ${humanList(ctx.sender.skills.slice(0, 4))}.` : "";
   const links = [ctx.job?.url ? `The job: ${ctx.job.url}` : "", ctx.resumeUrl ? `My resume: ${ctx.resumeUrl}` : ""].filter(Boolean);
@@ -157,7 +177,7 @@ export function templateIntroAsk(ctx: EmailContext, about: { worksThere: boolean
     "",
     "Here's a note you can forward:",
     "",
-    `I'm ${ctx.sender.name}${ctx.sender.headline ? `, ${ctx.sender.headline}` : ""}, and I'm interested in ${role} at ${ctx.company.name}.${built} I'd love a short call.`,
+    `I'm ${introduced(ctx.sender)}, and I'm interested in ${role} at ${ctx.company.name}.${built} I'd love a short call.`,
     ...links,
     "",
     "Thank you!",
@@ -168,16 +188,17 @@ export function templateIntroAsk(ctx: EmailContext, about: { worksThere: boolean
 export function templateCoverLetter(ctx: EmailContext): string {
   const match = bestProject(ctx.sender.projects, `${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""}`);
   const skills = humanList(ctx.sender.skills.slice(0, 6));
+  const { name, role } = roleInWords(ctx.job, ctx.sender, ctx.company.name);
   return [
     `Dear Hiring Team at ${ctx.company.name},`,
     ``,
-    `I'm applying for the ${ctx.job?.title ?? "open engineering"} position.${skills ? ` I work with ${skills}.` : ""}${ctx.sender.college ? ` I studied at ${ctx.sender.college}.` : ""}`,
+    `I'm applying for ${name ? `the ${name} position` : role}.${skills ? ` I work with ${skills}.` : ""}${ctx.sender.college ? ` I studied at ${ctx.sender.college}.` : ""}`,
     ``,
     match
       ? `The most relevant thing I've built is ${match.project.name}: ${match.project.description.replace(/([^.!?])$/, "$1.")}${match.project.technologies.length ? ` It uses ${humanList(match.project.technologies.slice(0, 4))}.` : ""}`
       : `My resume has the details of my recent work.`,
     ``,
-    `I'd like to bring this to ${ctx.company.name}${ctx.company.product ? ` and work on ${ctx.company.product}` : ""}.`,
+    `I'd like to ${match ? "bring this to" : "bring that experience to"} ${ctx.company.name}${ctx.company.product ? ` and work on ${ctx.company.product}` : ""}.`,
     ``,
     `Thank you for your time. I'd welcome the chance to talk.`,
     ``,

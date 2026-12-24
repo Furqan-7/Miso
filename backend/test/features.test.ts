@@ -437,6 +437,60 @@ describe("how often a company replies", () => {
   });
 });
 
+describe("a job goes by the name people would say", () => {
+  const HIRING = { title: "Engineering roles (hiring)", description: "We make billing software with React." };
+  const LISTED = { title: "Senior Frontend Engineers (m/w/d) - Berlin [R14418]", description: "You know React and TypeScript." };
+
+  it("in emails, whether or not the post names a job", async () => {
+    const user = await candidate();
+    const write = async (post: object) => {
+      const riya = await person();
+      const { id } = await job(riya.companyId, riya.company.name, post);
+      const res = await user.agent.post("/api/outreach/drafts").send({ contactId: riya.id, jobId: id });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      return { ...res.body.message, company: riya.company.name } as { subject: string; body: string; evidence: { status: string }[]; company: string };
+    };
+    const open = await write(HIRING);
+    expect(open.body).toContain(`I saw that ${open.company} is hiring`);
+    expect(open.body).toContain("considered for an internship or junior role");
+    expect(`${open.subject} ${open.body}`).not.toMatch(/roles|\(hiring\)/);
+    const named = await write(LISTED);
+    expect(named.body).toContain(`I saw the Senior Frontend Engineer opening at ${named.company}`);
+    expect(`${named.subject} ${named.body}`).not.toMatch(/m\/w\/d|Berlin|R14418|Engineers/);
+    for (const m of [open, named]) expect(m.evidence.filter((e) => e.status === "not_found")).toEqual([]);
+  });
+
+  it("the AI is told what to call it", async () => {
+    const user = await candidate();
+    await user.agent.put("/api/profile").send({ experienceLevel: "experienced" }).expect(200);
+    const prompts: string[] = [];
+    ai.answer = (_task, prompt) => (prompts.push(prompt), null);
+    const riya = await person();
+    for (const post of [HIRING, LISTED]) {
+      const { id } = await job(riya.companyId, riya.company.name, post);
+      expect((await user.agent.post("/api/outreach/generate").send({ kind: "cover_letter", contactId: riya.id, jobId: id })).status).toBe(201);
+    }
+    expect(prompts[0]).toContain('"sayItAs":null');
+    expect(prompts[0]).toContain("The sender is looking for an engineering role.");
+    expect(prompts[1]).toContain('"sayItAs":"Senior Frontend Engineer"');
+    expect(prompts[1]).not.toContain("The sender is looking for");
+  });
+
+  it("on the public profile and on the page for a company", async () => {
+    const user = await candidate();
+    await user.agent.put("/api/profile").send({ publicVisible: true });
+    const slug = (await user.agent.get("/api/auth/me")).body.user.publicSlug;
+    const { companyId, company } = await person();
+    const [open, named] = [await job(companyId, company.name, HIRING), await job(companyId, company.name, LISTED)];
+    const shown = async (id: string) => (await request(app).get(`/api/public/${slug}?for=${id}`)).body.tailoredFor;
+    expect(await shown(open.id)).toBe(company.name);
+    expect(await shown(named.id)).toBe(`Senior Frontend Engineer at ${company.name}`);
+    const page = async (jobId: string) => (await user.agent.post("/api/proof").send({ companyId, jobId })).body.page.content.noticed;
+    expect(await page(open.id)).toBe("You're hiring, and your post mentions React.");
+    expect(await page(named.id)).toBe("Your Senior Frontend Engineer post asks for React and TypeScript.");
+  });
+});
+
 describe("a page made for one company", () => {
   const IDEA = { headline: "Faster refunds for Tidewater", noticed: "Your site says you sell payment software for clinics.", idea: "You could show patients where their refund is. I could build a small status page with React and Svelte. 85% of patients ask about it. It would save your support team questions.", steps: ["List the refund states", "Build the page", "Cut tickets by 40%"] };
 

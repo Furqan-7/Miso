@@ -1,3 +1,5 @@
+import { roleInWords } from "./roleNames";
+import { possessive } from "./safeText";
 import { extractSkills } from "./skills";
 import type { EmailContext } from "./templates";
 
@@ -48,16 +50,16 @@ export function collectSources(ctx: EmailContext): SourceLine[] {
   const interns = (s.experience ?? []).filter((e) => /intern/i.test(e.title)).length;
   add("resume", "Your resume", [`${s.projects.length} projects`, `${interns} internships`, `${(s.experience ?? []).length} jobs`, `${s.yearsExperience ?? 0} years of experience`, `${Math.floor(s.yearsExperience ?? 0)} years`].join(", "));
   add("profile", "When you're free", s.availability);
-  if (ctx.applied) add("profile", "Your application", `I applied for ${ctx.job?.title ?? "the role"} at ${ctx.company.name}`);
+  if (ctx.applied) add("profile", "Your application", `I applied for ${roleInWords(ctx.job, ctx.sender, ctx.company.name).role} at ${ctx.company.name}`);
   if (ctx.intro) add("profile", "Your introduction", `${ctx.intro} suggested I write`);
   if (ctx.proof) add("profile", "Your page for this company", ctx.proof.title, ctx.proof.url);
   const c = ctx.company;
   add("company", `About ${c.name}`, sentences([c.name, c.product, c.description, c.industry]), c.website);
-  add("company", `${c.name}'s tech stack`, (c.techStack ?? []).join(", "));
+  add("company", `${possessive(c.name)} tech stack`, (c.techStack ?? []).join(", "));
   for (const n of c.recentNews ?? []) add("news", "News", n.title, n.url);
   if (ctx.job) add("job", "The job post", sentences([ctx.job.title, ctx.job.description]), ctx.job.url);
   add("person", ctx.recipient.name, [ctx.recipient.name, ctx.recipient.title].filter(Boolean).join(", "));
-  for (const p of ctx.recipient.recentPosts ?? []) add("post", `${ctx.recipient.name}'s post`, p.title, p.url);
+  for (const p of ctx.recipient.recentPosts ?? []) add("post", `${possessive(ctx.recipient.name)} post`, p.title, p.url);
   for (const f of ctx.facts ?? []) add("profile", "What you told us", f);
   if (ctx.previous) add("profile", "Your first email", `${ctx.previous.subject}. ${ctx.previous.body}`);
   if (ctx.received) add("person", "What they wrote", ctx.received);
@@ -155,7 +157,8 @@ export function checkSentence(sentence: string, ctx: EmailContext, sources: Sour
   const quotes = [...bare.matchAll(/["“]([^"”]{4,160})["”]/g)].map((m) => m[1]);
   const plain = bare.replace(/["“][^"”]{4,160}["”]/g, " ");
   const claims: string[] = [];
-  const nameless = hideNames(plain, [company, ctx.job?.title, ctx.recipient.name, ctx.sender.name, ctx.intro]);
+  const job = roleInWords(ctx.job, ctx.sender, company).name;
+  const nameless = hideNames(plain, [company, ctx.job?.title, job, ctx.recipient.name, ctx.sender.name, ctx.intro]);
 
   for (const q of quotes) {
     claims.push(q);
@@ -195,13 +198,13 @@ export function checkSentence(sentence: string, ctx: EmailContext, sources: Sour
   const names = [...plain.matchAll(/(?<=[\p{L}\d,;:)'’–—-]\s)\p{Lu}[\p{L}\d&+#.'’-]*/gu)].map((m) => ({ word: m[0].replace(/[.'’-]+$|['’]s$/g, ""), index: m.index }));
   for (const n of names) {
     if (n.word.length < 2 || COMMON_CAPS.has(n.word) || hasWord(known, n.word) || extractSkills(` ${n.word} `).length) continue;
-    // Company and person names are known even when their page says nothing
-    if ([company, ctx.recipient.name, ctx.sender.name].some((k) => hasWord(norm(k), n.word))) continue;
+    // Company and person names are known even when their page says nothing, and so is what we call the job
+    if ([company, job, ctx.recipient.name, ctx.sender.name].some((k) => k && hasWord(norm(k), n.word))) continue;
     claims.push(n.word);
     problems.push(`"${n.word}" isn't in your resume or anything we saved`);
   }
-  const job = plain.match(EMPLOYED);
-  if (job && !hasWord(text(MINE), job[1].trim().split(/\s+/)[0])) problems.push(`Your resume doesn't mention working at ${job[1].trim()}`);
+  const employer = plain.match(EMPLOYED)?.[1].trim();
+  if (employer && !hasWord(text(MINE), employer.split(/\s+/)[0])) problems.push(`Your resume doesn't mention working at ${employer}`);
 
   for (const r of RELATION) {
     if (!r.re.test(plain)) continue;

@@ -1,4 +1,4 @@
-import { OPEN_MESSAGE_STATUSES, classifyTitle } from "shared";
+import { OPEN_MESSAGE_STATUSES, classifyTitle, possessive } from "shared";
 import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { db, schema } from "db";
 import { conflict, notFound } from "../lib/errors";
@@ -66,7 +66,7 @@ export async function editContact(userId: string, contactId: string, edits: Cont
     if (!moved) return { contact, toApprove: 0 };
     const waiting = and(eq(schema.messages.userId, userId), eq(schema.messages.contactId, contact.id), inArray(schema.messages.status, [...OPEN_MESSAGE_STATUSES]));
     // A follow-up continues a conversation the new address never saw
-    await tx.update(schema.messages).set({ status: "cancelled", error: `${contact.name}'s address changed`, holdReasons: [] }).where(and(waiting, gt(schema.messages.step, 0), eq(schema.messages.kind, "followup")));
+    await tx.update(schema.messages).set({ status: "cancelled", error: `${possessive(contact.name)} address changed`, holdReasons: [] }).where(and(waiting, gt(schema.messages.step, 0), eq(schema.messages.kind, "followup")));
     const changed = await tx.update(schema.messages).set({ toEmail: email, status: "pending_approval", approvedAt: null, approvedBy: null, confirmed: [], holdReasons: [] }).where(and(waiting, eq(schema.messages.kind, "cold"))).returning({ id: schema.messages.id });
     return { contact, toApprove: changed.length };
   });
