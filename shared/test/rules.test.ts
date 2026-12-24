@@ -14,8 +14,11 @@ import {
   classifyReplyHeuristic,
   SURE_ENOUGH,
   cleanPersonName,
+  detectRequiredYears,
   detectScam,
+  detectWorkMode,
   effectiveDailyLimit,
+  extractSkills,
   gateChecklist,
   greetingMatches,
   greetingName,
@@ -30,17 +33,20 @@ import {
   parseConnections,
   parseReturnDate,
   pickTimezone,
+  readTitle,
   removeSentences,
   replyScore,
   sameCompany,
   sameFacts,
   scoreJob,
+  singleLine,
   splitSentences,
   tailorResume,
   templateEmail,
   TONES,
   troublingNews,
   usableNews,
+  workModeFromText,
   type EmailContext,
   type GateInput,
   type JobForMatching,
@@ -97,6 +103,67 @@ describe("time zones", () => {
   });
 });
 
+describe("where the work happens", () => {
+  it.each([
+    ["Remote", "remote"],
+    ["San Francisco, CA or Remote (US)", "remote"],
+    ["Hybrid - San Francisco; Remote - US", "remote"],
+    ["Anywhere", "remote"],
+    ["HYBRID (Berlin)", "hybrid"],
+    ["Bay Area, ONSITE (hybrid: remote most of the week)", "hybrid"],
+    ["Fort Myers, FL (mostly in person, some remote)", "hybrid"],
+    ["Hybrid (remote/office)", "hybrid"],
+    ["ONSITE+PART REMOTE", "hybrid"],
+    ["New York (remote only for exceptional candidates)", "hybrid"],
+    ["ONSITE (in person, not remote)", "onsite"],
+    ["Distributed Systems Engineer", null],
+    ["Hybrid Cloud Engineer", null],
+    ["Director, Worldwide Sales", null],
+    ["Bengaluru", null],
+  ])("the line %s → %s", (line, mode) => expect(detectWorkMode(line)).toBe(mode));
+
+  it.each([
+    ["This is a fully remote position.", "remote"],
+    ["This role can be held from one of our US hubs or remotely in the United States.", "remote"],
+    ["Perks\n- Fully Remote\n- Equity", "remote"],
+    ["This is a hybrid role with 3 in-office days per week.", "hybrid"],
+    ["You will work from our Chicago office three (3) days per week.", "hybrid"],
+    ["We expect all staff to be in one of our offices at least 25% of the time.", "hybrid"],
+    ["While we are a remote-first company, this role is office based 2–3 days per week.", "hybrid"],
+    ["This role is expected to be in office 5 days per week.", "onsite"],
+    ["This is not a remote role.", "onsite"],
+    ["You will build distributed systems.", null],
+    ["Design together in real time from anywhere in the world.", null],
+    ["We make it easy for any business anywhere to sell online.", null],
+    ["You get a work from home budget and up to 8 weeks of work from anywhere a year.", null],
+    ["You will run remote monitoring for customers, and on-site interviews.", null],
+    ["Experience with hybrid cloud and remote teams.", null],
+  ])("the text “%s” → %s", (text, mode) => expect(workModeFromText(text)).toBe(mode));
+});
+
+describe("years of experience asked for", () => {
+  it.each([
+    ["3+ years of experience with Go", 3],
+    ["• 5+ years of hands-on, full-stack development experience", 5],
+    ["5–8 years of full sales cycle or account management experience", 5],
+    ["2–12+ years of industry software engineering experience", 2],
+    ["6+ years in a technical role", 6],
+    ["10+ years' experience", 10],
+    ["At least five years building production systems", 5],
+    ["This is a Staff level role, so we typically target 10+ years in software", 10],
+    ["We're looking for senior engineers (8+ years) who ship.", 8],
+    ["12+ years of customer success experience with 3-5 years of people management experience", 12],
+    ["Experience: 2 years", 2],
+    ["Up to 2 years of experience", 0],
+    ["At least 2 years of university education", null],
+    ["Building on more than 25 years of experience running enterprise technology, we help customers.", null],
+    ["Our team was formed 15+ years ago.", null],
+    ["Over the past 5 years, we have worked with 90 customers.", null],
+    ["A four-year degree and a 4 year vesting schedule", null],
+    ["Two-year programme with four rotations", null],
+  ])("%s → %s", (text, years) => expect(detectRequiredYears(text)).toBe(years));
+});
+
 describe("who can take a job", () => {
   const cases: [string | null, string, boolean][] = [
     ["Remote (USA)", "", false],
@@ -118,8 +185,90 @@ describe("who can take a job", () => {
     ["Berlin", "We offer visa sponsorship.", false],
     ["New York, London, Bangalore", "", true],
     [null, "US citizens only.", false],
+    // Every place in the line counts
+    ["Remote, Canada; Remote, India; Remote, United States", "", true],
+    ["San Francisco, Seattle, Remote in the US", "", false],
+    ["Chicago, Atlanta, US-Remote", "", false],
+    ["Remote - California, US", "", false],
+    ["Remote (West Coast)", "", false],
+    // Places people rarely write out
+    ["Remote, AMER", "", false],
+    ["Remote, KSA", "", false],
+    ["Remote, Oceania", "", false],
+    ["Remote, APAC", "", true],
+    ["Remote, Southeast Asia", "", false],
+    ["Remote, DACH", "", false],
+    ["CDMX", "", false],
+    // An office address next to "Remote" isn't a limit
+    ["Athens, Greece / REMOTE", "", true],
+    ["San Francisco / Singapore / REMOTE", "", true],
+    ["Remote, Singapore", "", false],
+    ["REMOTE (US or anywhere)", "", true],
+    ["REMOTE (US-based preferred)", "", true],
+    ["Remote (US time zones)", "", true],
+    // Sentences about pay or about some of the applicants limit nobody
+    ["Remote, India; Remote, United States", "The base salary range for this role is currently for residents of the United States only.", true],
+    ["Remote (Worldwide)", "For candidates located in California and New York, the starting base pay is $20 an hour.", true],
+    ["Remote", "Strong preference for candidates based in New York.", true],
+    ["Remote", "Work together in real time from anywhere in the world.", true],
+    // Sentences that do say who may apply
+    ["Remote", "This is a remote role, open to candidates in the United States, Canada and the United Kingdom.", false],
+    ["Remote", "Open to candidates within the United States only.", false],
+    ["Remote", "This position is 100% remote and will be based in Australia (Sydney or Melbourne).", false],
+    ["Remote", "Fellows need to have work authorization in the UK, the US or Canada.", false],
+    ["Remote", "This role is based in Dublin, with travel to customers across India.", true],
+    ["Dublin", "This role is based in Dublin, with travel to customers across India.", false],
+    ["Asia", "This is a fully remote position, open to candidates residing anywhere in India.", true],
+    ["Remote", "This role is open to candidates based in European time zones.", false],
+    // "Outside the US" is the opposite of "in the US"
+    ["Remote", "We're looking for a video editor based outside the US.", true],
+    ["Remote", "We can't hire candidates based outside the US.", false],
+    ["Remote (anywhere except India)", "", false],
+    // When only the text says "remote", the place in the line is still the place
+    ["Berlin, Germany", "All of our roles are remote.", false],
+    ["Bangalore, India", "All of our roles are remote.", true],
   ];
   it.each(cases)("%s %s → %s", (loc, desc, ok) => expect(checkEligibility(prefs, job(loc, desc)).ok).toBe(ok));
+
+  it.each([
+    ["Remote, Canada; Remote, United States", "The base salary range is for residents of the United States only.", "CA", true],
+    ["US-Remote; US-Chicago; CA-Toronto; CA-Remote", "", "CA", true],
+    ["New York City, Toronto, Chicago, EMEA, or Remote", "", "US", true],
+    ["Toronto, CA", "", "US", false],
+    ["Toronto, CA", "", "CA", true],
+    ["Dublin or Germany (Berlin or Remote)", "", "IE", true],
+    ["Remote, Europe", "This role is open to candidates based in North America or Europe time zones.", "US", true],
+    ["Remote", "This role is open to candidates based in European time zones.", "NG", true],
+    ["Remote", "Fully remote (outside the US).", "US", false],
+    ["Remote (USA, Canada, USA timezones)", "", "BR", true],
+    ["Yerevan", "", "AM", true],
+    ["Remote (Georgia)", "", "GE", true],
+    ["New South Wales, Australia", "", "GB", false],
+    ["London, UK; San Francisco, CA", "This role is based in our UK or San Francisco office.", "GB", true],
+  ])("%s %s for %s → %s", (loc, desc, country, ok) => expect(checkEligibility({ ...prefs, workCountries: [country] }, job(loc, desc)).ok).toBe(ok));
+
+  it("says what to check when a remote job only names places elsewhere", () => {
+    const note = (loc: string, desc = "") => checkEligibility(prefs, job(loc, desc, { remote: true })).headsUp;
+    expect(note("Athens, Greece / REMOTE")).toBe("Remote, but they only name places in Greece. Check that they hire in India.");
+    expect(note("San Francisco, CA")).toMatch(/only name places in the US/);
+    expect(note("Remote (US time zones)")).toBe("They ask for US working hours.");
+    for (const open of ["Remote", "Bengaluru, India", "Remote (Worldwide)", "San Francisco or Remote (Worldwide)", "Remote, APAC"]) expect(note(open), open).toBeUndefined();
+    // It's a hint, not a refusal: the job stays in the list, a little lower
+    const me: ProfileForMatching = { skills: ["Go"], targetRoles: ["backend"], experienceLevel: "experienced", yearsExperience: 6, preferences: prefs, projects: [] };
+    const at = (loc: string) => scoreJob(me, job(loc, "Go", { title: "Backend Engineer", remote: true }));
+    expect(at("Remote (San Francisco)")).toMatchObject({ eligible: true, headsUp: expect.stringMatching(/Check that they hire in India/) });
+    expect(at("Remote (San Francisco)").score).toBeLessThan(at("Remote").score);
+  });
+
+  it.each([
+    ["Visa sponsorship is not available for this role.", false],
+    ["Sponsorship: no", false],
+    ["We do sponsor visas!", true],
+    ["Visa sponsorship is not guaranteed.", null],
+  ])("visa: %s → %s", (desc, sponsors) => {
+    const mover = { ...prefs, relocate: true };
+    expect(checkEligibility(mover, job("Berlin", desc)).ok).toBe(sponsors !== false);
+  });
 
   it("lets people who would move apply abroad, unless the company refuses to sponsor", () => {
     const mover = { ...prefs, relocate: true };
@@ -135,6 +284,13 @@ describe("who can take a job", () => {
     expect(checkEligibility({ ...prefs, workCountries: ["MX"] }, job("Santa Fe, New Mexico")).ok).toBe(false);
   });
 
+  it("doesn't take a common title for a senior one", () => {
+    const fresher: ProfileForMatching = { skills: ["Go"], targetRoles: ["product", "sde"], experienceLevel: "fresher", yearsExperience: 0, preferences: prefs, projects: [] };
+    const seniority = (title: string) => scoreJob(fresher, job("Remote", "", { title })).breakdown.seniority;
+    for (const title of ["Product Manager", "Member of Technical Staff", "Lead Generation Engineer"]) expect(seniority(title), title).toBeGreaterThan(0);
+    for (const title of ["Senior Product Manager", "Staff Engineer", "Engineering Manager", "Tech Lead"]) expect(seniority(title), title).toBe(0);
+  });
+
   it("caps the score of a job that isn't open to the user and says why", () => {
     const me: ProfileForMatching = { skills: ["Go", "Kafka", "Kubernetes"], targetRoles: ["backend"], experienceLevel: "experienced", yearsExperience: 6, preferences: prefs, projects: [] };
     const r = scoreJob(me, job("Remote (USA)", "Go, Kafka and Kubernetes. 5+ years of experience.", { title: "Backend Engineer", remote: true }));
@@ -146,6 +302,142 @@ describe("who can take a job", () => {
   it("knows both names of a city", () => {
     expect(cityMatches("Bangalore", "Bengaluru, India")).toBe(true);
     expect(cityMatches("Pune", "Puneet Labs")).toBe(false);
+  });
+});
+
+describe("skills a posting asks for", () => {
+  it.each<[string, string[], string[]]>([
+    // [text, skills it asks for, skills it doesn't]
+    ["You'll shape our go-to-market motion and go beyond the brief", [], ["Go"]],
+    ["Services in Go and Rust", ["Go", "Rust"], []],
+    ["golang, postgres and k8s", ["Go", "PostgreSQL", "Kubernetes"], []],
+    ["Able to react quickly when priorities change", [], ["React"]],
+    ["html, css, react", ["HTML", "CSS", "React"], []],
+    ["We move money on fiat and stablecoin payment rails", [], ["Rails"]],
+    ["Our stack: Rails, Typescript, Javascript", ["Rails", "TypeScript", "JavaScript"], []],
+    ["Weekly RAG status reports to the board", [], ["RAG"]],
+    ["You have shipped a RAG pipeline", ["RAG"], []],
+    ["Cards from Visa, Mastercard and American Express", [], ["Express"]],
+    ["You will graduate in Spring 2027", [], ["Spring"]],
+    ["Knowledge of the DSA and GDPR", [], ["Data Structures"]],
+    ["Strong DSA and system design", ["Data Structures", "System Design"], []],
+    ["We use Claude to write meeting notes", [], ["LLMs"]],
+    ["Built agents on the Claude API", ["LLMs"], []],
+    ["See github.com/acme for what we build", [], ["Git"]],
+    ["A background in machine learning", ["Machine Learning"], []],
+  ])("%s", (text, has, hasNot) => {
+    const found = extractSkills(text);
+    expect(found).toEqual(expect.arrayContaining(has));
+    expect(found.filter((s) => hasNot.includes(s))).toEqual([]);
+  });
+  it("doesn't take a company's own name for a skill", () => {
+    const text = "Figma is a design tool. Work with React.";
+    expect(extractSkills(text)).toContain("Figma");
+    expect(extractSkills(text, "Figma")).toEqual(["React"]);
+  });
+});
+
+describe("what a title says", () => {
+  it.each([
+    ["Software Engineer, Accounting Platform", "build", ["sde", "backend"]],
+    ["Staff Engineer", "build", ["sde"]],
+    ["Member of Technical Staff", "build", ["sde"]],
+    ["Forward Deployed Engineer", "build", ["sde"]],
+    ["Backend Engineer, Payments", "build", ["sde", "backend"]],
+    ["Site Reliability Engineer", "build", ["devops"]],
+    ["Applied Scientist Intern", "build", ["ml_engineer"]],
+    ["MERN Stack Intern", "build", ["fullstack"]],
+    ["Design Engineer", "build", ["frontend", "designer"]],
+    ["Senior Product Designer, Billing", "design", ["designer"]],
+    ["Interior Designer", null, []],
+    ["Product Lead, Payments", "product", ["product"]],
+    ["Head of Product", "product", ["product"]],
+    ["Accounting Manager, Infrastructure", "other", []],
+    ["Counsel, AI Infrastructure", "other", []],
+    ["Recruiter, Applied AI", "other", []],
+    ["Engineering Recruiter", "other", []],
+    ["Technical Program Manager, Cloud", "other", []],
+    ["Developer Advocate", "other", []],
+    ["Head of AI Policy", "other", []],
+    ["Commission-only Closer", "other", []],
+    ["Appointment Setter (AI product)", "other", []],
+    ["Mechanical Engineer", "other", []],
+    ["Sales Engineer", "other", []],
+    ["Hiring post", null, []],
+  ])("%s", (title, work, roles) => {
+    const t = readTitle(title);
+    expect([t.work, [...t.roles].sort()]).toEqual([work, [...roles].sort()]);
+  });
+  it.each([
+    ["Engineering Manager, Growth", true, "senior"],
+    ["Manager, Software Engineering - Billing", true, "senior"],
+    ["Director of Engineering", true, "top"],
+    ["Principal Engineer", false, "top"],
+    ["CTO", true, "top"],
+    ["Head of AI", true, "top"],
+    ["VP of Data Platform", true, "top"],
+    ["Lead Engineer", false, "senior"],
+    ["Associate Software Engineer", false, "junior"],
+    ["Associate Director, Design", true, "top"],
+    ["Software Engineer, Manager Tools", false, "senior"],
+    ["Software Engineer", false, null],
+  ])("%s: leads people %s, level %s", (title, manages, level) => {
+    expect(readTitle(title)).toMatchObject({ manages, level });
+  });
+});
+
+describe("match score", () => {
+  const dev: ProfileForMatching = {
+    skills: ["Python", "Kubernetes", "AWS", "Terraform"],
+    targetRoles: ["devops"],
+    experienceLevel: "experienced",
+    yearsExperience: 4,
+    projects: [],
+    preferences: { workModes: ["remote"], cities: [], companySizes: [], industries: [], employmentTypes: [] },
+  };
+  const STACK = "We run Python on Kubernetes and AWS with Terraform. Remote.";
+  const score = (title: string, description = STACK, p: Partial<ProfileForMatching> = {}, tags?: string[]) => scoreJob({ ...dev, ...p }, { title, company: "Acme", description, tags });
+
+  it("keeps another profession below what campaigns and the dashboard take, whatever words it shares", () => {
+    const r = score("Accounting Manager, Infrastructure");
+    expect(r.score).toBeLessThan(40);
+    expect(r.reasons[0]).toBe("Not one of the roles you're looking for");
+    expect(score("Site Reliability Engineer").score).toBeGreaterThanOrEqual(75);
+  });
+  it("gives neighbouring kinds of engineering some credit, and leading people less", () => {
+    const [own, near, lead] = ["Platform Engineer", "Security Engineer", "Engineering Manager"].map((t) => score(t).breakdown.role);
+    expect(own).toBeGreaterThan(near);
+    expect(near).toBeGreaterThan(lead);
+    expect(lead).toBeGreaterThan(0);
+  });
+  it("doesn't recommend jobs far above somebody's experience", () => {
+    expect(score("Principal Platform Engineer").score).toBeLessThan(60);
+    expect(score("Principal Platform Engineer", STACK, { yearsExperience: 9 }).score).toBeGreaterThanOrEqual(75);
+    const asks = score("Platform Engineer", `${STACK} You have 8+ years of experience.`);
+    expect(asks.score).toBeLessThan(60);
+    expect(asks.reasons).toContain("They ask for 8+ years of experience");
+    const fresher = { experienceLevel: "fresher" as const, yearsExperience: 0 };
+    expect(score("Senior Platform Engineer", STACK, fresher).score).toBeLessThan(60);
+    expect(score("Platform Engineer", STACK, fresher).score).toBeGreaterThanOrEqual(60);
+  });
+  it("says 'entry level' only when the posting does", () => {
+    const open = (title: string, description = STACK) => score(title, description, { experienceLevel: "fresher", yearsExperience: 0 }).reasons.includes("Open to freshers / entry level");
+    expect(open("DevOps Intern")).toBe(true);
+    expect(open("DevOps Engineer", `This is an entry-level role. ${STACK}`)).toBe(true);
+    expect(open("DevOps Engineer", `If you are an intern or a new grad, please don't apply here. ${STACK}`)).toBe(false);
+    expect(open("DevOps Engineer", `You work with our associates and graduates. ${STACK}`)).toBe(false);
+    expect(open("Associate Infrastructure Engineer", `${STACK} You have 4+ years of experience.`)).toBe(false);
+  });
+  it("doesn't count years of managing people as years of doing the work", () => {
+    expect(score("DevOps Engineer", `${STACK} 3+ years of people management experience.`).reasons.join()).not.toContain("You meet");
+    expect(score("DevOps Engineer", `${STACK} 3+ years of experience with cloud systems.`).reasons).toContain("You meet the 3+ years requirement");
+  });
+  it("doesn't list a department or a number from the feed as a missing skill", () => {
+    const r = score("DevOps Engineer", STACK, {}, ["8570 Consumer Network - Eng", "thread:123", "Ansible Tower", "kubernetes"]);
+    expect(r.missingSkills).toEqual([]);
+    expect(r.matchedSkills).toContain("Kubernetes");
+    // …but a tag the user lists too is a match, even if we've never heard of the tool
+    expect(score("DevOps Engineer", STACK, { skills: [...dev.skills, "Ansible Tower"] }, ["ansible tower"]).matchedSkills).toContain("Ansible Tower");
   });
 });
 
@@ -434,6 +726,11 @@ describe("names and addresses", () => {
     expect(cleanPersonName("Jane\nDoe")).toBe("Jane Doe");
     expect(greetingName("J. Doe")).toBeNull();
     expect(greetingName("DR. JANE DOE")).toBe("Jane");
+  });
+  it("takes out characters nobody can see, and keeps the ones a script or an emoji needs", () => {
+    expect(singleLine("Kuber\u00adnetes\u200b Engi\u2060neer\u202e\ufeff")).toBe("Kubernetes Engineer");
+    expect(singleLine("Full\u00a0Stack\u202fEngineer")).toBe("Full Stack Engineer");
+    expect(singleLine("क्\u200dष 👩\u200d💻")).toBe("क्\u200dष 👩\u200d💻");
   });
   it("checks greetings against the person", () => {
     expect(greetingMatches("Hi Sam,\n\nx", "Samuel Lee")).toBe("match");

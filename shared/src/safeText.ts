@@ -1,8 +1,11 @@
 /** Names and addresses come from web pages, extensions and other users: clean them before they reach an email. */
 
+/** Soft hyphens, zero-width characters and direction marks come along from web pages. No search finds a word that holds one, and some make text read differently from what it says. Fixed spaces become plain ones. */
+export const visible = (s: string) => s.replace(/[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, "").replace(/[\u00a0\u2007\u202f]/g, " ");
+
 /** One line, no control characters. Everything that goes into an email header passes through this. */
 export function singleLine(s: string, max = 200): string {
-  return s
+  return visible(s)
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()

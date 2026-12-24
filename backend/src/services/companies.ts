@@ -51,6 +51,10 @@ export function companyDomain(urlOrHost: string | null | undefined, companyName 
   // acme.notion.site is a page on Notion, although every such page counts as a site of its own
   const host = [main, getDomain(address)].find((d) => d && SHARED_HOSTS.has(d));
   if (host && compact(companyName) !== host.split(".")[0]) return null;
+  // careersatacme.com or acmejobs.com only lists openings: nobody has an email address there
+  const label = main.split(".")[0].replace(/[^a-z0-9]/g, "");
+  const name = compact(companyName);
+  if (name && label !== name && label.includes(name) && /^(?:careers?|jobs?|hiring|recruiting|workat)|(?:careers?|jobs?|hiring|recruiting)$/.test(label)) return null;
   return main;
 }
 

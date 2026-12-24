@@ -1,154 +1,276 @@
+import { COUNTRIES, REGIONS } from "./countries";
 import type { JobForMatching, Preferences, WorkMode } from "./types";
 
-export function detectWorkMode(text: string): WorkMode | null {
-  if (/\bhybrid\b/i.test(text)) return "hybrid";
-  if (/\b(remote|work from home|wfh|anywhere|distributed)\b/i.test(text)) return "remote";
-  if (/\b(on[- ]?site|in[- ]office|in office)\b/i.test(text)) return "onsite";
-  return null;
+// ---- Where the work happens
+
+/** "In person, not remote" says the opposite of "remote". */
+const NOT_REMOTE = /\b(?:not|no|non|never|isn['’]t|aren['’]t|can['’]t|cannot|unable)[\s-]+(?:(?:a|an|be|is|to|for|as|fully|currently|available|open|offer(?:ed|ing)?|support(?:ed|ing)?|consider(?:ed|ing)?|accept(?:ed|ing)?|done|eligible)\s+){0,4}remote(?:ly)?\b|\bremote(?:\s+(?:work|option|candidate|applicant|application)s?)?\s+(?:is|are|will|can)\s?(?:not|n['’]t)\b|\bremote\s*[:=]\s*no\b/gi;
+/** "Some remote", "2 days remote", "hybrid (remote/office)": only part of the week at home. */
+const PARTLY_REMOTE = /\b(?:part|partly|partially|partial|semi|some|occasional(?:ly)?|mostly|limited|potentially|possibly|hybrid)[\s-]+remote(?:ly)?\b|\bhybrid\s*\([^)]*\bremote\b[^)]*\)|\bremote(?:ly)?[\s-]+(?:most|some|part)\b|\bremote(?:ly)?\b[^,;|()]{0,30}\bexceptional\b|\bremote(?:ly)?\s+\d\s*(?:(?:-|–|to)\s*\d\s*)?(?:x|days?)\b|\b\d\s*(?:(?:-|–|to)\s*\d\s*)?days?\s*(?:\/|a|per)?\s*(?:week\s*)?(?:remote(?:ly)?|from home|wfh)\b/gi;
+const REMOTE = /\b(?:remote(?:ly)?|anywhere|work from home|wfh|fully distributed)\b|(?:^|[;,|(/])\s*(?:worldwide|global|distributed)\s*(?:$|[;,|)/])/i;
+/** "Hybrid cloud engineer" says nothing about the office. */
+const HYBRID = /\bhybrid\b(?![\s-]+(?:cloud|apps?|mobile|search|infrastructure|integration|it|vehicles?|data|ai|workloads?|retrieval|electric|rocket|aircraft)\b)/i;
+const ONSITE = /\b(?:on[- ]?site|in[- ](?:the[- ])?office|in[- ]person|office[- ]based)\b/i;
+
+/** Work mode from a short line: a location or a title. A whole description needs `workModeFromText`. */
+export function detectWorkMode(line: string): WorkMode | null {
+  const t = line.replace(NOT_REMOTE, " onsite ").replace(PARTLY_REMOTE, " hybrid ");
+  return REMOTE.test(t) ? "remote" : HYBRID.test(t) ? "hybrid" : ONSITE.test(t) ? "onsite" : null;
 }
 
+const JOB = "(?:role|position|job|opportunity|internship)s?";
+/** After "remote", so "this role is key to remote monitoring" doesn't count. */
+const ENDS = "(?=\\s*(?:[.,;:)(!/•–-]|$|(?:within|in|from|across|and|or|but|with|anywhere|if|for|only|based|applicants?|candidates?)\\b))";
+/** What a description says about the job itself, clearest first. */
+const MODE_TEXT: [WorkMode, RegExp][] = [
+  ["remote", /#LI-Remote\b/i],
+  ["hybrid", /#LI-Hybrid\b/i],
+  ["onsite", /#LI-On-?site\b/i],
+  ["remote", new RegExp(`\\b(?:fully |100% |entirely |completely )?remote ${JOB}\\b|\\b${JOB}\\b[^.\\n]{0,50}\\b(?:is|are|can be|may be|will be|also)\\b[^.\\n]{0,70}?(?<!\\b(?:our|their|your|of|managing|supporting|leading) )\\bremote(?:ly)?${ENDS}`, "i")],
+  ["remote", /(?:^|\n)\s*[-•*]?\s*(?:fully |100% )?remote\s*(?:$|\n)|\blocation\s*:[^.\n]{0,40}\bremote\b|\bremote work\b[^.\n]{0,40}\b(?:is|are)\b[^.\n]{0,20}\b(?:supported|possible|available|welcome|an option|ok(?:ay)?|fine)\b/i],
+  ["onsite", /\b(?:5|five)\b(?:\s*\(5\))?\s*days?\b[^.\n]{0,12}\bweek\b[^.\n]{0,30}\b(?:office|on-?site|in[- ]person)\b|\b(?:office|on-?site|in[- ]person)\b[^.\n]{0,40}\b(?:5|five)\b(?:\s*\(5\))?\s*days?\b[^.\n]{0,12}\bweek\b/i],
+  ["hybrid", new RegExp(`\\bhybrid(?:,? (?:in-office|office|remote))? (?:${JOB}|work(?:ing|place)?|schedule|basis|policy)\\b|\\b(?:2|3|4|two|three|four)\\b[^.\\n]{0,24}\\bdays?\\b[^.\\n]{0,24}\\bweek\\b[^.\\n]{0,40}\\b(?:office|on-?site|in[- ]person|hub|HQ)\\b|\\b(?:office|on-?site|in[- ]person|hub|HQ)\\b[^.\\n]{0,70}\\b(?:2|3|4|two|three|four)\\b[^.\\n]{0,8}(?:\\bdays?\\b|x\\b)[^.\\n]{0,12}\\bweek\\b|\\boffices?\\b[^.\\n]{0,30}\\b\\d{2}% of (?:the|your) time\\b`, "i")],
+  ["onsite", new RegExp(`\\b(?:on[- ]?site|in[- ]office|in[- ]person|office-based) ${JOB}\\b|\\b${JOB}\\b[^.\\n]{0,20}\\b(?:is|will be|requires)\\b[^.\\n]{0,24}\\b(?:on[- ]?site|in[- ](?:the[- ])?office|in[- ]person)\\b(?!\\s+(?:interview|meeting|onboarding|event|visit)s?)`, "i")],
+  ["remote", /\b(?:remote[- ]first|all[- ]remote|fully[- ]remote|fully[- ]distributed)\b[^.\n]{0,30}\b(?:company|team|organi[sz]ation|startup)\b|\bwork(?:ing)? (?:fully )?remotely (?:from|in|within)\b/i],
+];
+
 /**
- * Country code → how it's written in job posts, plus its main tech cities, its states, and state codes after a
- * comma ("Bellevue, WA"). Codes that also mean a country or an Indian state are left out: "Madurai, TN" isn't Tennessee.
+ * Work mode from a description. Only statements about the job count: "distributed systems", "customers anywhere in
+ * the world" or a "work from home budget" say nothing about where this job is done. Null when it isn't said.
  */
-const COUNTRIES: Record<string, { name: string; re: RegExp; cities?: RegExp; states?: RegExp; codes?: RegExp }> = {
-  IN: { name: "India", re: /\bindia\b|\bpan[- ]india\b/i, cities: /\b(bangalore|bengaluru|mumbai|delhi|gurgaon|gurugram|noida|hyderabad|pune|chennai|kolkata|ahmedabad|jaipur|kochi|indore|chandigarh|coimbatore|thiruvananthapuram|trivandrum|surat|lucknow|bhubaneswar|nagpur|vadodara)\b/i },
-  US: { name: "the US", re: /\b(USA|usa|US|[Uu]nited [Ss]tates|UNITED STATES)\b|\bU\.S\.(A\.)?/, cities: /\b(san francisco|bay area|palo alto|mountain view|menlo park|sunnyvale|seattle|los angeles|san diego|denver|boulder|chicago|austin|dallas|houston|new york|nyc|brooklyn|boston|miami|atlanta|philadelphia|raleigh|portland|phoenix|salt lake city|minneapolis|detroit|nashville|washington,? d\.?c)\b/i,
-    states: /\b(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|wisconsin|wyoming)\b/i,
-    codes: /,\s*(?:AK|AZ|CA|CO|DC|FL|HI|IA|KS|KY|MA|MD|MI|MO|NC|ND|NH|NJ|NM|NV|NY|OH|OK|PA|RI|TX|VA|VT|WA|WI|WV|WY)\b/ },
-  CA: { name: "Canada", re: /\bcanada\b/i, cities: /\b(toronto|vancouver|montreal|montréal|ottawa|calgary|edmonton|waterloo|halifax|ontario|quebec|british columbia|alberta|manitoba|nova scotia)\b/i, codes: /,\s*(?:AB|BC|MB|NB|NS|ON|QC)\b/ },
-  GB: { name: "the UK", re: /\b(united kingdom|england|scotland|wales|great britain)\b|\bUK\b/i, cities: /\b(london|manchester|edinburgh|glasgow|bristol|leeds|belfast)\b/i },
-  IE: { name: "Ireland", re: /\bireland\b/i, cities: /\bdublin\b/i },
-  DE: { name: "Germany", re: /\b(germany|deutschland)\b/i, cities: /\b(berlin|munich|münchen|hamburg|cologne|frankfurt|stuttgart)\b/i },
-  FR: { name: "France", re: /\bfrance\b/i, cities: /\b(paris|lyon|toulouse)\b/i },
-  NL: { name: "the Netherlands", re: /\b(netherlands|holland)\b/i, cities: /\b(amsterdam|rotterdam|utrecht|eindhoven)\b/i },
-  ES: { name: "Spain", re: /\bspain\b/i, cities: /\b(madrid|barcelona|valencia|malaga)\b/i },
-  PT: { name: "Portugal", re: /\bportugal\b/i, cities: /\b(lisbon|porto)\b/i },
-  IT: { name: "Italy", re: /\bitaly\b/i, cities: /\b(milan|rome|turin)\b/i },
-  SE: { name: "Sweden", re: /\bsweden\b/i, cities: /\b(stockholm|gothenburg|malmö|malmo)\b/i },
-  NO: { name: "Norway", re: /\bnorway\b/i, cities: /\boslo\b/i },
-  DK: { name: "Denmark", re: /\bdenmark\b/i, cities: /\bcopenhagen\b/i },
-  FI: { name: "Finland", re: /\bfinland\b/i, cities: /\bhelsinki\b/i },
-  CH: { name: "Switzerland", re: /\bswitzerland\b/i, cities: /\b(zurich|zürich|geneva|lausanne)\b/i },
-  AT: { name: "Austria", re: /\baustria\b/i, cities: /\bvienna\b/i },
-  BE: { name: "Belgium", re: /\bbelgium\b/i, cities: /\bbrussels\b/i },
-  PL: { name: "Poland", re: /\bpoland\b/i, cities: /\b(warsaw|krakow|kraków|wroclaw|gdansk)\b/i },
-  CZ: { name: "Czechia", re: /\b(czechia|czech republic)\b/i, cities: /\bprague\b/i },
-  HU: { name: "Hungary", re: /\bhungary\b/i, cities: /\bbudapest\b/i },
-  RO: { name: "Romania", re: /\bromania\b/i, cities: /\bbucharest\b/i },
-  GR: { name: "Greece", re: /\bgreece\b/i, cities: /\bathens\b/i },
-  EE: { name: "Estonia", re: /\bestonia\b/i, cities: /\btallinn\b/i },
-  LV: { name: "Latvia", re: /\blatvia\b/i, cities: /\briga\b/i },
-  LT: { name: "Lithuania", re: /\blithuania\b/i, cities: /\bvilnius\b/i },
-  BG: { name: "Bulgaria", re: /\bbulgaria\b/i, cities: /\bsofia\b/i },
-  HR: { name: "Croatia", re: /\bcroatia\b/i, cities: /\bzagreb\b/i },
-  SK: { name: "Slovakia", re: /\bslovakia\b/i },
-  SI: { name: "Slovenia", re: /\bslovenia\b/i },
-  LU: { name: "Luxembourg", re: /\bluxembourg\b/i },
-  UA: { name: "Ukraine", re: /\bukraine\b/i, cities: /\b(kyiv|kiev|lviv)\b/i },
-  RS: { name: "Serbia", re: /\bserbia\b/i, cities: /\bbelgrade\b/i },
-  TR: { name: "Türkiye", re: /\b(turkey|türkiye)\b/i, cities: /\b(istanbul|ankara)\b/i },
-  IL: { name: "Israel", re: /\bisrael\b/i, cities: /\b(tel[- ]aviv|jerusalem|haifa|herzliya)\b/i },
-  AE: { name: "the UAE", re: /\b(uae|united arab emirates)\b/i, cities: /\b(dubai|abu dhabi)\b/i },
-  SA: { name: "Saudi Arabia", re: /\bsaudi( arabia)?\b/i, cities: /\b(riyadh|jeddah)\b/i },
-  QA: { name: "Qatar", re: /\bqatar\b/i, cities: /\bdoha\b/i },
-  PK: { name: "Pakistan", re: /\bpakistan\b/i, cities: /\b(karachi|lahore|islamabad)\b/i },
-  BD: { name: "Bangladesh", re: /\bbangladesh\b/i, cities: /\bdhaka\b/i },
-  LK: { name: "Sri Lanka", re: /\bsri lanka\b/i, cities: /\bcolombo\b/i },
-  NP: { name: "Nepal", re: /\bnepal\b/i, cities: /\bkathmandu\b/i },
-  SG: { name: "Singapore", re: /\bsingapore\b/i },
-  MY: { name: "Malaysia", re: /\bmalaysia\b/i, cities: /\bkuala lumpur\b/i },
-  PH: { name: "the Philippines", re: /\bphilippines\b/i, cities: /\b(manila|cebu)\b/i },
-  ID: { name: "Indonesia", re: /\bindonesia\b/i, cities: /\bjakarta\b/i },
-  TH: { name: "Thailand", re: /\bthailand\b/i, cities: /\bbangkok\b/i },
-  VN: { name: "Vietnam", re: /\bvietnam\b/i, cities: /\b(ho chi minh|hanoi)\b/i },
-  CN: { name: "China", re: /\bchina\b/i, cities: /\b(shanghai|beijing|shenzhen|hangzhou)\b/i },
-  HK: { name: "Hong Kong", re: /\bhong kong\b/i },
-  TW: { name: "Taiwan", re: /\btaiwan\b/i, cities: /\btaipei\b/i },
-  JP: { name: "Japan", re: /\bjapan\b/i, cities: /\b(tokyo|osaka)\b/i },
-  KR: { name: "South Korea", re: /\b(south )?korea\b/i, cities: /\bseoul\b/i },
-  AU: { name: "Australia", re: /\baustralia\b/i, cities: /\b(sydney|melbourne|brisbane|perth|adelaide|canberra)\b/i },
-  NZ: { name: "New Zealand", re: /\bnew zealand\b/i, cities: /\b(auckland|wellington)\b/i },
-  BR: { name: "Brazil", re: /\b(brazil|brasil)\b/i, cities: /\b(s[aã]o paulo|rio de janeiro)\b/i },
-  MX: { name: "Mexico", re: /(?<!\bnew )\bmexico\b/i, cities: /\b(mexico city|guadalajara|monterrey)\b/i },
-  AR: { name: "Argentina", re: /\bargentina\b/i, cities: /\bbuenos aires\b/i },
-  CO: { name: "Colombia", re: /\bcolombia\b/i, cities: /\b(bogot[aá]|medell[ií]n)\b/i },
-  CL: { name: "Chile", re: /\bchile\b/i },
-  PE: { name: "Peru", re: /\bperu\b/i, cities: /\blima\b/i },
-  NG: { name: "Nigeria", re: /\bnigeria\b/i, cities: /\b(lagos|abuja)\b/i },
-  GH: { name: "Ghana", re: /\bghana\b/i, cities: /\baccra\b/i },
-  KE: { name: "Kenya", re: /\bkenya\b/i, cities: /\bnairobi\b/i },
-  EG: { name: "Egypt", re: /\begypt\b/i, cities: /\bcairo\b/i },
-  ZA: { name: "South Africa", re: /\bsouth africa\b/i, cities: /\b(cape town|johannesburg)\b/i },
-};
+export function workModeFromText(text: string): WorkMode | null {
+  const not = text.search(NOT_REMOTE) >= 0;
+  const found = MODE_TEXT.find(([mode, re]) => !(not && mode === "remote") && re.test(text));
+  return found?.[0] ?? (not ? "onsite" : null);
+}
+
+type JobPlace = Pick<JobForMatching, "title" | "description" | "location" | "remote" | "workMode">;
+
+/** The source's own word first, then the location line, the title, and last the description. */
+export function workModeOf(job: JobPlace): WorkMode | null {
+  if (job.workMode) return job.workMode;
+  if (job.remote) return "remote";
+  return detectWorkMode(job.location ?? "") ?? detectWorkMode(job.title) ?? workModeFromText(job.description ?? "");
+}
+
+// ---- Which places a text names
 
 export type CountryCode = string;
 export const COUNTRY_LIST = Object.entries(COUNTRIES).map(([code, c]) => ({ code, name: c.name.replace(/^the /, "") })).sort((a, b) => a.name.localeCompare(b.name));
 export const countryName = (code: string) => COUNTRIES[code]?.name ?? code;
-
-const EU = ["AT", "BE", "BG", "HR", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"];
-const EUROPE = [...EU, "GB", "CH", "NO", "UA", "RS"];
-const MIDDLE_EAST = ["AE", "SA", "QA", "IL", "TR", "EG"];
-const AFRICA = ["NG", "GH", "KE", "EG", "ZA"];
-const LATAM = ["BR", "MX", "AR", "CO", "CL", "PE"];
-const APAC = ["IN", "PK", "BD", "LK", "NP", "SG", "MY", "PH", "ID", "TH", "VN", "CN", "HK", "TW", "JP", "KR", "AU", "NZ"];
-
-const REGIONS: { name: string; re: RegExp; countries: string[] }[] = [
-  { name: "the EU", re: /\b(european union|EU|EEA)\b/, countries: EU },
-  { name: "Europe", re: /\beurope(an)?\b/i, countries: EUROPE },
-  { name: "EMEA", re: /\bemea\b/i, countries: [...EUROPE, ...MIDDLE_EAST, ...AFRICA] },
-  { name: "Asia-Pacific", re: /\b(apac|asia[- ]pacific|asia)\b/i, countries: APAC },
-  { name: "Latin America", re: /\b(latam|latin america|south america)\b/i, countries: LATAM },
-  { name: "North America", re: /\bnorth america\b/i, countries: ["US", "CA", "MX"] },
-  { name: "the Americas", re: /(?<!north |latin |south )\bamericas\b/i, countries: ["US", "CA", ...LATAM] },
-  { name: "Africa", re: /(?<!south )\bafrica\b/i, countries: AFRICA },
-];
 
 export interface Places {
   codes: Set<string>;
   names: string[];
 }
 
+const remembered = new Map<string, Places>();
+
 /** Countries (and regions) named in a text. `cities: true` also counts "Berlin" as Germany and "Ohio" as the US. */
 export function placesIn(text: string | null | undefined, opts: { cities?: boolean } = {}): Places {
-  const codes = new Set<string>();
-  const names: string[] = [];
-  if (!text) return { codes, names };
-  for (const [code, c] of Object.entries(COUNTRIES)) {
-    if (c.re.test(text) || (opts.cities && [c.cities, c.states, c.codes].some((re) => re?.test(text)))) {
-      codes.add(code);
-      names.push(c.name);
+  if (!text) return { codes: new Set(), names: [] };
+  // The same places come up for thousands of jobs, and this tries every country
+  const key = `${opts.cities ? "+" : "-"}${text}`;
+  let found = text.length < 200 ? remembered.get(key) : undefined;
+  if (!found) {
+    found = { codes: new Set(), names: [] };
+    for (const [code, c] of Object.entries(COUNTRIES)) {
+      if (c.re.test(text) || (opts.cities && [c.cities, c.states, c.codes].some((re) => re?.test(text)))) {
+        found.codes.add(code);
+        found.names.push(c.name);
+      }
+    }
+    for (const r of REGIONS) {
+      if (!r.re.test(text)) continue;
+      for (const c of r.countries) found.codes.add(c);
+      if (!found.names.includes(r.name)) found.names.push(r.name);
+    }
+    if (text.length < 200) {
+      if (remembered.size > 5000) remembered.clear();
+      remembered.set(key, found);
     }
   }
-  for (const r of REGIONS) {
-    if (r.re.test(text)) {
-      for (const c of r.countries) codes.add(c);
-      names.push(r.name);
-    }
-  }
-  return { codes, names };
+  return { codes: new Set(found.codes), names: [...found.names] };
 }
 
-const WORLDWIDE = /\b(worldwide|anywhere|global(ly)?|any (country|location|time ?zone)|fully distributed)\b/i;
+const WORLDWIDE = /\b(worldwide|anywhere|global(ly)?|international(ly)?|any (country|location|time ?zone)|fully distributed|all over the world)\b/i;
+/** "US / EU time zones" is about hours, not about who may apply. */
+const ZONES = /(?:\b(?:north(?:ern)?|south(?:ern)?|east(?:ern)?|west(?:ern)?|central|pacific|mountain|atlantic|coast|latin|the|US|USA|UK|EU|united states|europe(?:an)?|americas?|americans?|canad(?:a|ian)|asian?|africa|india(?:n)?|australia(?:n)?|apac|emea|amer|latam|[A-Z]{2,4}|(?:UTC|GMT)\s?[+-]?\d*)\b[\s/&+-]*(?:(?:and|or|to|through)\b\s*)?){1,8}(?:based |friendly |compatible |aligned )?(?:time[- ]?zones?(?: overlap)?|working hours|business hours|overlap|hours|time|TZs?)\b/gi;
+/** People whose day overlaps enough: "European time zones" includes Lagos and Istanbul. */
+const SAME_DAY = ["the Americas", "EMEA", "Asia-Pacific"].map((name) => REGIONS.find((r) => r.name === name)!.countries);
+const CITY_STATES = ["SG", "HK", "LU"];
+/** Words that aren't a town, so "Home based, Poland" isn't an address. */
+const NOT_A_TOWN = /\b(?:remote|hybrid|on-?site|office|hq|headquarters|home|based|flexible|field|full-?time|part-?time|contract|only|multiple|various|other|travel|global|first|friendly|within|must|or|and|time)\b|^(?:n\/?a|tbd|location|any)$/i;
 
-const COUNTRY_WORD = "(?:US|U\\.S\\.|USA|UK|EU|Canada|India|Europe|United States|United Kingdom)";
+interface Line {
+  /** Where people have to be: places named on their own ("Remote, India"), not as part of an office address. */
+  limit: Places;
+  /** Countries that limit names one by one, regions left out. */
+  countries: Set<string>;
+  /** Everything named, offices included. */
+  all: Places;
+  /** Everything named one by one, regions left out. */
+  spots: Set<string>;
+  zones: Places;
+  /** "Worldwide except the US". */
+  except: Places;
+  open: boolean;
+}
 
-/** Phrases in a job description that limit who can apply, with the place they name. */
-const RESTRICTIONS: RegExp[] = [
-  /\b(?:must|need to|have to|required to)\s+(?:currently\s+)?(?:be\s+)?(?:based|located|reside|live|living|residing)\s+(?:\w+\s+){0,2}?in\s+([^.;\n]{2,70})/gi,
-  /\b(?:only|exclusively)\s+(?:open|available|hiring|considering)?\s*(?:to|for|from)?\s*(?:candidates|applicants|residents|people|employees)?\s*(?:who are\s+)?(?:based|located|residing|living)?\s*(?:in|from|within)\s+([^.;\n]{2,70})/gi,
-  /\b(?:candidates|applicants)\s+(?:must\s+)?(?:be\s+)?(?:based|located)\s+(?:only\s+)?in\s+([^.;\n]{2,70})/gi,
-  /\b(?:remote(?:ly)?|anywhere)\s+(?:from\s+)?(?:anywhere\s+)?(?:with)?in\s+([^.;\n]{2,50})/gi,
-  /\b(?:legally\s+)?(?:authori[sz]ed|eligible|legal right|right)\s+to\s+work\s+in\s+([^.;\n]{2,60})/gi,
-  new RegExp(`\\b(${COUNTRY_WORD}(?:\\s*(?:/|or|and|,)\\s*${COUNTRY_WORD})*)[- ](?:only|based only|residents? only|citizens? only)\\b`, "g"),
-  new RegExp(`\\b(${COUNTRY_WORD})[- ]based\\s+(?:candidates|applicants|residents|people|employees)\\b`, "g"),
-  /\b((?:US|U\.S\.)\s+citizens?(?:hip)?)\b[^.\n]{0,40}\b(?:required|only|must)\b/g,
-  /\b(?:must|required)\b[^.\n]{0,40}\b((?:US|U\.S\.)\s+citizens?(?:hip)?)\b/g,
+const none = (): Places => ({ codes: new Set(), names: [] });
+const add = (to: Places, from: Places) => {
+  for (const c of from.codes) to.codes.add(c);
+  for (const n of from.names) if (!to.names.includes(n)) to.names.push(n);
+};
+
+const plainCodes = (text: string) => text.replace(/\bU\.\s?S\.(?:\s?A\.)?/g, "US").replace(/\bU\.\s?K\./g, "UK").replace(/\bD\.\s?C\b\.?/g, "DC");
+
+/** Reads a location line. "Remote, India" is a limit; "Athens, Greece or Remote" only says where the office is. */
+function readLine(raw: string): Line {
+  const zones = none();
+  const wished = none();
+  const except = none();
+  const line = plainCodes(raw)
+    .replace(/\b(?:outside(?:\s+of)?|except(?:\s+for|\s+in)?|excluding|excl\.?|other\s+than)\s+([^;|()]+)/gi, (_, w: string) => (add(except, placesIn(w)), " "))
+    .replace(ZONES, (z) => (add(zones, placesIn(z)), " "))
+    .replace(/[^;|()]*\bprefer(?:red|ably|ence)?\b[^;|()]*/gi, (w) => (add(wished, placesIn(w, { cities: true })), " "))
+    .replace(/\bwashington,\s*DC\b/gi, "Washington DC")
+    .replace(/\bCA\s*-\s*(?=(?:Toronto|Vancouver|Montr[eé]al|Ottawa|Calgary|Remote)\b)/g, "Canada-")
+    .replace(/(\S)-\s*(remote)\b(?!-)/gi, "$1 $2") // "US-Remote" is one thing: remote, in the US
+    .replace(/\b(remote)-(?=[A-Z])/gi, "$1 ")
+    .replace(/\b([A-Z]{2,3})\s*-\s*(?=[A-Z])(?!Based|Only|First|Friendly|Preferred)/g, "$1, "); // "MX- Mexico City"
+  const all = placesIn(line, { cities: true });
+  const open = WORLDWIDE.test(line.replace(/\banywhere\s+(?:with)?in\s+(?!the (?:world|globe))/gi, " "));
+
+  const limit = none();
+  const countries = new Set<string>();
+  const spots = new Set<string>();
+  const states = none();
+  const cityStates: { code: string; sure: boolean }[] = [];
+  let offices = false;
+  for (const group of line.split(/[;|/•·\n]|\s&\s|\b(?:or|and)\b/i)) {
+    const bits = group.split(/(\s*[,()[\]]\s*|\s+[-–—]\s+|\s*:\s+)/);
+    const atoms: { text: string; after: string; country: string[]; places: string[]; city: boolean; remote: boolean }[] = [];
+    let sep = "";
+    bits.forEach((bit, i) => {
+      if (i % 2) sep = sep.trim() || bit.trim();
+      const text = bit.trim();
+      if (i % 2 || !text) return;
+      const own = placesIn(text);
+      // State codes are written after a comma, and that comma is gone here
+      const near = placesIn(/^[A-Z]{2,3}$/.test(text) ? `${atoms.at(-1)?.text ?? "x"}, ${text}` : text, { cities: true });
+      const city = [...near.codes].some((c) => COUNTRIES[c].cities?.test(text)) || /^(?:SF|SSF|NYC|NY)\b/.test(text);
+      atoms.push({ text, after: sep, country: [...own.codes], places: [...near.codes], city, remote: /\bremote\b/i.test(text) });
+      sep = "";
+    });
+    const cities = new Set(atoms.filter((a) => a.city).map((a) => a.text.toLowerCase()));
+    let town: string[] | null = null; // the countries of the town just named; empty = a town we don't know
+    atoms.forEach((a, i) => {
+      const prev = atoms[i - 1];
+      const next = atoms[i + 1];
+      const region = REGIONS.filter((r) => r.re.test(a.text));
+      if (!region.length) for (const c of a.places) spots.add(c);
+      if (region.length) {
+        add(limit, placesIn(a.text));
+        for (const r of region) if (!limit.names.includes(r.name)) limit.names.push(r.name);
+        town = null;
+      } else if (a.country.length) {
+        const code = a.country[0];
+        const afterRemote = a.remote || Boolean(prev?.remote);
+        const listed = cities.size > 1 || atoms.filter((b) => b.country.includes(code)).length > 1;
+        const inAddress =
+          !afterRemote &&
+          (a.city ||
+            (!listed && town !== null && (!town.length || town.includes(code))) ||
+            (next && !next.country.length && next.places.includes(code) && /^[,–—-]$/.test(next.after)));
+        if (CITY_STATES.includes(code)) cityStates.push({ code, sure: afterRemote });
+        else if (inAddress) offices = true;
+        else {
+          for (const c of a.country) countries.add(c);
+          add(limit, placesIn(a.text));
+        }
+        town = null;
+      } else if (a.places.length) {
+        if (a.city || town) {
+          offices = true;
+          town = a.places;
+        } else add(states, { codes: new Set(a.places), names: a.places.map(countryName) });
+      } else town = !a.remote && !NOT_A_TOWN.test(a.text) && /^\p{Lu}/u.test(a.text) ? [] : null;
+    });
+  }
+  // Singapore next to San Francisco is an office; on its own, or after "Remote", it's the country
+  for (const s of cityStates) {
+    if (!s.sure && offices && !limit.codes.size) continue;
+    countries.add(s.code);
+    add(limit, { codes: new Set([s.code]), names: [countryName(s.code)] });
+  }
+  // "Remote, California" says where you have to live
+  if (!limit.codes.size && !offices && states.codes.size) {
+    add(limit, states);
+    for (const c of states.codes) countries.add(c);
+  }
+  if (limit.codes.size) {
+    add(limit, all);
+    // "USA, Canada, USA time zones": the hours are one more way in
+    for (const c of sameDay(zones)) limit.codes.add(c);
+    for (const c of except.codes) limit.codes.delete(c);
+  }
+  add(all, wished);
+  return { limit, countries, all, spots, zones, except, open };
+}
+
+const sameDay = (zones: Places) => SAME_DAY.filter((r) => r.some((c) => zones.codes.has(c))).flat();
+
+// ---- Who may apply
+
+const COUNTRY_WORD = "(?:US|USA|UK|EU|Canada|India|Europe|United States|United Kingdom|Germany|Australia)";
+const LIVES = "(?:based|located|residing|reside|living|live)";
+
+/** Phrases in a description that say where people have to be, with the place they name. */
+const LIMITS: { kind: "must" | "says" | "citizen"; re: RegExp }[] = [
+  { kind: "must", re: new RegExp(`\\b(?:must|needs? to|ha(?:ve|s) to|required to|requires (?:candidates|applicants|people|you) to)\\s+(?:currently\\s+|already\\s+)?(?:be\\s+)?${LIVES}\\s+(?:\\w+\\s+){0,2}?in\\s+([^.;\\n]{2,90})`, "gi") },
+  { kind: "must", re: new RegExp(`\\b(?:only|exclusively)\\s+(?:open|available|hiring|hire|considering)?\\s*(?:to|for|from)?\\s*(?:candidates|applicants|residents|people|employees)?\\s*(?:who are\\s+)?(?:${LIVES})?\\s*(?:in|from|within)\\s+([^.;\\n]{2,90})`, "gi") },
+  { kind: "must", re: /\b(?:legally\s+)?(?:authori[sz]ed|eligible|legal right|full working rights|working rights|right)\s+to\s+work\s+(?:lawfully\s+|legally\s+)?in\s+([^.;\n]{2,70})/gi },
+  { kind: "must", re: /\b(?:must|need(?:s)? to|required to)\b[^.;\n]{0,50}\b(?:work (?:authori[sz]ation|permit|visa|rights?))\s+(?:in|for)\s+([^.;\n]{2,70})/gi },
+  { kind: "must", re: new RegExp(`\\b(${COUNTRY_WORD}(?:\\s*(?:/|or|and|,)\\s*${COUNTRY_WORD})*)[- ](?:only|based only|residents? only|citizens? only)\\b`, "g") },
+  { kind: "says", re: new RegExp(`\\b(?:candidates?|applicants?|fellows)\\s+(?:must\\s+)?(?:be\\s+)?(?:who are\\s+)?(?:currently\\s+)?${LIVES}\\s+(?:only\\s+)?(?:anywhere\\s+)?(?:with)?in\\s+([^.;\\n]{2,90})`, "gi") },
+  { kind: "says", re: new RegExp(`\\b(?:open|limited|restricted)\\s+(?:only\\s+)?to\\s+(?:remote\\s+)?(?:candidates|applicants|residents|people|those|individuals)\\s+(?:who are\\s+|who\\s+|currently\\s+)*(?:${LIVES}\\s+)?(?:anywhere\\s+)?(?:in|from|within|of|across)\\s+([^.;\\n]{2,90})`, "gi") },
+  { kind: "says", re: /\b(?:role|position|job|internship)\s+(?:is|will be|can be|must be)\s+(?:[\w%-]+,?\s+){0,6}?(?:based|located)\s+(?:out\s+of|(?:either\s+|anywhere\s+)*(?:with)?in)\s+([^.;\n]{2,90})/gi },
+  { kind: "says", re: /\bthis\s+is\s+an?\s+(?:[\w%-]+,?\s+){0,7}?(?:role|position|job|internship)\s+(?:that\s+(?:is|will\s+be)\s+)?(?:based|located)\s+(?:out\s+of|(?:either\s+|anywhere\s+)*(?:with)?in)\s+([^.;\n]{2,90})/gi },
+  { kind: "says", re: /\bremote(?:ly)?\s+(?:(?:applicants|candidates|fellows|employees)\s+)?(?:(?:from\s+)?anywhere\s+)?(?:with)?in\s+([^.;\n]{2,70})/gi },
+  { kind: "says", re: /\b(?:work|working|live|living|reside|residing|based|located|hire|hiring|remote|remotely|held|candidates|applicants|people)\b[^.;\n]{0,24}\banywhere\s+(?:with)?in\s+([^.;\n]{2,70})/gi },
+  { kind: "says", re: /\b(?:able to|can|only)\s+(?:only\s+)?(?:hire|employ)\s+(?:\w+\s+){0,4}?(?:in|from|within)\s+([^.;\n]{2,90})/gi },
+  { kind: "says", re: /\b[Rr](?:emote|EMOTE)\s*\(([^)\n]{2,90})\)/g },
+  { kind: "says", re: new RegExp(`\\b[Rr](?:emote|EMOTE)\\s*[-–,]\\s*(${COUNTRY_WORD})\\b`, "g") },
+  { kind: "says", re: new RegExp(`\\b(${COUNTRY_WORD})[- ]based\\s+(?:candidates?|applicants?|residents|people)\\b`, "g") },
+  { kind: "says", re: new RegExp(`\\b(?:role|position|job) is (${COUNTRY_WORD})[- ]based\\b`, "g") },
+  { kind: "citizen", re: /\b((?:US|USA|U\.S\.)\s+citizens?(?:hip)?)\b[^.\n]{0,40}\b(?:required|only|must)\b/g },
+  { kind: "citizen", re: /\b(?:must|required|requires)\b[^.\n]{0,40}\b((?:US|USA|U\.S\.)\s+citizens?(?:hip)?)\b/g },
 ];
+/** "Based outside the US" shuts one country out; "we can't hire outside the US" shuts out all the others. */
+const OUTSIDE = /\b(?:based|located|living|live|residing|reside|hire|hiring|candidates|applicants|people|remote(?:ly)?)\s+outside(?:\s+of)?\s+((?:the\s+)?[A-Z][^.;,)\n]{1,40})/g;
+const ABOUT_JOB = /\b(candidates?|applicants?|you|role|position|job|hire|hiring|looking for|seeking|open to|remote)\b/i;
+const NEGATED = /\b(not|unable|cannot|can['’]?t|won['’]?t|don['’]?t|isn['’]?t|aren['’]?t|no)\b/i;
 /** "You don't need to be based in the US" is the opposite of a limit. */
 const LIFTED = /\b(don['’]?t|do not|not|no|never|needn['’]?t)\s+(?:\w+\s+)?$/i;
+/** A place named to explain the pay, a condition or a wish isn't a limit. */
+const ABOUT_PAY = /\b(salary|salaries|pay|paid|compensation|wages?|base range|ote|on[- ]target|remuneration|rate|benefits?|insurance|perks?)\b/i;
+const CONDITION = /^\W*(?:if|when|where|for)\b(?! this\b| the (?:role|position|job)\b)|\b(?:if you|for (?:any |all |our )?(?:candidates|applicants|employees|those|people|residents))\b/i;
+const WISHED = /\b(prefer(?:red|ence|ably|ences)?|ideal(?:ly)?|bonus|plus|nice to have)\b/i;
+const WISHED_AFTER = /^[^,;(]{0,40}\b(?:preferred|a plus|ideal|desirable|encouraged)\b/i;
 
-const NO_SPONSOR = /\b(no|not|unable to|cannot|can['’]t|don['’]t|do not|won['’]t|will not|without)\b[^.\n]{0,50}\bsponsor(s|ship|ing)?\b/i;
+/** The part of the sentence that still names the place: "Dublin, with travel across EMEA" is about Dublin. */
+function clause(text: string): string {
+  const parts = text.split(/(\s*[,(]?\s*\b(?:with|to|who|where|while|covers?|covering|supporting|reporting|serving|leading|but|that|which|if|when|because|given|as|at least)\b|,?\s+and\s+(?!the\b)(?=[a-z]))/);
+  let out = "";
+  for (let i = 0; i < parts.length; i += 2) {
+    out += (i ? parts[i - 1] : "") + parts[i];
+    if (placesIn(out, { cities: true }).codes.size) break;
+  }
+  return out;
+}
+
+const NO_SPONSOR = /\b(no|not|unable to|cannot|can['’]t|don['’]t|do not|won['’]t|will not|without)\b[^.\n]{0,50}\bsponsor(s|ship|ing)?\b|\bsponsorship\b[^.\n]{0,12}\b(?:is|are|can|will)\s?(?:not|n['’]t)\b(?! guaranteed)|\bsponsorship\s*(?:is\s+)?(?:unavailable|[:=-]\s*no)\b/i;
 const SPONSORS = /\b(visa sponsorship (is )?(available|offered|provided)|we (can |do |will |are able to )?sponsor|(offer|provide)s? (visa )?sponsorship|sponsors? (work )?visas?)\b/i;
 
 const CITY_ALIASES: string[][] = [["bangalore", "bengaluru"], ["gurgaon", "gurugram"], ["mumbai", "bombay"], ["delhi", "new delhi", "ncr"], ["chennai", "madras"], ["kolkata", "calcutta"], ["trivandrum", "thiruvananthapuram"], ["new york", "nyc", "brooklyn", "manhattan"], ["san francisco", "sf", "bay area"], ["munich", "münchen"], ["cologne", "köln"]];
@@ -166,39 +288,87 @@ export interface JobAccess {
   countries: Set<string> | null;
   label: string | null;
   sponsors: boolean | null; // null = not mentioned
+  /** Remote without a stated limit, but every place named is in these countries. */
+  offices: Places | null;
+  /** The hours they ask for ("US time zones"). */
+  zones: Places;
+  /** Countries left out by name ("anywhere except the US"). */
+  except: Places;
 }
 
-const isRemote = (job: Pick<JobForMatching, "title" | "location" | "remote" | "workMode">) =>
-  job.workMode ? job.workMode === "remote" : Boolean(job.remote) || detectWorkMode(`${job.location ?? ""} ${job.title}`) === "remote";
+const label = (names: string[]) => [...new Set(names)].slice(0, 3).join(", ");
 
 /** Who a job is open to, from its location line and the rules in its description. */
-export function jobAccess(job: Pick<JobForMatching, "title" | "description" | "location" | "remote" | "workMode">): JobAccess {
-  const desc = (job.description ?? "").replace(/\bU\.\s?S\.(?:A\.)?/g, "US").replace(/\bU\.\s?K\./g, "UK");
-  const loc = job.location ?? "";
-  const refuses = NO_SPONSOR.test(desc);
-  const sponsors = refuses ? false : SPONSORS.test(desc) ? true : null;
-  const remote = isRemote(job);
+export function jobAccess(job: JobPlace): JobAccess {
+  const desc = plainCodes(job.description ?? "");
+  const sponsors = NO_SPONSOR.test(desc) ? false : SPONSORS.test(desc) ? true : null;
+  const line = readLine(job.location ?? "");
+  // When only the description says "remote", the place in the location line is still where people have to be
+  const remote = workModeOf(job) === "remote" && (Boolean(job.remote) || !line.all.codes.size || [job.location ?? "", job.title].some((t) => detectWorkMode(t) === "remote"));
 
-  // Rules spelled out in the text win over the location line
-  const named: Places = { codes: new Set(), names: [] };
-  for (const re of RESTRICTIONS) {
+  const named = none();
+  const hours = none(); // "based in European time zones"
+  const citizens = none();
+  const mentioned = none(); // cities a remote job is "based in"
+  const except = line.except;
+  let also = false;
+  let open = line.open;
+  const startOf = (at: number) => Math.max(0, ...[". ", "! ", "? ", "\n", ";", "|"].map((s) => desc.lastIndexOf(s, at - 1) + 1));
+  for (const m of desc.matchAll(OUTSIDE)) {
+    const sentence = desc.slice(startOf(m.index)).split(/[.!?](?:\s|$)|[\n;|]/)[0];
+    const before = desc.slice(startOf(m.index), m.index);
+    if (!ABOUT_JOB.test(sentence) || CONDITION.test(before) || ABOUT_PAY.test(sentence)) continue;
+    add(NEGATED.test(sentence) ? named : except, placesIn(m[1]));
+  }
+  for (const { kind, re } of LIMITS) {
     for (const m of desc.matchAll(re)) {
-      if (LIFTED.test(desc.slice(Math.max(0, m.index - 24), m.index))) continue;
-      const p = placesIn(m[1], { cities: true });
-      for (const c of p.codes) named.codes.add(c);
-      named.names.push(...p.names);
+      const before = desc.slice(startOf(m.index), m.index);
+      if (LIFTED.test(before.slice(-24))) continue;
+      if (kind === "citizen") {
+        add(citizens, placesIn(m[1]));
+        continue;
+      }
+      if (ABOUT_PAY.test(before)) continue;
+      if (CONDITION.test(`${before}${m[0].split(/\s/)[0]}`) && (kind === "says" || /\b(?:in|from)\b/i.test(before))) continue;
+      if (kind === "says" && (WISHED.test(before) || WISHED_AFTER.test(m[1]))) continue;
+      if (/^the (?:world|globe)\b/i.test(m[1])) continue;
+      const place = readLine(clause(m[1]));
+      if (place.open) open = true;
+      add(except, place.except);
+      // "Based in European time zones" says where people live; "Remote (EU time zone)" only asks for the hours
+      if (place.zones.codes.size && remote) add(/^remote\s*\(/i.test(m[0]) ? line.zones : hours, place.zones);
+      if (!place.all.codes.size) continue;
+      if (/\balso\b/i.test(before)) also = true;
+      // "Based in San Francisco" is where a remote job's office is, "based in Europe" is where you have to be
+      add(remote && kind === "says" && !place.limit.codes.size ? mentioned : named, place.all);
     }
   }
-  if (named.codes.size) return { countries: named.codes, label: [...new Set(named.names)].slice(0, 3).join(", "), sponsors };
+  const base = { sponsors, offices: null, zones: line.zones, except };
 
-  if (remote) {
-    if (WORLDWIDE.test(loc)) return { countries: null, label: null, sponsors };
-    // "Remote (USA)" is a limit; "San Francisco or Remote" only says where the office is
-    const p = placesIn(loc);
-    return p.codes.size ? { countries: p.codes, label: p.names.slice(0, 3).join(", "), sponsors } : { countries: null, label: null, sponsors };
+  // Rules spelled out in the text win over the location line, but never shut out a country the line names itself
+  if (citizens.codes.size) return { ...base, countries: citizens.codes, label: label(citizens.names) };
+  if (remote && open) return { ...base, countries: null, label: null };
+  if (named.codes.size || hours.codes.size) {
+    const limit: Places = { codes: new Set(named.codes), names: [...named.names] };
+    if (hours.codes.size) add(limit, { codes: new Set(sameDay(hours)), names: hours.names.map((n) => `${n.replace(/^the /, "")} time zones`) });
+    if (also) add(limit, line.all);
+    else if (!named.codes.size) add(limit, line.limit);
+    const extra = [...(remote ? line.countries : line.spots)].filter((c) => !limit.codes.has(c));
+    add(limit, { codes: new Set(extra), names: extra.map(countryName) });
+    return { ...base, countries: limit.codes, label: label(limit.names) };
   }
-  const p = placesIn(loc, { cities: true });
-  return p.codes.size ? { countries: p.codes, label: p.names.slice(0, 3).join(", "), sponsors } : { countries: null, label: null, sponsors };
+  if (!remote) return { ...base, countries: line.all.codes.size ? line.all.codes : null, label: line.all.names.length ? label(line.all.names) : null };
+  if (/\b(?:work|working|hire|hiring|based|live|remote|remotely)\s+(?:people\s+)?(?:from\s+)?anywhere in the (?:world|globe)\b/i.test(desc)) return { ...base, countries: null, label: null };
+  if (line.limit.codes.size) return { ...base, countries: line.limit.codes, label: label(line.limit.names) };
+  const title = readLine(plainCodes(job.title).match(/[([][^)\]]*\bremote\b[^)\]]*[)\]]|(?:^|[-–—|,:]\s*)[^-–—|,:]*\bremote\b[^–—|:]*$/i)?.[0] ?? "");
+  if (title.open) return { ...base, countries: null, label: null };
+  add(line.zones, title.zones);
+  if (title.limit.codes.size) {
+    add(title.limit, line.all);
+    return { ...base, countries: title.limit.codes, label: label(title.limit.names) };
+  }
+  add(mentioned, line.all);
+  return { ...base, countries: null, label: null, offices: mentioned.codes.size ? mentioned : null };
 }
 
 /** Countries the user can work in: what they told us, otherwise the countries of their preferred cities. */
@@ -207,15 +377,31 @@ export function workCountriesOf(prefs: Pick<Preferences, "cities" | "workCountri
   return [...placesIn(prefs.cities.join(", "), { cities: true }).codes];
 }
 
+export interface Eligibility {
+  ok: boolean;
+  /** Why not, when it isn't ok. */
+  reason?: string;
+  /** Open as far as we can tell, but worth checking first. */
+  headsUp?: string;
+}
+
 /** Can this person take this job at all? Unknown counts as yes, so nothing is hidden on a guess. */
-export function checkEligibility(prefs: Preferences, job: JobForMatching): { ok: boolean; reason?: string } {
+export function checkEligibility(prefs: Preferences, job: JobForMatching, access: JobAccess = jobAccess(job)): Eligibility {
   const mine = workCountriesOf(prefs);
   if (!mine.length) return { ok: true };
-  const access = jobAccess(job);
-  if (!access.countries || mine.some((c) => access.countries!.has(c))) return { ok: true };
-  const remote = isRemote(job);
+  const names = mine.slice(0, 3).map(countryName);
+  const outside = (p: Places | null) => Boolean(p?.codes.size && !mine.some((c) => p.codes.has(c)));
+  const remote = workModeOf(job) === "remote";
+  if (access.except.codes.size && mine.every((c) => access.except.codes.has(c))) return { ok: false, reason: `Not open to people in ${label(access.except.names)}` };
+  if (!access.countries || mine.some((c) => access.countries!.has(c))) {
+    const notes = [
+      outside(access.offices) && `Remote, but they only name places in ${label(access.offices!.names)}. Check that they hire in ${names.join(" or ")}.`,
+      remote && outside(access.zones) && `They ask for ${label(access.zones!.names.map((n) => n.replace(/^the /, "")))} working hours.`,
+    ].filter(Boolean);
+    return { ok: true, ...(notes.length ? { headsUp: notes.join(" ") } : {}) };
+  }
   if (prefs.relocate && !remote && access.sponsors !== false) return { ok: true };
   const where = access.label ?? "another country";
   const visa = access.sponsors === false ? ", and they don't sponsor visas" : "";
-  return { ok: false, reason: remote ? `Only open to people in ${where}${visa}` : `Based in ${where}, outside the places you can work (${mine.slice(0, 3).map(countryName).join(", ")})${visa}` };
+  return { ok: false, reason: remote ? `Only open to people in ${where}${visa}` : `Based in ${where}, outside the places you can work (${names.join(", ")})${visa}` };
 }

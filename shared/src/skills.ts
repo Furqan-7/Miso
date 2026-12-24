@@ -36,7 +36,7 @@ export const SKILL_ALIASES: Record<string, string[]> = {
   FastAPI: ["fastapi"],
   Spring: ["spring", "spring boot", "springboot"],
   Rails: ["rails", "ruby on rails"],
-  GraphQL: ["graphql", "apollo"],
+  GraphQL: ["graphql", "apollo", "apollo client", "apollo server"],
   REST: ["rest", "rest api", "restful"],
   gRPC: ["grpc"],
   PostgreSQL: ["postgres", "postgresql", "psql"],
@@ -64,7 +64,7 @@ export const SKILL_ALIASES: Record<string, string[]> = {
   PyTorch: ["pytorch", "torch"],
   TensorFlow: ["tensorflow", "keras"],
   "scikit-learn": ["scikit-learn", "sklearn"],
-  LLMs: ["llm", "llms", "large language models", "gpt", "claude", "openai", "anthropic"],
+  LLMs: ["llm", "llms", "large language model", "large language models", "gpt", "claude", "openai", "anthropic"],
   LangChain: ["langchain", "llamaindex"],
   RAG: ["rag", "retrieval augmented generation", "vector database", "pinecone", "pgvector"],
   NLP: ["nlp", "natural language processing"],
@@ -110,70 +110,118 @@ export function normalizeSkills(raw: string[]): string[] {
 }
 
 /**
- * Aliases that are ordinary English words or very short. Inside free text they
- * only count when written in their usual technical casing (e.g. "Go", "Rust",
- * "REST", "Node"), never lowercase prose ("go to", "rest of").
+ * Skills that are ordinary English words or very short. Inside free text they only count when written in
+ * their usual technical casing (e.g. "Go", "Rust", "REST", "Node") or in a list of skills, never in
+ * lowercase prose ("go to", "rest of").
  */
 const CASE_SENSITIVE: Record<string, string[]> = {
-  Go: ["Go", "Golang"],
+  Go: ["Go"],
   Rust: ["Rust"],
-  Java: ["Java"],
-  Ruby: ["Ruby"],
   Swift: ["Swift"],
   Dart: ["Dart"],
-  Spark: ["Spark", "PySpark"],
+  Spark: ["Spark"],
   Flask: ["Flask"],
-  Spring: ["Spring", "Spring Boot"],
-  Express: ["Express", "Express.js", "ExpressJS"],
-  "Node.js": ["Node", "Node.js", "NodeJS"],
-  REST: ["REST", "RESTful", "REST API"],
-  Git: ["Git", "GitHub", "GitLab"],
+  Spring: ["Spring"],
+  Rails: ["Rails", "RAILS"],
+  Express: ["Express"],
+  "Node.js": ["Node"],
+  REST: ["REST"],
+  RAG: ["RAG"],
   iOS: ["iOS"],
-  "Machine Learning": ["ML", "Machine Learning"],
-  JavaScript: ["JS", "JavaScript"],
-  TypeScript: ["TS", "TypeScript"],
+  "Machine Learning": ["ML"],
+  JavaScript: ["JS"],
+  TypeScript: ["TS"],
   Redux: ["Redux"],
-  "C#": ["C#", ".NET"],
-  "C++": ["C++"],
 };
 
-function escapeRe(s: string) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Words that often mean something else, by what stands around them. */
+interface Doubt {
+  before?: RegExp;
+  after?: RegExp;
+  /** Said anywhere in the text, it settles that the word means something else there. */
+  elsewhere?: RegExp;
+  /** Counts only with this close by. */
+  near?: RegExp;
 }
+/** "github.com/acme" is a link, not a skill. */
+const LINK = /^\.(?:com|io|org|dev|ai|net|co|app)\b/i;
+const LLM_WORK = /\b(?:apis?|sdks?|models?|llms?|gpt|prompt\w*|agents?|chat ?bots?|embeddings?|fine[- ]?tun\w*|langchain|integrat\w+)\b/i;
+const DOUBTS: Record<string, Doubt> = {
+  go: { after: /^[- ](?:to|live|getters?|forward|beyond|above|deep(?:er)?|further|ahead|fast|far|big|home|back|out|through|after|long|global|the)\b/i },
+  react: {
+    before: /\b(?:to|you|we|they|can|will|must|should|would|how|quickly) $/,
+    after: /^ (?:to|quickly|fast|swiftly|rapidly|accordingly|appropriately|when|as|well|calmly|proactively|immediately|in real|under)\b/,
+  },
+  rails: { before: /\b(?:payments?|fiat|crypto|card|fx|banking|money|financial|settlement|stablecoins?|guard)[ -]$/i },
+  express: { before: /\bamerican $/i },
+  spring: { after: /^ (?:['’]?\d{2,4}|semester|intern\w*|co-?op|batch|cohort|break|season|class|term|quarter)\b/i },
+  spark: { after: /^ (?:hire|joy|interest|curiosity|ideas|conversations?)\b/i },
+  rag: { after: /^ (?:status|ratings?|reports?)\b/i },
+  dsa: { elsewhere: /digital services act|online safety|\bgdpr\b|\bai act\b/i },
+  apollo: { near: /\b(?:graphql|client|server|federation)\b/i },
+  openai: { near: LLM_WORK },
+  anthropic: { near: LLM_WORK },
+  claude: { near: LLM_WORK },
+};
 
-const patternCache = new Map<string, RegExp>();
-function boundedRegex(alias: string, flags: string): RegExp {
-  const key = `${flags}:${alias}`;
-  let re = patternCache.get(key);
-  if (!re) {
-    // boundaries that tolerate symbols like "c++" and "next.js"
-    re = new RegExp(`(^|[^A-Za-z0-9+#.])${escapeRe(alias)}(?![A-Za-z0-9+#])`, flags);
-    patternCache.set(key, re);
-  }
-  return re;
+interface Alias {
+  text: string;
+  skill: string;
+  /** The only spellings that count outside a list. */
+  spelled?: string[];
 }
-
-const SAFE_ALIASES: Record<string, string[]> = Object.fromEntries(
-  Object.entries(SKILL_ALIASES).map(([canonical, aliases]) => {
-    const all = [canonical.toLowerCase(), ...aliases];
-    const caseSensitive = new Set((CASE_SENSITIVE[canonical] ?? []).map((a) => a.toLowerCase()));
-    return [canonical, all.filter((a) => !caseSensitive.has(a) && a.length > 2)];
-  }),
-);
-
-/** Extract canonical skills mentioned in free text. */
-export function extractSkills(text: string): string[] {
-  const found = new Set<string>();
-  for (const canonical of Object.keys(SKILL_ALIASES)) {
-    if (SAFE_ALIASES[canonical].some((a) => boundedRegex(a, "i").test(text))) {
-      found.add(canonical);
-      continue;
+/** Every alias, by the word it starts with. */
+const byFirstWord: Map<string, Alias[]> = (() => {
+  const m = new Map<string, Alias[]>();
+  for (const [skill, aliases] of Object.entries(SKILL_ALIASES)) {
+    const exact = CASE_SENSITIVE[skill] ?? [];
+    for (const text of new Set([skill.toLowerCase(), ...aliases])) {
+      const spelled = exact.filter((e) => e.toLowerCase() === text);
+      if (text.length <= 2 && !spelled.length) continue;
+      const first = text.match(/^\.?[a-z0-9+#]+/)![0];
+      m.set(first, [...(m.get(first) ?? []), { text, skill, ...(spelled.length ? { spelled } : {}) }]);
     }
-    const cs = CASE_SENSITIVE[canonical];
-    if (cs && cs.some((a) => boundedRegex(a, "").test(text))) found.add(canonical);
+  }
+  return m;
+})();
+
+/** "python, react and node": a word that stands next to another skill in a list. */
+function inList(lower: string, start: number, end: number): boolean {
+  const words = [lower.slice(Math.max(0, start - 30), start).match(/([a-z0-9+#.]+)\s*[,/|&+•·]\s*(?:(?:and|or) )?$/)?.[1], lower.slice(end, end + 30).match(/^\s*[,/|&+•·]\s*(?:(?:and|or) )?([a-z0-9+#.]+)/)?.[1]];
+  return words.some((w) => w && aliasIndex.has(w.replace(/\.$/, ""))) || lower.trim() === lower.slice(start, end);
+}
+
+/**
+ * Skills mentioned in free text, in the order they come up. In a company's own posting its name isn't a
+ * skill: "GitLab is…" doesn't ask for Git.
+ */
+export function extractSkills(text: string, company?: string | null): string[] {
+  const found = new Set<string>();
+  const lower = text.replace(/[A-Z]+/g, (m) => m.toLowerCase()); // same length as the text, whatever the script
+  const own = company?.toLowerCase().trim();
+  for (const m of lower.matchAll(/[a-z0-9+#.]+/g)) {
+    const options = byFirstWord.get(m[0].match(/^\.?[a-z0-9+#]+/)?.[0] ?? "");
+    if (!options) continue;
+    const start = m.index;
+    for (const a of options) {
+      const end = start + a.text.length;
+      if (found.has(a.skill) || a.text === own || !lower.startsWith(a.text, start) || /[a-z0-9+#]/.test(lower[end] ?? "") || LINK.test(lower.slice(end, end + 6))) continue;
+      const listed = inList(lower, start, end);
+      if (a.spelled && !a.spelled.includes(text.slice(start, end)) && !listed) continue;
+      const doubt = DOUBTS[a.text];
+      if (doubt && !(listed && doubt.near)) {
+        const before = text.slice(Math.max(0, start - 60), start);
+        const after = text.slice(end, end + 60);
+        if (doubt.before?.test(before) || doubt.after?.test(after) || doubt.elsewhere?.test(text) || (doubt.near && !doubt.near.test(`${before} ${after}`))) continue;
+      }
+      found.add(a.skill);
+    }
   }
   return [...found];
 }
+
+/** A tag or list entry as a skill we know, else null. */
+export const knownSkill = (raw: string): string | null => aliasIndex.get(raw.trim().toLowerCase()) ?? null;
 
 /** Skills that imply related skills, used for partial credit in matching. */
 export const RELATED_SKILLS: Record<string, string[]> = {

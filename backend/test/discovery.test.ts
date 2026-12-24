@@ -44,12 +44,10 @@ function posting(token: string, o: Partial<RawJob> = {}): RawJob {
   return { source: "greenhouse", externalId: `gh:${token}:${n}`, url: `https://boards.greenhouse.io/${token}/jobs/${n}`, title: "Full Stack Engineer", company, location: "Bengaluru, India", description: WORK, ...o };
 }
 /** What Greenhouse answers for a board. */
-const board = (token: string, jobs: RawJob[], name = jobs[0]?.company) => {
-  web.page(`https://boards-api.greenhouse.io/v1/boards/${token}`, { name });
+const board = (token: string, jobs: RawJob[]) =>
   web.page(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`, {
-    jobs: jobs.map((j) => ({ id: Number(j.externalId.split(":")[2]), title: j.title, absolute_url: j.url, location: { name: j.location }, content: j.description, first_published: j.postedAt?.toISOString() })),
+    jobs: jobs.map((j) => ({ id: Number(j.externalId.split(":")[2]), title: j.title, company_name: j.company, absolute_url: j.url, location: { name: j.location }, content: j.description, first_published: j.postedAt?.toISOString() })),
   });
-};
 /** What the list shows, of the jobs this test is about. Other tests leave jobs of their own behind. */
 type Listed = { id: string; match: { status: string; score: number; eligible: boolean; ineligibleReason: string | null; reasons: string[] } };
 async function listed(user: TestUser, jobIds: string[], path = "/api/jobs/feed?limit=200") {

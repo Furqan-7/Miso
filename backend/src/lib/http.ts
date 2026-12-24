@@ -1,6 +1,7 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
+import { visible } from "shared";
 import { Agent, fetch as undiciFetch, type RequestInit as UndiciInit } from "undici";
 import { z } from "zod";
 import { config } from "../config";
@@ -216,8 +217,9 @@ export function stripHtml(html: string): string {
     .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
     .replace(/<li[^>]*>/gi, "• ")
     .replace(/<[^>]+>/g, " ");
-  return decodeEntities(text)
-    .replace(/[ \t\u00a0]+/g, " ")
+  return visible(decodeEntities(text))
+    .replace(/[ \t]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n\s*\n+/g, "\n\n")
     .trim();
 }

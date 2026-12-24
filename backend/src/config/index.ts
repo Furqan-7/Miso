@@ -70,7 +70,7 @@ const Env = z.object({
 
   SMTP_VERIFY_FROM: z.string().default("verify@example.com"),
   SMTP_VERIFY_ENABLED: bool(true),
-  DISCOVERY_COMPANIES: z.string().optional(), // comma list like greenhouse:stripe,lever:netflix
+  DISCOVERY_COMPANIES: z.string().optional(), // comma list like greenhouse:stripe,lever:meesho
   OFFLINE: bool(false), // skip all outbound network calls (tests)
   RUN_SCHEDULER_INLINE: bool(false), // run ticks in the API process when no worker
 });

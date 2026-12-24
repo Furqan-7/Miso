@@ -1,8 +1,9 @@
-import { detectEmploymentType, detectWorkMode, type EmploymentType, type PayPeriod } from "shared";
+import { countryName, detectEmploymentType, detectWorkMode, placesIn, type EmploymentType, type PayPeriod, type WorkMode } from "shared";
 import { XMLParser } from "fast-xml-parser";
 import { config } from "../config";
 import { decodeEntities, getJson, getText, stripHtml } from "../lib/http";
 import { companyDomain, domainFitsName } from "../services/companies";
+import { parsePayPeriod, parseSalary } from "./pay";
 
 export interface RawJob {
   source: string;
@@ -11,8 +12,11 @@ export interface RawJob {
   title: string;
   company: string;
   companyDomain?: string | null;
+  /** Every place it lists, "; " in between. */
   location?: string | null;
   remote?: boolean;
+  /** What the source itself says, when it does. */
+  workMode?: WorkMode | null;
   description: string;
   salaryMin?: number | null;
   salaryMax?: number | null;
@@ -25,31 +29,29 @@ export interface RawJob {
   isHiringPost?: boolean;
 }
 
-const isRemote = (s?: string | null) => /remote|anywhere|worldwide|distributed/i.test(s ?? "");
+/** Every place once, "; " in between. */
+const listed = (places: (string | null | undefined)[]) => [...new Set(places.map((p) => (p ?? "").replace(/\s+/g, " ").trim()).filter(Boolean))].join("; ") || null;
 
-/** Parse "$120k – $150k", "₹6,00,000 - ₹9,00,000", "100000-130000 USD". */
-export function parseSalary(s?: string | null): { min: number | null; max: number | null; currency: string | null } {
-  if (!s) return { min: null, max: null, currency: null };
-  const currency = /₹|inr|lpa/i.test(s) ? "INR" : /€|eur/i.test(s) ? "EUR" : /£|gbp/i.test(s) ? "GBP" : /\$|usd/i.test(s) ? "USD" : null;
-  const nums = [...s.replace(/,/g, "").matchAll(/(\d+(?:\.\d+)?)\s*(k|lpa|l|lakh)?/gi)].map((m) => {
-    const n = Number(m[1]);
-    const unit = (m[2] ?? "").toLowerCase();
-    return unit === "k" ? n * 1000 : unit === "lpa" || unit === "l" || unit === "lakh" ? n * 100000 : n;
-  }).filter((n) => n >= 1000);
-  if (!nums.length) return { min: null, max: null, currency };
-  return { min: Math.min(...nums), max: Math.max(...nums), currency };
+/** One remote place on the list is enough. Otherwise what the source itself says, then what the line says. */
+function modeOf(location: string | null, own?: string | null): WorkMode | null {
+  if ((location ?? "").split("; ").some((p) => detectWorkMode(p) === "remote")) return "remote";
+  const said = own?.toLowerCase().replace(/[^a-z]/g, "");
+  return said === "remote" || said === "hybrid" || said === "onsite" ? said : detectWorkMode(location ?? "");
 }
 
-/** "per hour", "/mo", "LPA", "per-year-salary" → what the figure is per. */
-export function parsePayPeriod(s?: string | null): PayPeriod | null {
-  if (!s) return null;
-  if (/\b(?:lpa|lakhs? per annum|per[- ]?(?:year|annum)|a year|annual(?:ly)?|yearly|p\.?a\.?)\b|\/\s?(?:yr|year|annum)\b/i.test(s)) return "year";
-  if (/\b(?:per[- ]?month|a month|monthly|p\.?m\.?)\b|\/\s?(?:mo|mth|month)\b/i.test(s)) return "month";
-  if (/\b(?:per[- ]?week|a week|weekly)\b|\/\s?(?:wk|week)\b/i.test(s)) return "week";
-  if (/\b(?:per[- ]?day|a day|daily)\b|\/\s?day\b/i.test(s)) return "day";
-  if (/\b(?:per[- ]?hour|an hour|hourly)\b|\/\s?(?:hr|hour|h)\b/i.test(s)) return "hour";
-  return null;
+/**
+ * Fills in where the office is when the location line doesn't name a place: "Bhopal" is in India, "N/A" says
+ * nothing. A remote job with an office somewhere may still be open to people elsewhere.
+ */
+function withOffice(location: string | null, office: string | null): string | null {
+  if (!office || placesIn(location, { cities: true }).codes.size) return location;
+  if (!location || /^(?:n\/?a|tbd|locations?|multiple(?: locations)?|various(?: locations)?|hq|headquarters|office)$/i.test(location)) return office;
+  if (/\b(?:worldwide|global|anywhere)\b/i.test(location)) return location;
+  return detectWorkMode(location) ? `${location} (office: ${office})` : `${location}, ${office}`;
 }
+
+/** "acme-labs" → "Acme Labs", for boards that don't give the company's name. */
+const nameFromToken = (token: string) => token.replace(/[-_]+/g, " ").replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase());
 
 /** The company's domain, when the address clearly belongs to a company of that name. */
 const ownDomain = (url: string | null | undefined, name: string) => {
@@ -62,19 +64,25 @@ const validDate = (d: string | number | null | undefined) => {
 };
 
 // ---------------- Greenhouse ----------------
-interface GreenhouseResp { jobs: { id: number; title: string; absolute_url: string; location?: { name?: string }; content?: string; updated_at?: string; first_published?: string; departments?: { name: string }[] }[] }
-export function parseGreenhouse(token: string, companyName: string, data: GreenhouseResp): RawJob[] {
+interface GreenhouseResp { jobs: { id: number; title: string; absolute_url: string; company_name?: string; location?: { name?: string }; offices?: { name?: string }[]; content?: string; updated_at?: string; first_published?: string; departments?: { name: string }[] }[] }
+export function parseGreenhouse(token: string, data: GreenhouseResp): RawJob[] {
   return data.jobs.map((j) => {
     const description = stripHtml(decodeEntities(j.content ?? ""));
+    const company = j.company_name?.trim() || nameFromToken(token);
+    // "Canada Locations". Some companies file jobs under teams here, so only names of places count
+    const offices = (j.offices ?? []).map((o) => (o.name ?? "").replace(/\s+(?:locations?|offices?)$/i, "")).filter((o) => placesIn(o, { cities: true }).codes.size);
+    const location = withOffice(listed([j.location?.name]), listed(offices.slice(0, 6)));
+    const workMode = modeOf(location);
     return {
       source: "greenhouse",
       externalId: `gh:${token}:${j.id}`,
       url: j.absolute_url,
       title: j.title,
-      company: companyName,
-      companyDomain: ownDomain(j.absolute_url, companyName),
-      location: j.location?.name ?? null,
-      remote: isRemote(j.location?.name),
+      company,
+      companyDomain: ownDomain(j.absolute_url, company),
+      location,
+      remote: workMode === "remote",
+      workMode,
       description,
       tags: (j.departments ?? []).map((d) => d.name),
       // updated_at moves with every small edit, which would make an old job look new
@@ -84,25 +92,26 @@ export function parseGreenhouse(token: string, companyName: string, data: Greenh
   });
 }
 export async function fetchGreenhouse(token: string): Promise<RawJob[]> {
-  const board = await getJson<{ name?: string }>(`https://boards-api.greenhouse.io/v1/boards/${token}`).catch(() => ({ name: undefined }));
-  const data = await getJson<GreenhouseResp>(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`);
-  return parseGreenhouse(token, board.name ?? token, data);
+  return parseGreenhouse(token, await getJson<GreenhouseResp>(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`));
 }
 
 // ---------------- Lever ----------------
-type LeverResp = { id: string; text: string; hostedUrl: string; categories?: { location?: string; commitment?: string; team?: string }; descriptionPlain?: string; additionalPlain?: string; lists?: { text: string; content: string }[]; createdAt?: number; workplaceType?: string; salaryRange?: { min?: number; max?: number; currency?: string; interval?: string } }[];
+type LeverResp = { id: string; text: string; hostedUrl: string; categories?: { location?: string; allLocations?: string[]; commitment?: string; team?: string }; country?: string | null; descriptionPlain?: string; additionalPlain?: string; lists?: { text: string; content: string }[]; createdAt?: number; workplaceType?: string; salaryRange?: { min?: number; max?: number; currency?: string; interval?: string } }[];
 export function parseLever(company: string, data: LeverResp): RawJob[] {
   return data.map((j) => {
     const lists = (j.lists ?? []).map((l) => `${l.text}\n${stripHtml(l.content)}`).join("\n");
     const description = [j.descriptionPlain, lists, j.additionalPlain].filter(Boolean).join("\n\n");
+    const location = withOffice(listed([j.categories?.location, ...(j.categories?.allLocations ?? [])]), j.country ? countryName(j.country).replace(/^the /, "") : null);
+    const workMode = modeOf(location, j.workplaceType);
     return {
       source: "lever",
       externalId: `lever:${company}:${j.id}`,
       url: j.hostedUrl,
       title: j.text,
-      company: company.charAt(0).toUpperCase() + company.slice(1),
-      location: j.categories?.location ?? null,
-      remote: j.workplaceType === "remote" || isRemote(j.categories?.location),
+      company: nameFromToken(company),
+      location,
+      remote: workMode === "remote",
+      workMode,
       description,
       salaryMin: j.salaryRange?.min ?? null,
       salaryMax: j.salaryRange?.max ?? null,
@@ -119,24 +128,33 @@ export async function fetchLever(company: string): Promise<RawJob[]> {
 }
 
 // ---------------- Ashby ----------------
-interface AshbyResp { jobs: { id: string; title: string; location?: string; isRemote?: boolean; descriptionPlain?: string; jobUrl: string; publishedAt?: string; employmentType?: string; compensation?: { compensationTierSummary?: string } }[] }
+interface AshbyPay { compensationType?: string; interval?: string; currencyCode?: string | null; minValue?: number | null; maxValue?: number | null }
+interface AshbyResp { jobs: { id: string; title: string; location?: string; secondaryLocations?: { location?: string }[]; address?: { postalAddress?: { addressCountry?: string } | null } | null; isListed?: boolean; isRemote?: boolean | null; workplaceType?: string | null; descriptionPlain?: string; jobUrl: string; publishedAt?: string; employmentType?: string; compensation?: { compensationTierSummary?: string; summaryComponents?: AshbyPay[] } }[] }
 export function parseAshby(org: string, data: AshbyResp): RawJob[] {
-  return data.jobs.map((j) => {
-    const sal = parseSalary(j.compensation?.compensationTierSummary);
+  // Unlisted postings can only be reached with a link the company hands out
+  return data.jobs.filter((j) => j.isListed !== false).map((j) => {
+    const base = j.compensation?.summaryComponents?.find((c) => c.compensationType === "Salary" && (c.minValue || c.maxValue));
+    const pay = base
+      ? { min: base.minValue ?? null, max: base.maxValue ?? null, currency: base.currencyCode ?? null, period: parsePayPeriod(base.interval) }
+      : parseSalary(j.compensation?.compensationTierSummary);
+    const location = withOffice(listed([j.location, ...(j.secondaryLocations ?? []).map((l) => l.location)]), j.address?.postalAddress?.addressCountry ?? null);
+    // isRemote is also true for hybrid jobs, so it only counts when there's nothing better
+    const workMode = modeOf(location, j.workplaceType ?? (j.isRemote ? "remote" : null));
     const et = j.employmentType === "Intern" ? "internship" : j.employmentType === "Contract" ? "contract" : j.employmentType === "FullTime" ? "full_time" : detectEmploymentType(j.title);
     return {
       source: "ashby",
       externalId: `ashby:${org}:${j.id}`,
       url: j.jobUrl,
       title: j.title,
-      company: org.charAt(0).toUpperCase() + org.slice(1),
-      location: j.location ?? null,
-      remote: Boolean(j.isRemote) || isRemote(j.location),
+      company: nameFromToken(org),
+      location,
+      remote: workMode === "remote",
+      workMode,
       description: j.descriptionPlain ?? "",
-      salaryMin: sal.min,
-      salaryMax: sal.max,
-      currency: sal.currency,
-      salaryPeriod: parsePayPeriod(j.compensation?.compensationTierSummary),
+      salaryMin: pay.min,
+      salaryMax: pay.max,
+      currency: pay.currency,
+      salaryPeriod: pay.period,
       postedAt: validDate(j.publishedAt),
       employmentType: et,
     };
@@ -147,18 +165,21 @@ export async function fetchAshby(org: string): Promise<RawJob[]> {
 }
 
 // ---------------- Workable ----------------
-interface WorkableResp { name?: string; jobs: { title: string; shortcode: string; url?: string; shortlink?: string; city?: string; country?: string; telecommuting?: boolean; description?: string; employment_type?: string; published_on?: string }[] }
+interface WorkableResp { name?: string; jobs: { title: string; shortcode: string; url?: string; shortlink?: string; city?: string; country?: string; locations?: { city?: string | null; country?: string | null }[]; telecommuting?: boolean; description?: string; employment_type?: string; published_on?: string }[] }
 export function parseWorkable(account: string, data: WorkableResp): RawJob[] {
   return data.jobs.map((j) => {
-    const location = [j.city, j.country].filter(Boolean).join(", ") || null;
+    const place = (l: { city?: string | null; country?: string | null }) => [l.city, l.country].filter(Boolean).join(", ");
+    const location = listed([place(j), ...(j.locations ?? []).map(place)]);
+    const workMode = j.telecommuting ? "remote" : modeOf(location);
     return {
       source: "workable",
       externalId: `workable:${account}:${j.shortcode}`,
       url: j.url ?? j.shortlink ?? `https://apply.workable.com/${account}/j/${j.shortcode}/`,
       title: j.title,
-      company: data.name ?? account,
+      company: data.name ?? nameFromToken(account),
       location,
-      remote: Boolean(j.telecommuting),
+      remote: workMode === "remote",
+      workMode,
       description: stripHtml(j.description ?? ""),
       postedAt: validDate(j.published_on),
       employmentType: detectEmploymentType(`${j.employment_type ?? ""} ${j.title}`),
@@ -182,11 +203,12 @@ export function parseRemotive(data: RemotiveResp): RawJob[] {
       company: j.company_name,
       location: j.candidate_required_location ? `Remote (${j.candidate_required_location})` : "Remote",
       remote: true,
+      workMode: "remote",
       description: stripHtml(j.description ?? ""),
       salaryMin: sal.min,
       salaryMax: sal.max,
       currency: sal.currency,
-      salaryPeriod: parsePayPeriod(j.salary),
+      salaryPeriod: sal.period,
       tags: j.tags ?? [],
       postedAt: validDate(j.publication_date),
       employmentType: j.job_type === "internship" ? "internship" : j.job_type === "contract" ? "contract" : j.job_type === "freelance" ? "freelance" : j.job_type === "full_time" ? "full_time" : null,
@@ -198,77 +220,48 @@ export async function fetchRemotive(search?: string): Promise<RawJob[]> {
   return parseRemotive(await getJson<RemotiveResp>(`https://remotive.com/api/remote-jobs?limit=150${q}`));
 }
 
-// ---------------- RemoteOK ----------------
+// ---------------- Remote OK ----------------
 type RemoteOkResp = ({ id?: string; url?: string; position?: string; company?: string; tags?: string[]; location?: string; description?: string; date?: string; salary_min?: number; salary_max?: number; legal?: string })[];
+/** Their feed reads UTF-8 as if it were Latin-1: "roleâ\u0080\u0099s" is "role’s". */
+const repaired = (s: string) =>
+  s.replace(/[\u00c2-\u00df][\u0080-\u00bf]|[\u00e0-\u00ef][\u0080-\u00bf]{2}|[\u00f0-\u00f4][\u0080-\u00bf]{3}/g, (bytes) => {
+    const text = Buffer.from(bytes, "latin1").toString("utf8");
+    return text.includes("\ufffd") ? bytes : text;
+  });
+/**
+ * Every posting ends with a word applicants should mention and a tag made from the address of whoever asked for
+ * the feed. That's our server's, not the user's, so it must not end up in anybody's application.
+ */
+const ROBOT_TEST = /\s*Please mention the word \*{0,2}\S+?\*{0,2} and tag \S+ when applying[\s\S]*$/i;
+const ROBOT_NOTE = "\n\nRemote OK asks applicants to mention a word that it shows on the posting. Open the posting there to see yours.";
 export function parseRemoteOk(data: RemoteOkResp): RawJob[] {
   return data
     .filter((j) => j.id && j.position && j.company)
-    .map((j) => ({
-      source: "remoteok",
-      externalId: `remoteok:${j.id}`,
-      url: j.url ?? `https://remoteok.com/remote-jobs/${j.id}`,
-      title: j.position!,
-      company: j.company!,
-      location: j.location || "Remote",
-      remote: true,
-      description: stripHtml(j.description ?? ""),
-      salaryMin: j.salary_min || null,
-      salaryMax: j.salary_max || null,
-      currency: j.salary_min ? "USD" : null,
-      salaryPeriod: j.salary_min ? "year" : null,
-      tags: j.tags ?? [],
-      postedAt: validDate(j.date),
-      employmentType: detectEmploymentType(`${j.position} ${(j.tags ?? []).join(" ")}`),
-    }));
+    .map((j) => {
+      const [title, company, place] = [j.position, j.company, j.location].map((s) => decodeEntities(repaired(s ?? "")).trim());
+      return {
+        source: "remoteok",
+        externalId: `remoteok:${j.id}`,
+        url: j.url ?? `https://remoteok.com/remote-jobs/${j.id}`,
+        title,
+        company,
+        location: !place ? "Remote" : /^all locations$/i.test(place) ? "Worldwide" : place,
+        remote: true,
+        workMode: "remote",
+        // Some of their text is encoded twice
+        description: stripHtml(decodeEntities(repaired(j.description ?? ""))).replace(ROBOT_TEST, ROBOT_NOTE),
+        salaryMin: j.salary_min || null,
+        salaryMax: j.salary_max || null,
+        currency: j.salary_min || j.salary_max ? "USD" : null,
+        salaryPeriod: j.salary_min || j.salary_max ? "year" : null,
+        tags: j.tags ?? [],
+        postedAt: validDate(j.date),
+        employmentType: detectEmploymentType(`${j.position} ${(j.tags ?? []).join(" ")}`),
+      };
+    });
 }
 export async function fetchRemoteOk(): Promise<RawJob[]> {
   return parseRemoteOk(await getJson<RemoteOkResp>("https://remoteok.com/api"));
-}
-
-// ---------------- Hacker News "Who's Hiring" ----------------
-interface HnItem { id: number; text?: string; created_at?: string; author?: string; children?: HnItem[] }
-/** Typical first line: "Acme | Senior Engineer | NYC or REMOTE | Full-time | https://acme.com" */
-export function parseHnComment(c: HnItem, threadId: number): RawJob | null {
-  if (!c.text) return null;
-  const text = stripHtml(decodeEntities(c.text.replace(/<p>/g, "\n")));
-  const firstLine = text.split("\n")[0];
-  const parts = firstLine.split(/\s+\|\s+/).map((p) => p.trim()).filter(Boolean);
-  if (parts.length < 2) return null;
-  const company = parts[0].replace(/\(.*?\)/g, "").trim();
-  const title = parts.find((p, i) => i > 0 && /engineer|developer|scientist|designer|intern|manager|lead|sre|devops|architect|analyst|founding/i.test(p)) ?? parts[1];
-  const location = parts.find((p) => /remote|onsite|on-site|hybrid|[A-Z][a-z]+,? [A-Z]{2}\b|london|berlin|nyc|sf|bay area|bangalore|toronto|new york/i.test(p) && p !== title) ?? null;
-  // The link in the headline is the company's; further down only one that carries its name
-  const links = (t: string) => t.match(/https?:\/\/[^\s)|]+/g) ?? [];
-  const domain = links(firstLine).map((u) => companyDomain(u, company)).find(Boolean) ?? links(text).map((u) => ownDomain(u, company)).find(Boolean) ?? null;
-  const pay = parts.find((p) => /[$€£₹]\s?\d|\d+k/i.test(p));
-  const sal = parseSalary(pay);
-  return {
-    source: "hn",
-    externalId: `hn:${c.id}`,
-    url: `https://news.ycombinator.com/item?id=${c.id}`,
-    title: title.slice(0, 140),
-    company: company.slice(0, 80),
-    companyDomain: domain,
-    location,
-    remote: isRemote(firstLine),
-    description: text,
-    salaryMin: sal.min,
-    salaryMax: sal.max,
-    currency: sal.currency,
-    salaryPeriod: parsePayPeriod(pay),
-    postedAt: validDate(c.created_at),
-    employmentType: detectEmploymentType(firstLine),
-    tags: [`hn-thread:${threadId}`],
-  };
-}
-export async function fetchHnWhosHiring(): Promise<RawJob[]> {
-  const search = await getJson<{ hits: { objectID: string; title: string }[] }>(
-    "https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=5",
-  );
-  const thread = search.hits.find((h) => /who is hiring/i.test(h.title));
-  if (!thread) return [];
-  const item = await getJson<HnItem>(`https://hn.algolia.com/api/v1/items/${thread.objectID}`);
-  return (item.children ?? []).map((c) => parseHnComment(c, item.id)).filter((j): j is RawJob => j !== null);
 }
 
 // ---------------- Y Combinator (hiring companies) ----------------
@@ -289,7 +282,9 @@ export function parseYc(data: YcCompany[]): RawJob[] {
       company: c.name,
       companyDomain: companyDomain(c.website, c.name),
       location: c.all_locations ?? null,
-      remote: isRemote(c.all_locations) || (c.regions ?? []).some((r) => /remote/i.test(r)),
+      // "Remote" alone also stands for "Partly Remote", where only some of the jobs are
+      remote: Boolean(c.regions?.includes("Fully Remote")),
+      workMode: c.regions?.includes("Fully Remote") ? "remote" : null,
       description: [c.one_liner, c.long_description, c.batch ? `YC ${c.batch}` : "", c.team_size ? `Team size: ${c.team_size}` : "", c.industry ? `Industry: ${c.industry}` : ""].filter(Boolean).join("\n"),
       tags: ["yc", c.batch ?? "", c.industry ?? ""].filter(Boolean),
       isHiringPost: true,
@@ -311,6 +306,7 @@ export function parseXPosts(data: XResp): RawJob[] {
     // The post names the company, or it comes from the company's own account, or from someone whose bio says where they work
     const company = t.text.match(AT_COMPANY)?.[1] ?? (u && ownDomain(site, u.name) ? u.name : u?.description?.match(AT_COMPANY)?.[1]);
     if (!company) return [];
+    const workMode = detectWorkMode(t.text);
     const role = t.text.match(/\b(?:hiring|looking for)\s+(?:an?\s+)?((?:senior |junior |founding |full[- ]?stack |front[- ]?end |back[- ]?end |ai |ml )*(?:engineers?|developers?|interns?|designers?))/i)?.[1];
     return [{
       source: "x",
@@ -319,8 +315,9 @@ export function parseXPosts(data: XResp): RawJob[] {
       title: role ? role.replace(/\b\w/g, (m) => m.toUpperCase()) : "Hiring post",
       company,
       companyDomain: ownDomain(site, company),
-      location: detectWorkMode(t.text) === "remote" ? "Remote" : null,
-      remote: detectWorkMode(t.text) === "remote",
+      location: workMode === "remote" ? "Remote" : null,
+      remote: workMode === "remote",
+      workMode,
       description: `${t.text}\n\nPosted by ${u?.name ?? ""} (@${u?.username ?? ""})${u?.description ? `: ${u.description}` : ""}`,
       postedAt: validDate(t.created_at),
       employmentType: detectEmploymentType(t.text),
@@ -338,13 +335,27 @@ export async function fetchXHiringPosts(keywords = "engineer OR developer OR int
 // ---------------- Funding news (RSS) ----------------
 export interface FundingItem { companyName: string; amount: string | null; round: string | null; title: string; url: string; announcedAt: Date | null }
 
-const FUNDING_RE = /^(.+?)\s+(?:raises|raised|secures|closes|lands|bags|nabs|gets)\s+(?:a\s+)?(\$|₹|€|£|US\$|Rs\.?\s?)?([\d.,]+\s*(?:[mbk]n?|million|billion|crore|lakh)?)\b[^,]*?(pre-seed|seed|series [a-f]|growth|bridge)?/i;
+const FUNDING_RE = /^(.+?)\s+(?:raises|raised|secures|closes|lands|bags|nabs|gets|nets|scores|snags|grabs|corrals|pulls in|hauls in|picks up)\s+(?:an?\s+)?((?:US\$|[$₹€£]|Rs\.?)\s?)?([\d.,]+)\s*(?:(mn|bn|[mbk]|million|billion|crores?|cr|lakhs?)\b)?/i;
+/** Money that an investor collects to hand out, not money a startup got. */
+const FUND = /\b(?:to (?:back|invest in|bet on|fund)|for (?:early|late|growth|seed|mid)[- ]stage)\b|\d\s?(?:mn|bn|[mbk]|million|billion|crores?|cr)?\s+(?:[\w-]+\s+)?fund\b|\bfund (?:[ivx]+|\d+)\b|\bfinal close\b/i;
+const INVESTOR = /\b(?:capital|ventures?|partners|vc|investments?|investors?|asset management|angels)$/i;
+/** "Bengaluru-based fintech startup Acme" → "Acme". A name like "Platform Science" stays whole. */
+const DESCRIBED = /^(?:.*-(?:backed|based|led|owned)\s+|\S.*\s(?:start-?ups?|firm|company|platform|brand|maker|unicorn|developer|provider|app|marketplace|major|giant|player|\w+tech)\s+(?=[\p{Lu}\d])|(?:fin|ed|health|agri|insur|prop|deep|bio|climate|med)tech\s+(?=[\p{Lu}\d]))/iu;
 export function parseFundingTitle(title: string): Omit<FundingItem, "url" | "announcedAt" | "title"> | null {
   const m = title.match(FUNDING_RE);
   if (!m) return null;
-  const companyName = m[1].replace(/^(exclusive|breaking|scoop):\s*/i, "").replace(/^[A-Z][\w-]*-backed\s+/i, "").split(/,\s+/).pop()!.trim();
-  if (companyName.length > 60) return null;
-  return { companyName, amount: `${m[2] ?? ""}${m[3]}`.trim(), round: (title.match(/pre-seed|seed|series [a-f]/i)?.[0] ?? m[4] ?? null)?.replace(/\b\w/g, (c) => c.toUpperCase()) ?? null };
+  const [, who, sign = "", figure, unit = ""] = m;
+  // "Acme gets 3 new features" is no funding round
+  if (!unit && !(sign && Number(figure.replace(/,/g, "")) >= 10_000)) return null;
+  const round = title.match(/pre-seed|seed|series [a-h]/i)?.[0].replace(/\b\w/g, (c) => c.toUpperCase()) ?? null;
+  const subject = who.replace(/^\[[^\]]*\]\s*/, "").replace(/^(exclusive|breaking|scoop|update):\s*/i, "");
+  // "Acme, a payroll startup, raises…", but "Two exits, Acme raises…"
+  let companyName = subject.match(/^(.+?),\s+(?:an?|the|which)\s/i)?.[1] ?? subject.split(/,\s+/).pop()!;
+  const country = companyName.match(/^(\p{Lu}[\p{L}. ]*?)['’]s\s+(?=\S)/u);
+  if (country && placesIn(country[1], { cities: true }).codes.size) companyName = companyName.slice(country[0].length);
+  for (let before = ""; before !== companyName; ) companyName = (before = companyName).replace(DESCRIBED, "").trim();
+  if (!companyName || companyName.length > 60 || FUND.test(title) || (INVESTOR.test(companyName) && !round)) return null;
+  return { companyName, amount: `${sign}${figure}${unit && /^[a-z]$/i.test(unit) ? unit : unit && ` ${unit}`}`.trim(), round };
 }
 export function parseFundingRss(xml: string): FundingItem[] {
   const parser = new XMLParser({ ignoreAttributes: true });
@@ -360,7 +371,7 @@ export function parseFundingRss(xml: string): FundingItem[] {
   }
   return out;
 }
-export const FUNDING_FEEDS = ["https://techcrunch.com/category/venture/feed/", "https://news.crunchbase.com/feed/", "https://inc42.com/buzz/funding-galore/feed/"];
+export const FUNDING_FEEDS = ["https://techcrunch.com/category/venture/feed/", "https://news.crunchbase.com/feed/", "https://inc42.com/buzz/feed/"];
 export async function fetchFundingNews(): Promise<FundingItem[]> {
   const all: FundingItem[] = [];
   for (const feed of FUNDING_FEEDS) {
@@ -411,7 +422,7 @@ export const DEFAULT_BOARDS: Board[] = [
   { type: "greenhouse", token: "stripe", company: "Stripe", domain: "stripe.com" },
   { type: "greenhouse", token: "discord", company: "Discord", domain: "discord.com" },
   { type: "greenhouse", token: "anthropic", company: "Anthropic", domain: "anthropic.com" },
-  { type: "lever", token: "plaid", company: "Plaid", domain: "plaid.com" },
+  { type: "ashby", token: "plaid", company: "Plaid", domain: "plaid.com" },
   { type: "ashby", token: "linear", company: "Linear", domain: "linear.app" },
   { type: "ashby", token: "ramp", company: "Ramp", domain: "ramp.com" },
   { type: "ashby", token: "supabase", company: "Supabase", domain: "supabase.com" },

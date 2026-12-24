@@ -1,4 +1,4 @@
-import { annualPay, dedupeKey, detectScam, detectWorkMode, inferPayPeriod, newsIsAbout, scoreJob, singleLine, type ProfileForMatching, type TargetRole } from "shared";
+import { annualPay, dedupeKey, detectScam, inferPayPeriod, newsIsAbout, scoreJob, singleLine, visible, workModeOf, type ProfileForMatching, type TargetRole } from "shared";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { mapLimit } from "../lib/async";
@@ -12,12 +12,12 @@ import { findOrCreateCompany, type Company } from "../services/companies";
 import { jobFor, openTo, type Job } from "../services/jobs";
 import { notifyOnce } from "../services/notify";
 import { spendQuota, type PlanUser } from "../services/usage";
+import { fetchHnWhosHiring } from "./hackerNews";
 import { closeMissing } from "./jobCheck";
 import {
   configuredBoards,
   fetchAts,
   fetchFundingNews,
-  fetchHnWhosHiring,
   fetchRemoteOk,
   fetchRemotive,
   fetchXHiringPosts,
@@ -49,14 +49,15 @@ const keyOf = (r: RawJob) => (r.isHiringPost ? `post|${r.externalId}` : dedupeKe
 
 /** The facts of a posting, cleaned and worked out the same way whether it's new or an update. */
 function factsOf(r: RawJob, description = r.description) {
+  const workMode = workModeOf({ title: r.title, description, location: r.location, remote: r.remote, workMode: r.workMode });
   const salaryMin = r.salaryMin ?? null;
   const salaryMax = r.salaryMax ?? null;
   const salaryPeriod = r.salaryPeriod ?? inferPayPeriod(salaryMax ?? salaryMin ?? 0, r.currency);
   const scam = detectScam({ title: r.title, company: r.company, description, url: r.url, salaryMin, salaryMax, currency: r.currency, salaryPeriod, verifiedSource: isWholeBoard(r.source) });
   return {
     location: r.location ? singleLine(r.location, 300) || null : null,
-    remote: Boolean(r.remote),
-    workMode: r.remote ? "remote" : detectWorkMode(`${r.location ?? ""} ${description.slice(0, 600)}`),
+    remote: workMode === "remote",
+    workMode,
     employmentType: r.employmentType ?? null,
     description: description.slice(0, 30000),
     salaryMin,
@@ -102,7 +103,7 @@ async function store(raw: RawJob[], now: Date, addedBy?: string) {
   const landed: { id: string; url: string }[] = [];
   const jobs = raw.flatMap((r) => {
     const [title, company, url] = [singleLine(r.title ?? "", 200), singleLine(r.company ?? "", 120), httpUrl(r.url)];
-    return title && company && url ? [{ ...r, title, company, url, description: (r.description ?? "").replace(/\u0000/g, "") }] : [];
+    return title && company && url ? [{ ...r, title, company, url, description: visible((r.description ?? "").replace(/\u0000/g, "")) }] : [];
   });
   const stillListed = new Set(jobs.map((r) => r.externalId));
   for (const batch of chunks(jobs, 300)) {

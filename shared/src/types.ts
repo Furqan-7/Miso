@@ -187,6 +187,8 @@ export interface MatchResult {
   /** False when the job is closed to this person (country, visa or citizenship rules). */
   eligible: boolean;
   ineligibleReason?: string;
+  /** Open to this person as far as we can tell, with something to check before applying. */
+  headsUp?: string;
 }
 
 export interface SequenceStep {
