@@ -154,9 +154,9 @@ const Fields = {
   filters: z.object({
     query: z.string().max(200).optional(),
     minScore: z.number().min(0).max(100).optional(),
-    roles: z.array(z.string()).optional(),
-    companySizes: z.array(z.string()).optional(),
-    sources: z.array(z.string()).optional(),
+    roles: z.array(z.string().max(100)).max(50).optional(),
+    companySizes: z.array(z.string().max(100)).max(50).optional(),
+    sources: z.array(z.string().max(100)).max(50).optional(),
     remoteOnly: z.boolean().optional(),
     jobIds: z.array(z.uuid()).max(500).optional(),
   }),

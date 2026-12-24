@@ -18,6 +18,7 @@ export * from "./plans";
 export * from "./replyClassifier";
 export * from "./projectMatch";
 export * from "./insights";
+export { sectionOf, withinReason } from "./resumeLines";
 export * from "./resumeParser";
 export * from "./templates";
 export * from "./facts";

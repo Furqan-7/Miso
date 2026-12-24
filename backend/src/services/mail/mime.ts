@@ -65,9 +65,9 @@ function linkify(text: string): string {
   let out = "";
   let last = 0;
   for (const m of text.matchAll(/https?:\/\/[^\s<>"]+/g)) {
-    let url = m[0].replace(/[.,;:!?'’”]+$/, "");
-    if (url.endsWith(")") && !url.includes("(")) url = url.replace(/\)+$/, "");
-    url = url.replace(/[.,;:!?'’”]+$/, "");
+    const bare = (s: string) => s.replace(/(?<![.,;:!?'’”])[.,;:!?'’”]+$/, "");
+    let url = bare(m[0]);
+    if (url.endsWith(")") && !url.includes("(")) url = bare(url.replace(/(?<!\))\)+$/, ""));
     const href = escapeHtml(url);
     out += `${escapeHtml(text.slice(last, m.index))}<a href="${href}">${href}</a>`;
     last = m.index + url.length;

@@ -4,7 +4,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { aiStructured } from "../lib/llm";
 import { db, schema } from "db";
-import { getText, httpUrl, stripHtml } from "../lib/http";
+import { getText, httpUrl, stripHtml, tagsOf } from "../lib/http";
 import { logger } from "../lib/logger";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
 import { boardOwner, detectAts, fetchAts } from "../ingest/sources";
@@ -34,7 +34,7 @@ const HTML_TECH: [RegExp, string][] = [
 
 export function detectTechFromHtml(html: string): string[] {
   // Links lead to other sites, so what's in them isn't used here
-  const own = html.replace(/<a\b[^>]*>/gi, "");
+  const own = html.replace(tagsOf("a"), "");
   return [...new Set(HTML_TECH.filter(([re]) => re.test(own)).map(([, t]) => t))];
 }
 
@@ -46,15 +46,15 @@ const attribute = (tag: string, name: string) => {
 export function extractMeta(html: string) {
   const pick = (re: RegExp) => html.match(re)?.[1]?.trim();
   const text = (s?: string) => (s ? singleLine(stripHtml(s), 500) || undefined : undefined);
-  const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
+  const tags = html.match(tagsOf("meta")) ?? [];
   const meta = (key: string) => text(attribute(tags.find((t) => (attribute(t, "name") ?? attribute(t, "property"))?.toLowerCase() === key) ?? "", "content"));
   return {
-    title: text(pick(/<title[^>]*>([^<]*)<\/title>/i)),
+    title: text(pick(/<title\b[^<>]*>([^<]*)<\/title>/i)),
     description: meta("description") ?? meta("og:description"),
     twitter: pick(/href=["'](https?:\/\/(?:twitter|x)\.com\/[A-Za-z0-9_]+)["']/i),
     linkedin: pick(/href=["'](https?:\/\/(?:www\.)?linkedin\.com\/company\/[^"'?]+)["']/i),
     github: pick(/href=["'](https?:\/\/github\.com\/[A-Za-z0-9-]+)["']/i),
-    careers: pick(/href=["']([^"']*\b(?:careers?|jobs|join-us|work-with-us|greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com)\b[^"']*)["']/i),
+    careers: pick(/href=["']([^"'\s<>]{0,300}\b(?:careers?|jobs|join-us|work-with-us|greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com)\b[^"'\s<>]{0,300})["']/i),
   };
 }
 
@@ -100,7 +100,7 @@ async function findBoard(company: Company, html: string, site: string) {
   const careersUrl = url;
   if (company.atsToken) return { careersUrl };
   const page = detectAts(url) ? "" : await read(url);
-  const ats = detectAts(url) ?? (page.match(/https?:\/\/[^"'\s<>]*(?:greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com)[^"'\s<>]*/gi) ?? []).map(detectAts).find(Boolean);
+  const ats = detectAts(url) ?? (page.match(/https?:\/\/[^"'\s<>]{0,200}(?:greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com)[^"'\s<>]{0,300}/gi) ?? []).map(detectAts).find(Boolean);
   if (!ats) return { careersUrl };
   const [taken] = await db.select({ id: schema.companies.id }).from(schema.companies).where(and(eq(schema.companies.atsType, ats.type), eq(schema.companies.atsToken, ats.token))).limit(1);
   const jobs = taken ? [] : await fetchAts(ats.type, ats.token).catch(() => []);

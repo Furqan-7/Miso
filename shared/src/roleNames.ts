@@ -1,4 +1,5 @@
 import { onlyPlaces, placesIn } from "./location";
+import { singleLine } from "./safeText";
 import { readTitle, WORK_OF, type Work } from "./titles";
 import type { TargetRole } from "./types";
 
@@ -9,7 +10,7 @@ const ONLY_NOUN = new RegExp(String.raw`^${NOUN}s?$`, "i");
 const PLURAL = new RegExp(String.raw`\b(${NOUN})s$`, "i");
 const LEVEL = /^(?:senior|sr\.?|staff|junior|jr\.?|intermediate|mid-level|lead|principal|founding)\b/i;
 /** Says how high, not what: in "Manager, Account Executives" the rest is what they manage. */
-const RANK_ONLY = /^(?:(?:senior|sr\.?|group|associate|assistant|global|regional|executive|managing|\/|\s)*(?:managers?|directors?|vp|vice president|head|lead)\s*\/?\s*)+$/i;
+const RANK_ONLY = /^(?:(?:senior|sr\.?|group|associate|assistant|global|regional|executive|managing|\/|\s)*(?:managers?|directors?|vp|vice president|head|lead))+[\s/]*$/i;
 /** "PhD Intern, Security Engineer" is one job. */
 const INTERN_ONLY = /^(?:(?:ph\.?d\.?|master['’]?s|mba|undergrad(?:uate)?|graduate|summer|winter|student|high school)\s+)*intern(?:ship)?s?$/i;
 
@@ -19,19 +20,25 @@ const NO_ROLE = /\b(?:roles|positions|openings|opportunities|vacancies|jobs)\b|^
 const ANNOUNCED = /^(?:[\w-]+ ){0,2}(?:roles|positions|openings)\s*(?:[:–—(-]\s*)/i;
 const CALL = /^(?:(?:now|urgently|we(?:['’]re| are)) hiring|hiring|urgent(?:ly)?(?: hiring| needed| required)?|wanted|looking for|job|role|position|opening)\s*[:!–—-]+\s*|^(?:now |we(?:['’]re| are) )hiring (?:an? )?/i;
 
-/** Said about a job, not part of its name: for how long, when, in which language, for how much. */
-const ASIDE = String.raw`remote|hybrid|on-?site|in[- ]office|full[- ]?time|part[- ]?time|fractional|contract(?:or)?|fixed[- ]term|temporary|permanent|freelance|\d+ months?|based in [^,|]+|[\p{L}-]+[- ](?:speaking|speaker|fluency)|(?:weekend|night|day|morning|evening|late)[- ]shifts?|immediate(?:ly)?|start|urgent(?:ly)?|asap|joiners?|all levels|hiring|expressions? of interest|(?:(?:summer|winter|spring|fall|autumn)\s+)?20\d\d|apac|apj|emea|latam|amer|anz|aunz|cee|dach|asean|usa?|uk|uk\s?[&/]\s?i|eu|[mfwhdx](?:\/[mfwhdx]){1,3}|~?\d+\+?(?:\s*[-–]\s*\d+\+?)?\s*(?:yoe|years?|yrs?)|[^,|]*[$€£₹][^,|]*|[a-z]{0,4}-?\d{3,}`;
+/** Said about a job, not part of its name: for how long, when, in which language, for how much. The longer of two that start alike comes first. */
+const ASIDE = String.raw`remote|hybrid|on-?site|in[- ]office|full[- ]?time|part[- ]?time|fractional|contract(?:or)?|fixed[- ]term|temporary|permanent|freelance|\d+ months?|based in [^,|]+|[\p{L}-]+[- ](?:speaking|speaker|fluency)|(?:weekend|night|day|morning|evening|late)[- ]shifts?|immediate(?:ly)?|start|urgent(?:ly)?|asap|joiners?|all levels|hiring|expressions? of interest|(?:(?:summer|winter|spring|fall|autumn)\s+)?20\d\d|apac|apj|emea|latam|amer|anz|aunz|cee|dach|asean|usa?|uk\s?[&/]\s?i|uk|eu|[mfwhdx](?:\/[mfwhdx]){1,3}|~?\d+\+?(?:\s*[-–]\s*\d+\+?)?\s*(?:yoe|years?|yrs?)|[^,|$€£₹]*[$€£₹][^,|]*|[a-z]{0,4}-?\d{3,}`;
 const HAS_ASIDE = new RegExp(String.raw`(?<![\p{L}\d])(?:${ASIDE}|shifts?|weekends?|rotations?)(?![\p{L}\d])`, "iu");
-const ALL_ASIDE = new RegExp(String.raw`^(?:(?:${ASIDE})(?:[\s/,&+-]+|$))+$`, "iu");
+const NEXT_ASIDE = new RegExp(String.raw`^(?:${ASIDE})(?:[\s/,&+-]+|$)`, "iu");
+/** "Remote, 6 months": nothing else. One after the other, never back: as a single pattern this could go on forever. */
+function allAside(s: string): boolean {
+  let rest = s;
+  for (let m = rest.match(NEXT_ASIDE); rest && m; m = rest.match(NEXT_ASIDE)) rest = rest.slice(m[0].length);
+  return !rest && s !== "";
+}
 /** In brackets, a place, a level or "AU, NZ, SG" is one too. "(Backend)" and "(Go)" say what the job is. */
 const inBrackets = (s: string) =>
-  s.length > 25 || !s || HAS_ASIDE.test(s) || /^(?:summer|winter|spring|fall|autumn|L\d|[A-Z]\d+)$/i.test(s) || /^(?:(?:senior|staff|junior|mid|principal|lead|I{1,3}|IV|V)[\s/,&-]*)+$/i.test(s) || (/^[A-Z]{2,4}(?:\s*[,/]\s*[A-Z]{2,4})+$/.test(s) && !/\b(?:AI|ML|QA|UI|UX|API|SQL|CI|CD)\b/.test(s)) || placesIn(s, { cities: true }).codes.size > 0;
+  s.length > 25 || !s || HAS_ASIDE.test(s) || /^(?:summer|winter|spring|fall|autumn|L\d|[A-Z]\d+)$/i.test(s) || /^(?:(?:senior|staff|junior|mid|principal|lead|I{1,3}|IV|V)\b[\s/,&-]*)+$/i.test(s) || (/^[A-Z]{2,4}(?:\s*[,/]\s*[A-Z]{2,4})+$/.test(s) && !/\b(?:AI|ML|QA|UI|UX|API|SQL|CI|CD)\b/.test(s)) || placesIn(s, { cities: true }).codes.size > 0;
 
 const LAST_PART = /^(.*\S)\s*(?:\s[-–—|]\s|[-–—]\s|[,:|]|\s–|\s—)\s*([^,:|]+?)\s*$/;
 /** The title as somebody would say it: without the place, the hours, the reference number. */
 function tidy(title: string): string {
   let t = title.replace(/(\s*)[([]([^)\]]*)[)\]]?/g, (_, gap: string, inside: string) => (inBrackets(inside.trim()) ? " " : `${gap}(${inside.trim()})`)).replace(/\s+/g, " ").trim();
-  for (let cut = t.match(LAST_PART); cut && (ALL_ASIDE.test(cut[2]) || onlyPlaces(cut[2])); cut = t.match(LAST_PART)) t = cut[1];
+  for (let cut = t.match(LAST_PART); cut && (allAside(cut[2]) || onlyPlaces(cut[2])); cut = t.match(LAST_PART)) t = cut[1];
   t = t.replace(/\s+([,:;)])/g, "$1").replace(/[\s,:;–—|-]+$/, "").replace(/\s+(?:role|position|job|opening|wanted|needed|required)$/i, "");
   // "Senior Backend Engineers" is a job for one
   const head = headOf(t);
@@ -92,8 +99,9 @@ export function shortRole(name: string, max: number): string {
  * several jobs in one title it's the one that fits what somebody looks for.
  */
 export function spokenRole(title: string, targets: TargetRole[] = [], company = ""): string | null {
-  const announced = ANNOUNCED.test(title);
-  let text = (announced ? title.replace(ANNOUNCED, "").replace(/^([^(]*)\)\s*$/, "$1") : title).replace(CALL, "").replace(/\s+/g, " ").trim();
+  const line = singleLine(title);
+  const announced = ANNOUNCED.test(line);
+  let text = (announced ? line.replace(ANNOUNCED, "").replace(/^([^(]*)\)\s*$/, "$1") : line).replace(CALL, "").trim();
   if (company.trim()) {
     // "Backend Engineer at Acme" and "Acme | Backend Engineer", but not "Software Engineer, Acme Pay"
     const own = company.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -1,7 +1,7 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
-import { visible } from "shared";
+import { tidyText } from "shared";
 import { Agent, fetch as undiciFetch, type RequestInit as UndiciInit } from "undici";
 import { z } from "zod";
 import { config } from "../config";
@@ -209,19 +209,25 @@ function numbered(n: number): string {
 export const decodeEntities = (s: string) =>
   s.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z][a-z\d]{1,9}));/gi, (all, dec?: string, hex?: string, name?: string) => (name ? named(name) : numbered(dec ? Number(dec) : parseInt(hex!, 16))) ?? all);
 
+/** The rest of a tag. A ">" in quotes doesn't end it (class="[&>svg]:w-4"), and it never runs past the next "<", so no part of a page is read twice. */
+const TAG_REST = String.raw`(?:[^"'<>]|"[^"<]*"|'[^'<]*')*>`;
+/** Every opening tag of a kind. */
+export const tagsOf = (name: string) => new RegExp(String.raw`<${name}\b${TAG_REST}`, "gi");
+const LIST_ITEM = tagsOf("li");
+/** With a quote too many in it, a tag still ends at its first ">". */
+const ANY_TAG = new RegExp(String.raw`<(?=[a-z/!?])(?:${TAG_REST}|[^<>]+>)`, "gi");
+
+/** What a page says, as plain lines. */
 export function stripHtml(html: string): string {
   const text = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .slice(0, 5 * MB)
+    // Never shown. When one isn't closed, the rest of the page belongs to it, as it does in a browser
+    .replace(/<!--[\s\S]*?(?:-->|$)|<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<[^>]+>/g, " ");
-  return visible(decodeEntities(text))
-    .replace(/[ \t]+/g, " ")
-    .replace(/ ?\n ?/g, "\n")
-    .replace(/\n\s*\n+/g, "\n\n")
-    .trim();
+    .replace(LIST_ITEM, "• ")
+    .replace(ANY_TAG, " ");
+  return tidyText(decodeEntities(text), Infinity);
 }
 
 export function domainFromUrl(url?: string | null): string | null {

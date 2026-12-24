@@ -32,7 +32,7 @@ export function detectEmploymentType(text: string): EmploymentType | null {
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const NUMBER = `(?:\\d{1,2}|${NUMBER_WORDS.slice(1).join("|")})`;
-const YEARS = new RegExp(`(?<![\\w$€£₹.,]|\\d[–-])(${NUMBER})\\s*(?:\\(\\d{1,2}\\)\\s*)?(\\+|plus\\b|or more\\b)?\\s*((?:-|–|—|to)\\s*${NUMBER}\\s*)?(\\+|plus\\b|or more\\b)?\\s*(?:years?|yrs?)\\b['’]?`, "gi");
+const YEARS = new RegExp(`(?<![\\w$€£₹.,]|\\d[–-])(${NUMBER})\\s*(?:\\(\\d{1,2}\\)\\s*)?(?:(\\+|plus\\b|or more\\b)\\s*)?((?:-|–|—|to)\\s*${NUMBER}\\s*)?(?:(\\+|plus\\b|or more\\b)\\s*)?(?:years?|yrs?)\\b['’]?`, "gi");
 /** What follows the years when they're about the job: "of", "in", "building", "spent"… */
 const YEARS_OF = /^\s*,?\s*(?:\([^)]{0,40}\)\s*)?(?:or more\s+|minimum\s+)?(?:of|in|as|with|using|on|across|spent|[a-z]+ing|professional|relevant|related|hands[- ]on|industry|work|full[- ]?time|combined|proven|prior|post|experience|exp|software|total|minimum|required|direct|practical)\b|^\s*\((?:required|minimum)/i;
 /** Years of study, of company history, or still to come. */
@@ -55,8 +55,9 @@ function askedYears(text: string): { years: number; leading: boolean } | null {
   let first: { years: number; leading: boolean } | null = null;
   for (const m of text.matchAll(YEARS)) {
     const start = Math.max(...["\n", ". ", "•"].map((s) => text.lastIndexOf(s, m.index - 1))) + 1;
-    const before = text.slice(start, m.index);
-    const after = text.slice(m.index + m[0].length).split(/\n|\. |•/)[0];
+    const before = text.slice(Math.max(start, m.index - 400), m.index);
+    const end = m.index + m[0].length;
+    const after = text.slice(end, end + 300).split(/\n|\. |•/)[0];
     if (NOT_ASKED.test(after)) continue;
     const opens = OPENS.test(before);
     const asked = ASKS.test(before);

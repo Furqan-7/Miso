@@ -1,4 +1,4 @@
-import { annualPay, inferPayPeriod, type PayPeriod } from "shared";
+import { annualPay, inferPayPeriod, tidyText, type PayPeriod } from "shared";
 
 export interface Pay {
   min: number | null;
@@ -70,7 +70,7 @@ const believable = (amount: number, period: PayPeriod | null, currency: string |
  */
 export function parseSalary(text?: string | null): Pay {
   if (!text) return NOTHING;
-  const s = text.replace(/\u00a0/g, " ").replace(/\b401\s?\(?k\)?/gi, "").replace(/(\d)['’](?=\d{3}\b)/g, "$1,");
+  const s = tidyText(text, 30_000).replace(/\b401\s?\(?k\)?/gi, "").replace(/(\d)['’](?=\d{3}\b)/g, "$1,");
   const tokens = [...s.matchAll(MONEY)].map((m) => ({
     n: toNumber(m[2]),
     unit: m[3]?.toLowerCase(),

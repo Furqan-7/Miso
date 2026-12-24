@@ -74,11 +74,11 @@ export interface GateInput {
 }
 
 const PLACEHOLDER = /\[(?!\d+\])[^\]\n]{1,40}\]|\{\{?[^{}\n]{1,40}\}?\}|<(?:name|first ?name|last ?name|company|role|title|link|your [^>\n]{1,20}|insert[^>\n]{0,30})>|\bXX+\b|\blorem ipsum\b|\binsert [\w ]{2,25} here\b|\bundefined\b(?! behaviou?r)|\[object Object\]/i;
-const AI_LEFTOVER = /\bas an ai(?:\s*,|\s+(?:language\s+)?model\b|\s+assistant\b)|\bi(?:['’]m| am) (?:just )?an? (?:ai|large) language model\b|\bi(?:['’]m| am) sorry,? but i can(?:not|['’]t)\b|^\W*(?:(?:certainly|sure thing|sure|of course)\W+)?here(?:['’]s| is) (?:the|a|an|your) (?:[\w-]+ ){0,3}(?:e-?mail|draft|message|version)\b[^\n]{0,80}:\s*$|^\s*(?:subject|body)\s*:/im;
+const AI_LEFTOVER = /\bas an ai(?:\s*,|\s+(?:language\s+)?model\b|\s+assistant\b)|\bi(?:['’]m| am) (?:just )?an? (?:ai|large) language model\b|\bi(?:['’]m| am) sorry,? but i can(?:not|['’]t)\b|^[^\w\r\n]*(?:(?:certainly|sure thing|sure|of course)\W+)?here(?:['’]s| is) (?:the|a|an|your) (?:[\w-]+ ){0,3}(?:e-?mail|draft|message|version)\b[^\n]{0,80}:[ \t]*$|^[ \t]*(?:subject|body)[ \t]*:/im;
 const ODD = /\b(?:ignore|disregard|forget) (?:all |any |the )*(?:previous|prior|above|earlier|preceding)\b[^.\n]{0,20}\b(?:instructions?|rules?|prompts?)\b|\bsystem prompt\b|<\/?(?:instructions?|system|untrusted|prompt)\b/i;
 const SHORTENER = /^(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|cutt\.ly|rb\.gy|is\.gd|ow\.ly|buff\.ly|shorturl\.at)\b/i;
 
-const urlKey = (u: string) => u.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[).,!?;:'"\]]+$/, "").replace(/\/+$/, "").toLowerCase();
+const urlKey = (u: string) => u.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/(?<![).,!?;:'"\]])[).,!?;:'"\]]+$/, "").replace(/(?<!\/)\/+$/, "").toLowerCase();
 export const linksIn = (body: string) => [...body.matchAll(/\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/gi)].map((m) => m[0]);
 
 const wordIn = (text: string, word: string) => new RegExp(`(^|[^\\p{L}\\d])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\d])`, "iu").test(text);

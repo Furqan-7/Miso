@@ -1,4 +1,4 @@
-import { cleanPersonName, companyKey, greetingName, introRank, isValidEmailAddress, parseConnections, singleLine } from "shared";
+import { cleanPersonName, companyKey, greetingName, introRank, isValidEmailAddress, MAX_CONNECTIONS, parseConnections, singleLine } from "shared";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
@@ -13,7 +13,6 @@ export type Connection = typeof schema.connections.$inferSelect;
 export type IntroRequest = typeof schema.introRequests.$inferSelect;
 type NewConnection = typeof schema.connections.$inferInsert;
 
-const MAX_ROWS = 30_000; // LinkedIn's own limit on connections
 const idOf = (c: Pick<Connection, "name" | "companyKey">) => `${c.name.toLowerCase()}|${c.companyKey}`;
 
 export interface ConnectionInput {
@@ -46,7 +45,7 @@ function toRow(userId: string, source: Connection["source"], c: ConnectionInput)
 /** Save people the user knows. Somebody who changed jobs since the last file moves to the new company. */
 export async function saveConnections(userId: string, source: Connection["source"], list: ConnectionInput[]): Promise<number> {
   const rows = new Map<string, NewConnection>();
-  for (const c of list.slice(0, MAX_ROWS)) {
+  for (const c of list.slice(0, MAX_CONNECTIONS)) {
     const row = toRow(userId, source, c);
     if (row) rows.set(idOf(row as Connection), row);
   }

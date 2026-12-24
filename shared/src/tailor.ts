@@ -1,6 +1,7 @@
 import { numbersIn, splitSentences } from "./facts";
 import { rankProjects } from "./projectMatch";
-import { extractSkills, normalizeSkills } from "./skills";
+import { tidyText } from "./safeText";
+import { extractSkills, normalizeSkill, skillNames, skillsNamed } from "./skills";
 import type { EducationItem, ExperienceItem, Project } from "./types";
 
 export interface TailorProfile {
@@ -47,8 +48,8 @@ export interface TailorChange {
 
 /** Each bullet or sentence on its own. A new line starts a new one, unless the text just wrapped. */
 const lines = (text?: string | null): string[] =>
-  (text ?? "")
-    .split(/\r?\n(?=\s*(?:[•*▪◦●‣-]\s|[\p{Lu}\d"“(]))/u)
+  tidyText(text ?? "", 30_000)
+    .split(/\n(?=\n?(?:[•*▪◦●‣-]\s|[\p{Lu}\d"“(]))/u)
     .flatMap((part) => splitSentences(part.replace(/\s+/g, " ").trim().replace(/^[•\-*▪◦●‣]\s*/, "")))
     .filter((l) => l.length > 2);
 
@@ -60,12 +61,13 @@ export function tailorResume(p: TailorProfile, job: { title: string; company: st
   const target = `${job.title} ${job.description}`;
   const wanted = extractSkills(target);
   const want = new Set(wanted);
-  const mine = normalizeSkills(p.skills);
+  const mine = skillNames(p.skills);
+  const wants = (skill: string) => want.has(normalizeSkill(skill));
   const relevance = (text: string) => extractSkills(text).filter((s) => want.has(s)).length;
   const changes: TailorChange[] = [];
 
-  const skills = [...mine.filter((s) => want.has(s)), ...mine.filter((s) => !want.has(s))];
-  const moved = mine.filter((s, i) => want.has(s) && skills.indexOf(s) < i);
+  const skills = [...mine.filter(wants), ...mine.filter((s) => !wants(s))];
+  const moved = mine.filter((s, i) => wants(s) && skills.indexOf(s) < i);
   if (moved.length) changes.push({ kind: "moved", where: "Skills", before: mine.slice(0, 8).join(", "), after: skills.slice(0, 8).join(", "), why: `${job.company} asks for ${moved.slice(0, 5).join(", ")}, so they come first` });
 
   const sortLines = (id: string, where: string, list: string[]) => {
@@ -80,9 +82,9 @@ export function tailorResume(p: TailorProfile, job: { title: string; company: st
 
   const ranked = rankProjects(p.projects, target).map((r) => r.project);
   if (ranked.length > 1 && ranked[0].name !== p.projects[0].name) changes.push({ kind: "moved", where: "Projects", before: p.projects[0].name, after: ranked[0].name, why: `${ranked[0].name} is closest to this job` });
-  const projects = ranked.map((r) => ({ name: r.name, url: r.url, technologies: [...r.technologies].sort((a, b) => Number(want.has(b)) - Number(want.has(a))), lines: sortLines(`p${p.projects.indexOf(r)}`, r.name, projectLines(r)) }));
+  const projects = ranked.map((r) => ({ name: r.name, url: r.url, technologies: [...r.technologies].sort((a, b) => Number(wants(b)) - Number(wants(a))), lines: sortLines(`p${p.projects.indexOf(r)}`, r.name, projectLines(r)) }));
 
-  const have = new Set([...mine, ...extractSkills([p.summary, ...p.projects.map((x) => `${x.description} ${x.technologies.join(", ")}`), ...p.experience.map((x) => `${x.description} ${(x.technologies ?? []).join(", ")}`)].join("\n"))]);
+  const have = new Set([...mine.map(normalizeSkill), ...extractSkills([p.summary, ...p.projects.map((x) => `${x.description} ${x.technologies.join(", ")}`), ...p.experience.map((x) => `${x.description} ${(x.technologies ?? []).join(", ")}`)].join("\n"))]);
   return {
     headline: p.headline ?? "",
     summary: p.summary?.trim() ? { id: "s", text: p.summary.trim(), original: p.summary.trim() } : null,
@@ -107,13 +109,14 @@ export function sameFacts(original: string, reworded: string, entry = ""): { ok:
   if (text.length < 5) return { ok: false, problem: "Empty line" };
   if (text.length > Math.max(120, original.length * 1.7)) return { ok: false, problem: "Much longer than the original" };
   const context = `${original} ${entry}`;
-  const numbers = new Set(numbersIn(original).map((n) => n.value));
-  const newNumber = numbersIn(text).find((n) => !numbers.has(n.value));
+  const [before, after] = [numbersIn(original), numbersIn(text)];
+  const newNumber = after.find((n) => !before.some((x) => x.value === n.value));
   if (newNumber) return { ok: false, problem: `Adds a number: ${newNumber.raw}` };
-  const lost = numbersIn(original).find((n) => !numbersIn(text).some((x) => x.value === n.value));
+  const lost = before.find((n) => !after.some((x) => x.value === n.value));
   if (lost) return { ok: false, problem: `Drops a number: ${lost.raw}` };
-  const known = new Set(extractSkills(context));
-  const newSkill = extractSkills(text).find((s) => !known.has(s));
+  // "CI/CD" for Jenkins says less, and that's fine. "GitHub Actions" for Jenkins is another tool
+  const known = new Set([...skillsNamed(context), ...extractSkills(context)]);
+  const newSkill = skillsNamed(text).find((s) => !known.has(s));
   if (newSkill) return { ok: false, problem: `Adds a skill: ${newSkill}` };
   const lower = ` ${context.toLowerCase().replace(/[^\p{L}\d]+/gu, " ")} `;
   const bigger = [...text.matchAll(STRONG)].find((m) => !lower.includes(` ${m[0].toLowerCase()} `));

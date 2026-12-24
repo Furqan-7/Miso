@@ -1,4 +1,4 @@
-import { bestProject, checkFacts, extractSkills, humanList, removeSentences, roleInWords, singleLine } from "shared";
+import { bestProject, checkFacts, humanList, removeSentences, roleInWords, singleLine, skillsNamed } from "shared";
 import { and, eq, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "db";
@@ -45,7 +45,7 @@ function honest(text: string, ctx: LoadedContext, tools: boolean): string {
 
 /** What we can say without AI: what the post asks for and which project fits. The idea itself is the user's to write. */
 function outline(ctx: LoadedContext): Omit<ProofContent, "project"> {
-  const asks = extractSkills(`${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""}`, ctx.company.name).slice(0, 4);
+  const asks = skillsNamed(`${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""}`, ctx.company.name).slice(0, 4);
   const { name } = roleInWords(ctx.job, ctx.sender, ctx.company.name);
   const post = name ? `Your ${name} post ${asks.length ? `asks for ${humanList(asks)}` : "is open"}.` : `You're hiring${asks.length ? `, and your post mentions ${humanList(asks)}` : ""}.`;
   return {

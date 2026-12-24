@@ -1,7 +1,9 @@
 import { bestProject } from "./projectMatch";
+import { aboutProject, iBuilt } from "./projectWords";
 import { roleInWords, shortRole } from "./roleNames";
 import { greetingName, possessive } from "./safeText";
 import { humanList } from "./scoring";
+import { normalizeSkill } from "./skills";
 import type { EducationItem, ExperienceItem, Project, TargetRole, Tone } from "./types";
 
 export interface EmailContext {
@@ -75,7 +77,7 @@ export function templateEmail(ctx: EmailContext): DraftEmail {
   const target = `${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""} ${ctx.company.product ?? ""} ${(ctx.company.techStack ?? []).join(" ")}`;
   const match = bestProject(ctx.sender.projects, target);
   const project = match?.project;
-  const overlap = match?.overlap.length ? match.overlap : ctx.sender.skills.filter((s) => (ctx.company.techStack ?? []).includes(s)).slice(0, 3);
+  const overlap = match?.overlap.length ? match.overlap : ctx.sender.skills.filter((s) => (ctx.company.techStack ?? []).includes(normalizeSkill(s))).slice(0, 3);
   const { name: jobName, role, label } = roleInWords(ctx.job, ctx.sender, ctx.company.name);
   const hook = ctx.recipient.recentPosts?.[0]
     ? `I came across your post "${ctx.recipient.recentPosts[0].title}"`
@@ -86,9 +88,7 @@ export function templateEmail(ctx: EmailContext): DraftEmail {
         : ctx.company.product
           ? `I came across ${possessive(ctx.company.name)} ${ctx.company.product}`
           : `I came across ${ctx.company.name}`;
-  const projectLine = project
-    ? `I built ${project.name}${project.description ? ` (${lowerFirst(project.description.split(/[.!](?:\s|$)/)[0].trim())})` : ""}${overlap.length ? ` with ${humanList(overlap.slice(0, 3))}` : ""}.`
-    : aboutSender(ctx.sender);
+  const projectLine = project ? iBuilt(project, overlap.slice(0, 3)) : aboutSender(ctx.sender);
   const links = [ctx.sender.links.portfolio, ctx.sender.links.github].filter(Boolean) as string[];
   const linkLine = [
     ctx.proof ? `I also put together a short page for ${ctx.company.name}: ${ctx.proof.url}` : "",
@@ -143,11 +143,6 @@ export function subjectLines(ctx: EmailContext, opts: { project?: string; overla
   ].map((s) => (s.length > LONGEST_SUBJECT ? `${s.slice(0, LONGEST_SUBJECT - 3).trimEnd()}...` : s));
 }
 
-function lowerFirst(s: string) {
-  // "RAG chatbot" and "AI tool" keep their capitals
-  return /^\p{Lu}-?\p{Ll}/u.test(s) || /^A /.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
-}
-
 /** LinkedIn connection notes are capped at 300 characters. */
 export function templateLinkedInNote(ctx: EmailContext): string {
   const fn = first(ctx.recipient.name, ctx.recipient.firstName);
@@ -195,7 +190,7 @@ export function templateCoverLetter(ctx: EmailContext): string {
     `I'm applying for ${name ? `the ${name} position` : role}.${skills ? ` I work with ${skills}.` : ""}${ctx.sender.college ? ` I studied at ${ctx.sender.college}.` : ""}`,
     ``,
     match
-      ? `The most relevant thing I've built is ${match.project.name}: ${match.project.description.replace(/([^.!?])$/, "$1.")}${match.project.technologies.length ? ` It uses ${humanList(match.project.technologies.slice(0, 4))}.` : ""}`
+      ? `The most relevant thing I've built is ${aboutProject(match.project)}`
       : `My resume has the details of my recent work.`,
     ``,
     `I'd like to ${match ? "bring this to" : "bring that experience to"} ${ctx.company.name}${ctx.company.product ? ` and work on ${ctx.company.product}` : ""}.`,

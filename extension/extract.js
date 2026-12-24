@@ -38,8 +38,8 @@ export function extractPage() {
   const toText = (html) => {
     let out = String(html ?? "");
     // Twice, because some sites escape the tags as well
-    for (let i = 0; i < 2 && /<\/?\w+[^>]*>|&(?:\w+|#\d+);/.test(out); i++) out = new DOMParser().parseFromString(out.replace(/<(?:br|\/p|\/li|\/h\d|\/div)\b[^>]*>/gi, "$&\n"), "text/html").body.textContent;
-    return out.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+    for (let i = 0; i < 2 && /<\/?\w+[^<>]*>|&(?:\w+|#\d+);/.test(out); i++) out = new DOMParser().parseFromString(out.replace(/<(?:br|\/p|\/li|\/h\d|\/div)\b[^<>]*>/gi, "$&\n"), "text/html").body.textContent;
+    return out.replace(/[^\S\n]+/g, " ").replace(/ ?\n[\n ]*/g, "\n").trim();
   };
   const postings = [...document.querySelectorAll('script[type="application/ld+json"]')].flatMap((s) => {
     try {

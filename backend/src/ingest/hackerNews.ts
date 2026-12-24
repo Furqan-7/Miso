@@ -57,8 +57,9 @@ function employmentOf(parts: string[], title: string): EmploymentType | null {
 
 export function parseHnComment(c: HnItem): RawJob | null {
   if (!c.text) return null;
-  const text = stripHtml(decodeEntities(c.text.replace(/<p>/g, "\n")));
-  const [firstLine, ...rest] = text.split("\n");
+  const text = stripHtml(decodeEntities(c.text.replace(/<p>/g, "\n"))).slice(0, 20_000);
+  const [first, ...rest] = text.split("\n");
+  const firstLine = first.slice(0, 1500);
   if (NOT_A_JOB.test(clean(firstLine))) return null;
   // "Acme is hiring: Backend Engineers | Remote"
   let parts = firstLine.replace(/^(.{2,40}?)\s+is\s+hiring\s*[:!–-]+\s*/i, "$1 | ").split(/\s*\|\s*/);
@@ -148,7 +149,7 @@ function joined(roles: string[]): string {
     if (more.length > 140) break;
     all = more;
   }
-  return all || (list[0] ?? "").slice(0, 140).replace(/[\s,;]+\S*$/, "");
+  return all || (list[0] ?? "").slice(0, 140).replace(/(?<![\s,;])[\s,;]+[^\s,;]*$/, "");
 }
 
 /** "Software Engineer (remote)" is a job first, "Remote, engineers preferred" a place. */
@@ -161,6 +162,7 @@ function roleFirst(s: string): boolean {
 function rolesIn(lines: string[]): string[] {
   const found: string[] = [];
   for (const line of lines) {
+    if (line.length > 300) continue;
     const l = clean(line.replace(/^[\s•*\d.)-]+/, "").replace(LINK, " ").replace(/\([^)]*(?:\d{3}|[$€£₹]|remote|hybrid|on-?site)[^)]*\)?/gi, " ").replace(/^(?:roles?|positions?|openings?|hiring(?: for)?|we['’]re hiring(?: for)?|open roles)\s*:\s*/i, ""));
     if (l.length < 4 || l.length > 80 || /[.!?]$/.test(line.trim()) || readTitle(l).work === null || !/^\p{Lu}/u.test(l) || l.split(" ").length > 9) continue;
     if (!/\b(?:engineers?|developers?|designers?|scientists?|managers?|leads?|architects?|interns?|analysts?|researchers?|head of|sre)\b/i.test(l)) continue;

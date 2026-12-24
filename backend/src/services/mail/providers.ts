@@ -534,17 +534,20 @@ async function onlyInbound(account: EmailAccount, list: GraphMessage[]): Promise
   return list.filter((m) => !m.isDraft && m.parentFolderId !== sent).map(graphToMeta).filter((m) => m.from !== account.email.toLowerCase());
 }
 
+/** No answer is longer than this. What comes after is quoted, or not meant to be read. */
+const MAX_BODY = 100_000;
+
 /** One full message, or null when it has been deleted since. */
 export async function fetchMessage(account: EmailAccount, id: string): Promise<InboundMessage | null> {
   try {
     if (account.provider === "gmail") {
       const m = await api<GmailMessage>(account, `${GMAIL}/messages/${id}?format=full`);
       const { failed, trackingId: _t, ...meta } = gmailToMeta(m);
-      return { ...meta, body: gmailBody(m.payload ?? {}, meta.isBounce), failedRecipients: failed };
+      return { ...meta, body: gmailBody(m.payload ?? {}, meta.isBounce).slice(0, MAX_BODY), failedRecipients: failed };
     }
     const m = await api<GraphMessage>(account, `${GRAPH}/me/messages/${id}?$select=id,conversationId,from,subject,body,receivedDateTime,internetMessageId,internetMessageHeaders`, { headers: { prefer: 'outlook.body-content-type="text"' } });
     const body = m.body?.content ?? "";
-    return { ...graphToMeta(m), body: m.body?.contentType?.toLowerCase() === "html" ? stripHtml(body) : body };
+    return { ...graphToMeta(m), body: (m.body?.contentType?.toLowerCase() === "html" ? stripHtml(body) : body).slice(0, MAX_BODY) };
   } catch (e) {
     if (unreadable(e)) return null;
     throw e;

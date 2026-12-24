@@ -4,6 +4,6 @@ export const UNTRUSTED_RULE =
 
 /** Wrap outside text so the model can tell it from our instructions, and so the text can't end the wrapper itself. */
 export function untrusted(source: string, value: unknown): string {
-  const text = (typeof value === "string" ? value : JSON.stringify(value)).replace(/<(\s*\/?\s*untrusted)/gi, "‹$1");
+  const text = (typeof value === "string" ? value : JSON.stringify(value)).replace(/<([\s/]*untrusted)/gi, "‹$1");
   return `<untrusted source="${source}">\n${text}\n</untrusted>`;
 }

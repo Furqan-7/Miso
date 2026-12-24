@@ -1,9 +1,10 @@
+import { tidyText } from "./safeText";
 import type { ReplyCategory } from "./types";
 
 /** Clear requests to be left alone. One match is enough: the address is never written to again. */
 const OPT_OUT: RegExp[] = [
-  /(?:^|\n)\W*unsubscribe\b|\b(?:please|pls|kindly|want to|like to|how (?:do|can) i)\s+unsubscribe\b|\bunsubscribe\s+(?:me|us|my|this)\b/i,
-  /(?:^|\n)\W*opt[- ]?out\b|\b(?:i|we|please|want to|like to)\b[^.?!\n]{0,20}\bopt(?:ing)?[- ]?(?:me\s+)?out\b/i,
+  /(?:^|\n)[^\w\n]*unsubscribe\b|\b(?:please|pls|kindly|want to|like to|how (?:do|can) i)\s+unsubscribe\b|\bunsubscribe\s+(?:me|us|my|this)\b/i,
+  /(?:^|\n)[^\w\n]*opt[- ]?out\b|\b(?:i|we|please|want to|like to)\b[^.?!\n]{0,20}\bopt(?:ing)?[- ]?(?:me\s+)?out\b/i,
   /\b(?:abmelden|d[ée]sabonne[rz]|darme de baja|no me contacte|cancelar (?:la )?suscripci[oó]n)\b/i,
   /\b(?:remove|delete|erase)\s+(?:me|us)\b/i,
   /\b(?:remove|delete|erase)\s+(?:my|our|this)\s+(?:e-?mail|address|name|contact|details|info(?:rmation)?|data)\b/i,
@@ -93,12 +94,13 @@ export const SURE_ENOUGH = 0.75;
 
 /** Strip quoted history ("On Tue, X wrote:" and lines starting with ">"). */
 export function stripQuoted(body: string): string {
-  const cut = body.split(/\n\s*(?:On [^\n]{5,200}(?:\n[^\n]{0,120})?wrote:|-{2,} ?(?:Original|Forwarded) Message ?-{2,}|_{10,}|From: .+\n(?:Sent|Date|To): )/i)[0];
+  const cut = tidyText(body, 100_000).split(/\n\s*(?:On [^\n]{5,200}(?:\n[^\n]{0,120})?wrote:|-{2,} ?(?:Original|Forwarded) Message ?-{2,}|_{10,}|From: .+\n(?:Sent|Date|To): )/i)[0];
   return cut
     .split("\n")
     .filter((l) => !l.trim().startsWith(">"))
     .join("\n")
-    .trim();
+    .trim()
+    .slice(0, 20_000);
 }
 
 /** Is this match turned around by a "not", "don't" or "no" earlier in the same clause? */
@@ -145,7 +147,7 @@ export function classifyReplyHeuristic(subject: string, body: string): Classifie
   WRONG_PERSON.lastIndex = 0;
 
   // "Unfortunately … but feel free to reach out to x@acme.io" → the useful part is the referral
-  if (scores.referral && scores.rejected && /\b[\w.+-]+@[\w-]+\.\w+/.test(own)) scores.referral += 4;
+  if (scores.referral && scores.rejected && /(?<![\w.+-])[\w.+-]+@[\w-]+\.\w+/.test(own)) scores.referral += 4;
   // "interested" + "send your resume" → the resume request is the actionable bit
   if (scores.asked_for_resume && scores.interested) scores.asked_for_resume += 2;
   // "On holiday until Monday, but let's talk after that" comes from a person. Calling it an automatic message would hide a real answer

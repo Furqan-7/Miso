@@ -28,7 +28,7 @@ const MODE_TEXT: [WorkMode, RegExp][] = [
   ["hybrid", /#LI-Hybrid\b/i],
   ["onsite", /#LI-On-?site\b/i],
   ["remote", new RegExp(`\\b(?:fully |100% |entirely |completely )?remote ${JOB}\\b|\\b${JOB}\\b[^.\\n]{0,50}\\b(?:is|are|can be|may be|will be|also)\\b[^.\\n]{0,70}?(?<!\\b(?:our|their|your|of|managing|supporting|leading) )\\bremote(?:ly)?${ENDS}`, "i")],
-  ["remote", /(?:^|\n)\s*[-•*]?\s*(?:fully |100% )?remote\s*(?:$|\n)|\blocation\s*:[^.\n]{0,40}\bremote\b|\bremote work\b[^.\n]{0,40}\b(?:is|are)\b[^.\n]{0,20}\b(?:supported|possible|available|welcome|an option|ok(?:ay)?|fine)\b/i],
+  ["remote", /(?:^|\n)[^\S\n]*(?:[-•*][^\S\n]*)?(?:fully |100% )?remote[^\S\n]*(?:$|\n)|\blocation\s*:[^.\n]{0,40}\bremote\b|\bremote work\b[^.\n]{0,40}\b(?:is|are)\b[^.\n]{0,20}\b(?:supported|possible|available|welcome|an option|ok(?:ay)?|fine)\b/i],
   ["onsite", /\b(?:5|five)\b(?:\s*\(5\))?\s*days?\b[^.\n]{0,12}\bweek\b[^.\n]{0,30}\b(?:office|on-?site|in[- ]person)\b|\b(?:office|on-?site|in[- ]person)\b[^.\n]{0,40}\b(?:5|five)\b(?:\s*\(5\))?\s*days?\b[^.\n]{0,12}\bweek\b/i],
   ["hybrid", new RegExp(`\\bhybrid(?:,? (?:in-office|office|remote))? (?:${JOB}|work(?:ing|place)?|schedule|basis|policy)\\b|\\b(?:2|3|4|two|three|four)\\b[^.\\n]{0,24}\\bdays?\\b[^.\\n]{0,24}\\bweek\\b[^.\\n]{0,40}\\b(?:office|on-?site|in[- ]person|hub|HQ)\\b|\\b(?:office|on-?site|in[- ]person|hub|HQ)\\b[^.\\n]{0,70}\\b(?:2|3|4|two|three|four)\\b[^.\\n]{0,8}(?:\\bdays?\\b|x\\b)[^.\\n]{0,12}\\bweek\\b|\\boffices?\\b[^.\\n]{0,30}\\b\\d{2}% of (?:the|your) time\\b`, "i")],
   ["onsite", new RegExp(`\\b(?:on[- ]?site|in[- ]office|in[- ]person|office-based) ${JOB}\\b|\\b${JOB}\\b[^.\\n]{0,20}\\b(?:is|will be|requires)\\b[^.\\n]{0,24}\\b(?:on[- ]?site|in[- ](?:the[- ])?office|in[- ]person)\\b(?!\\s+(?:interview|meeting|onboarding|event|visit)s?)`, "i")],
@@ -104,7 +104,7 @@ export function onlyPlaces(text: string): boolean {
 
 const WORLDWIDE = /\b(worldwide|anywhere|global(ly)?|international(ly)?|any (country|location|time ?zone)|fully distributed|all over the world)\b/i;
 /** "US / EU time zones" is about hours, not about who may apply. */
-const ZONES = /(?:\b(?:north(?:ern)?|south(?:ern)?|east(?:ern)?|west(?:ern)?|central|pacific|mountain|atlantic|coast|latin|the|US|USA|UK|EU|united states|europe(?:an)?|americas?|americans?|canad(?:a|ian)|asian?|africa|india(?:n)?|australia(?:n)?|apac|emea|amer|latam|[A-Z]{2,4}|(?:UTC|GMT)\s?[+-]?\d*)\b[\s/&+-]*(?:(?:and|or|to|through)\b\s*)?){1,8}(?:based |friendly |compatible |aligned )?(?:time[- ]?zones?(?: overlap)?|working hours|business hours|overlap|hours|time|TZs?)\b/gi;
+const ZONES = /(?:\b(?:north(?:ern)?|south(?:ern)?|east(?:ern)?|west(?:ern)?|central|pacific|mountain|atlantic|coast|latin|the|US|USA|UK|EU|united states|europe(?:an)?|americas?|americans?|canad(?:a|ian)|asian?|africa|india(?:n)?|australia(?:n)?|apac|emea|amer|latam|(?!(?:and|or|to)\b)[A-Z]{2,4}|(?:UTC|GMT)\s?[+-]?\d*)\b[\s/&+-]*(?:(?:and|or|to|through)\b\s*)?){1,8}(?:based |friendly |compatible |aligned )?(?:time[- ]?zones?(?: overlap)?|working hours|business hours|overlap|hours|time|TZs?)\b/gi;
 /** People whose day overlaps enough: "European time zones" includes Lagos and Istanbul. */
 const SAME_DAY = ["the Americas", "EMEA", "Asia-Pacific"].map((name) => REGIONS.find((r) => r.name === name)!.countries);
 const CITY_STATES = ["SG", "HK", "LU"];
@@ -241,10 +241,10 @@ const US_PERSON = "(?:US|USA|U\\.S\\.)\\s+(?:[Cc]itizens?(?:hip)?|CITIZENS?(?:HI
 /** Phrases in a description that say where people have to be, with the place they name. */
 const LIMITS: { kind: "must" | "says" | "citizen"; re: RegExp }[] = [
   { kind: "must", re: new RegExp(`\\b(?:must|needs? to|ha(?:ve|s) to|required to|requires (?:candidates|applicants|people|you) to)\\s+(?:currently\\s+|already\\s+)?(?:be\\s+)?${LIVES}\\s+(?:\\w+\\s+){0,2}?in\\s+([^.;\\n]{2,90})`, "gi") },
-  { kind: "must", re: new RegExp(`\\b(?:only|exclusively)\\s+(?:open|available|hiring|hire|considering)?\\s*(?:to|for|from)?\\s*(?:candidates|applicants|residents|people|employees)?\\s*(?:who are\\s+)?(?:${LIVES})?\\s*(?:in|from|within)\\s+([^.;\\n]{2,90})`, "gi") },
+  { kind: "must", re: new RegExp(`\\b(?:only|exclusively)\\s+(?:(?:open|available|hiring|hire|considering)\\s+)?(?:(?:to|for|from)\\s+)?(?:(?:candidates|applicants|residents|people|employees)\\s+)?(?:who are\\s+)?(?:${LIVES}\\s+)?(?:in|from|within)\\s+([^.;\\n]{2,90})`, "gi") },
   { kind: "must", re: /\b(?:legally\s+)?(?:authori[sz]ed|eligible|legal right|full working rights|working rights|right)\s+to\s+work\s+(?:lawfully\s+|legally\s+)?in\s+([^.;\n]{2,70})/gi },
   { kind: "must", re: /\b(?:must|need(?:s)? to|required to)\b[^.;\n]{0,50}\b(?:work (?:authori[sz]ation|permit|visa|rights?))\s+(?:in|for)\s+([^.;\n]{2,70})/gi },
-  { kind: "must", re: new RegExp(`\\b(${COUNTRY_WORD}(?:\\s*(?:/|or|and|,)\\s*${COUNTRY_WORD})*)[- ](?:only|based only|residents? only|citizens? only)\\b`, "g") },
+  { kind: "must", re: new RegExp(`\\b(${COUNTRY_WORD}(?:\\s?(?:/|or|and|,)\\s?${COUNTRY_WORD}){0,8})[- ](?:only|based only|residents? only|citizens? only)\\b`, "g") },
   { kind: "says", re: new RegExp(`\\b(?:candidates?|applicants?|fellows)\\s+(?:must\\s+)?(?:be\\s+)?(?:who are\\s+)?(?:currently\\s+)?${LIVES}\\s+(?:only\\s+)?(?:anywhere\\s+)?(?:with)?in\\s+([^.;\\n]{2,90})`, "gi") },
   { kind: "says", re: new RegExp(`\\b(?:open|limited|restricted)\\s+(?:only\\s+)?to\\s+(?:remote\\s+)?(?:candidates|applicants|residents|people|those|individuals)\\s+(?:who are\\s+|who\\s+|currently\\s+)*(?:${LIVES}\\s+)?(?:anywhere\\s+)?(?:in|from|within|of|across)\\s+([^.;\\n]{2,90})`, "gi") },
   { kind: "says", re: /\b(?:role|position|job|internship)\s+(?:is|will be|can be|must be)\s+(?:[\w%-]+,?\s+){0,6}?(?:based|located)\s+(?:out\s+of|(?:either\s+|anywhere\s+)*(?:with)?in)\s+([^.;\n]{2,90})/gi },
@@ -259,7 +259,7 @@ const LIMITS: { kind: "must" | "says" | "citizen"; re: RegExp }[] = [
   { kind: "citizen", re: new RegExp(`\\b(${US_PERSON})\\b[^.\\n]{0,40}\\b(?:[Rr]equired|[Oo]nly|[Mm]ust|[Ee]ssential|[Mm]andatory)\\b`, "g") },
   { kind: "citizen", re: new RegExp(`\\b(?:[Mm]ust|[Rr]equired|[Rr]equires|[Rr]equirements?)\\b[^.\\n]{0,40}\\b(${US_PERSON})\\b`, "g") },
   // On a line of its own, or opening one: "• US citizenship", "| US citizens", "• Are a US person."
-  { kind: "citizen", re: new RegExp(`(?:^|[|\\n•])[\\s-]*(?:(?:[Aa]re|[Bb]e)\\s+an?\\s+)?(${US_PERSON})\\s*(?=$|[|\\n•.;(])`, "g") },
+  { kind: "citizen", re: new RegExp(`(?:^|[|\\n•])[ \\t-]*(?:(?:[Aa]re|[Bb]e)\\s+an?\\s+)?(${US_PERSON})[ \\t]*(?=$|[|\\n•.;(])`, "g") },
 ];
 /** "Based outside the US" shuts one country out; "we can't hire outside the US" shuts out all the others. */
 const OUTSIDE = /\b(?:based|located|living|live|residing|reside|hire|hiring|candidates|applicants|people|remote(?:ly)?)\s+outside(?:\s+of)?\s+((?:the\s+)?[A-Z][^.;,)\n]{1,40})/g;

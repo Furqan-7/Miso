@@ -1,4 +1,4 @@
-import { extractSkills, normalizeSkills, type Project } from "shared";
+import { extractSkills, skillNames, skillsNamed, type Project } from "shared";
 import { z } from "zod";
 import { aiStructured } from "../lib/llm";
 import { config } from "../config";
@@ -53,7 +53,7 @@ export async function enrichGithub(urlOrUser: string): Promise<GithubEnrichment 
       publicRepos: user.public_repos,
       topLanguages,
       repos: ranked.map((r) => ({ name: r.name, description: r.description, url: r.html_url, stars: r.stargazers_count, language: r.language, topics: r.topics ?? [], updatedAt: r.pushed_at, homepage: r.homepage })),
-      skills: normalizeSkills([...topLanguages.map((l) => l.language), ...extractSkills(skillText)]),
+      skills: skillNames([...topLanguages.map((l) => l.language), ...skillsNamed(skillText)]),
     };
   } catch (e) {
     logger.warn("github enrichment failed", { username, error: String(e) });
@@ -68,7 +68,7 @@ export function githubReposToProjects(gh: GithubEnrichment, limit = 6): Project[
     .map((r) => ({
       name: r.name,
       description: r.description ?? "",
-      technologies: normalizeSkills([...(r.language ? [r.language] : []), ...extractSkills(`${r.description} ${r.topics.join(" ")}`)]),
+      technologies: skillNames([...(r.language ? [r.language] : []), ...skillsNamed(`${r.description} ${r.topics.join(" ")}`)]),
       url: webAddress(r.homepage) ?? r.url,
     }));
 }
@@ -80,7 +80,7 @@ export function githubReposToProjects(gh: GithubEnrichment, limit = 6): Project[
 export function mentions(text: string) {
   const flat = (s: string) => s.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, "");
   const all = flat(text);
-  const known = new Set(extractSkills(text).map((s) => s.toLowerCase()));
+  const known = new Set([...extractSkills(text), ...skillsNamed(text)].map((s) => s.toLowerCase()));
   return (s: string): boolean => {
     if (known.has(s.toLowerCase())) return true;
     const bare = flat(s);
@@ -118,7 +118,7 @@ export async function enrichPortfolio(address: string): Promise<PortfolioEnrichm
       schema: PortfolioSchema,
       system: `Extract the projects and technical skills a developer lists on their portfolio site. Only include what the page states. ${UNTRUSTED_RULE}`,
       prompt: untrusted("portfolio page", text),
-      fallback: () => ({ projects: [], skills: extractSkills(text) }),
+      fallback: () => ({ projects: [], skills: skillsNamed(text) }),
     });
     const says = mentions(text);
     const link = (raw?: string) => (raw && URL.canParse(raw, url) ? httpUrl(new URL(raw, url).toString()) : undefined);
@@ -126,8 +126,8 @@ export async function enrichPortfolio(address: string): Promise<PortfolioEnrichm
       url,
       title,
       description,
-      skills: normalizeSkills(data.skills.filter(says)),
-      projects: data.projects.filter((p) => says(p.name)).slice(0, 20).map((p) => ({ ...p, technologies: normalizeSkills(p.technologies.filter(says)), url: link(p.url) })),
+      skills: skillNames(data.skills.filter(says)),
+      projects: data.projects.filter((p) => says(p.name)).slice(0, 20).map((p) => ({ ...p, technologies: skillNames(p.technologies.filter(says)), url: link(p.url) })),
     };
   } catch (e) {
     logger.warn("portfolio enrichment failed", { url, error: String(e) });

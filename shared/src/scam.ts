@@ -36,7 +36,7 @@ const RULES: { re: RegExp; weight: number; reason: string; applicant?: boolean; 
   { re: /\b(data entry|typing job|form filling|copy[- ]paste) (job|work|intern|operator|executive|from home|-)|\b(typing job|form filling job|copy[- ]paste job)\b/i, weight: 15, reason: "Common scam job category (data entry/typing)" },
   { re: /\b(?:send|share|provide|submit)\s+(?:us\s+)?(?:a cop(?:y|ies) of\s+)?your\s+(?:bank|aadhaar|ssn|social security|passport|pan)\b/i, weight: 40, reason: "Asks for bank or ID documents upfront", strong: true },
   { re: /\b(?:we(?:['’]ll| will)? (?:send|mail)|you(?:['’]ll| will)? receive|deposit)\b[^.]{0,30}\b(?:a|the) (?:check|cheque)\b[^.]{0,60}\b(?:equipment|supplies|laptop|purchase)\b/i, weight: 35, reason: "Cheque-for-equipment pattern", strong: true },
-  { re: /\b(urgent(ly)?|immediate) (hiring|joining|requirement)\b.*\b(limited (seats|slots))\b/i, weight: 15, reason: "High-pressure urgency" },
+  { re: /\b(urgent(ly)?|immediate) (hiring|joining|requirement)\b.{0,300}\b(limited (seats|slots))\b/i, weight: 15, reason: "High-pressure urgency" },
   { re: /\b(mlm|multi[- ]level marketing|network marketing|refer (and|&) earn)\b/i, weight: 30, reason: "Multi-level marketing" },
 ];
 
@@ -61,7 +61,7 @@ export function detectScam(job: ScamCheckInput): ScamResult {
     strong ||= Boolean(r.strong);
     reasons.push(r.reason);
   }
-  const emails = [...(job.contactEmail ? [job.contactEmail] : []), ...(text.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) ?? []).map((e) => e.replace(/\.$/, ""))];
+  const emails = [...(job.contactEmail ? [job.contactEmail] : []), ...(text.match(/(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.]+/g) ?? []).map((e) => e.replace(/\.$/, ""))];
   if (emails.some((e) => FREE_MAIL.test(e)) && !/freelance|personal project/i.test(text)) {
     score += 20;
     reasons.push("Recruiter uses a free email address instead of a company domain");

@@ -500,6 +500,15 @@ describe("every posting on a company's own page", () => {
     expect((await jobRow(first)).url).toHaveLength(27 + 1900 * 6);
     expect(await add({ url })).toBe(first);
     expect(await add({ url, title: "Data Analyst" })).not.toBe(first);
+    // Three bytes, nine characters, for each of these
+    expect((await jobRow(await add({ url: `https://longly.dev/careers/${"あ".repeat(1900)}`, title: "Interpreter" }))).url).toHaveLength(27 + 1900 * 9);
+  });
+
+  it("never says that it added a job it couldn't", async () => {
+    const user = await seeker();
+    const res = await user.agent.post("/api/jobs/import").send({ title: "\u200b\u200b", company: "Blankly", url: "https://blankly.dev/careers/1" });
+    expect(res.status, JSON.stringify(res.body)).toBe(400);
+    expect(res.body.error).toContain("needs a title");
   });
 
   it("a company is where most of its jobs are, not where the first one is", async () => {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { dedupeKey, detectScam, inferPayPeriod, jaccard, placesIn, plainWords, singleLine, visible, workModeOf } from "shared";
+import { dedupeKey, detectScam, inferPayPeriod, jaccard, placesIn, plainWords, singleLine, tidyText, workModeOf } from "shared";
 import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "db";
 import { chunks } from "../lib/async";
@@ -46,7 +46,7 @@ function cleaned(raw: RawJob[]): Posting[] {
   const taken = new Set<string>();
   return raw.flatMap((r) => {
     const [title, company, url] = [singleLine(r.title ?? "", 200), singleLine(r.company ?? "", 120), httpUrl(r.url)];
-    if (!title || !company || !url) return [];
+    if (!title || !company || !url || url.length > 20_000) return []; // a typed link has up to 2,000 letters, and one can take nine characters
     const typed = isUserSource(r.source);
     const number = typed ? postingNumber(url) : r.externalId;
     const externalId = number ?? r.externalId;
@@ -62,7 +62,7 @@ function cleaned(raw: RawJob[]): Posting[] {
       externalId: externalId.length > 500 ? `${r.source}:${digest(externalId)}` : externalId,
       location: r.location ? singleLine(r.location, 300) || null : null,
       // Half an emoji at the end, or anywhere else, isn't text a database can keep
-      description: visible((r.description ?? "").replace(/\u0000/g, "")).slice(0, 30_000).replace(/\p{Surrogate}/gu, ""),
+      description: tidyText((r.description ?? "").replace(/\u0000/g, ""), 30_000).replace(/\p{Surrogate}/gu, ""),
     };
     return [{ ...p, key: r.isHiringPost ? `post|${p.externalId}` : dedupeKey({ company, title, location: r.remote ? "remote" : p.location }) }];
   });

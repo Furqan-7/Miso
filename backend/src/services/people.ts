@@ -104,8 +104,8 @@ export function fromJobText(text: string): PersonLead[] {
     const person = name && !NOT_A_PERSON.test(name) && addressFits(address, name) ? name : "";
     if (!out.some((o) => o.email === address)) out.push({ name: person, email: address, source: "job_post" });
   };
-  for (const m of text.matchAll(/([A-Z][a-z]+ [A-Z][a-z]+)\s*(?:\(|,|at|:|-)\s*([\w.+-]+@[\w-]+\.[\w.]+)/g)) add(m[1], m[2]);
-  for (const m of text.matchAll(/(?:contact|email|reach out to|send .{0,20} to)\s+([\w.+-]+@[\w-]+\.[\w.]+)/gi)) add("", m[1]);
+  for (const m of text.matchAll(/\b([A-Z][a-z]{1,30} [A-Z][a-z]{1,30})\s*(?:\(|,|at|:|-)\s*([\w.+-]{1,64}@[\w-]+\.[\w.]+)/g)) add(m[1], m[2]);
+  for (const m of text.matchAll(/(?:contact|email|reach out to|send .{0,20} to)\s+([\w.+-]{1,64}@[\w-]+\.[\w.]+)/gi)) add("", m[1]);
   return out;
 }
 

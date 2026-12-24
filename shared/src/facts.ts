@@ -1,6 +1,6 @@
 import { roleInWords } from "./roleNames";
-import { possessive } from "./safeText";
-import { extractSkills } from "./skills";
+import { fromTo, possessive } from "./safeText";
+import { extractSkills, skillsAt, skillsNamed } from "./skills";
 import type { EmailContext } from "./templates";
 
 /** Where a statement in an email can come from. */
@@ -44,7 +44,7 @@ export function collectSources(ctx: EmailContext): SourceLine[] {
   add("resume", "Your summary", s.summary);
   add("resume", "Your skills", s.skills.join(", "));
   for (const p of s.projects) add("resume", `Your project ${p.name}`, sentences([p.name, p.description, p.technologies.join(", "), ...(p.highlights ?? []).filter((h) => !p.description.includes(h))]), p.url);
-  for (const e of s.experience ?? []) add("resume", `Your work at ${e.company || e.title}`, sentences([`${e.title} at ${e.company}`, [e.start, e.end].filter(Boolean).join(" to "), e.description, (e.technologies ?? []).join(", ")]));
+  for (const e of s.experience ?? []) add("resume", `Your work at ${e.company || e.title}`, sentences([`${e.title} at ${e.company}`, fromTo(e.start, e.end), e.description, (e.technologies ?? []).join(", ")]));
   for (const e of s.education ?? []) add("resume", "Your education", [e.degree, e.field, e.institution, e.start, e.end, e.grade].filter(Boolean).join(", "));
   add("profile", "Your college", s.college);
   const interns = (s.experience ?? []).filter((e) => /intern/i.test(e.title)).length;
@@ -72,9 +72,9 @@ const ABBREV = /\b(?:e\.g|i\.e|etc|vs|mr|mrs|ms|dr|prof|inc|ltd|co|approx|no|st)
 export function splitSentences(line: string): string[] {
   const out: string[] = [];
   let start = 0;
-  for (const m of line.matchAll(/[.!?]+["”’)]?\s+(?=["“(]?[\p{Lu}\d])/gu)) {
+  for (const m of line.matchAll(/(?<![.!?])[.!?]+["”’)]?\s+(?=["“(]?[\p{Lu}\d])/gu)) {
     const end = m.index + m[0].trimEnd().length;
-    if (ABBREV.test(line.slice(start, end))) continue;
+    if (ABBREV.test(line.slice(Math.max(start, end - 12), end))) continue;
     out.push(line.slice(start, end).trim());
     start = m.index + m[0].length;
   }
@@ -83,7 +83,7 @@ export function splitSentences(line: string): string[] {
   return out;
 }
 
-const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’]s\b/g, "").replace(/[^\p{L}\d+#.%]+/gu, " ").replace(/\.+(?=\s|$)/g, "").trim();
+const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’]s\b/g, "").replace(/[^\p{L}\d+#.%]+/gu, " ").replace(/(?<!\.)\.+(?=\s|$)/g, "").trim();
 const hasWord = (haystack: string, word: string) => ` ${haystack} `.includes(` ${norm(word)} `);
 
 const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, lakh: 1e5, lakhs: 1e5, m: 1e6, mn: 1e6, million: 1e6, cr: 1e7, crore: 1e7, b: 1e9, bn: 1e9, billion: 1e9 };
@@ -106,7 +106,7 @@ const MAGNITUDE = /\b(dozens|hundreds|thousands|millions) of\b/gi;
 const AT_LEAST: Record<string, number> = { dozens: 24, hundreds: 200, thousands: 2000, millions: 2e6 };
 
 /** Numbers that are part of an ask or a clock time, not a claim. */
-const NOT_A_CLAIM = /\b\d+\s?(?:-|–|to)?\s?\d*\s?-?(?:min(?:ute)?s?|hours?|hrs?)\b(?=[^.?!]*\b(?:chat|call|talk|walk|demo|time|question|coffee|show)\b)|\b(?:chat|call|talk|walk|show|meet|demo|time)\b[^.?!]{0,60}\b\d+\s?-?(?:min(?:ute)?s?|hours?)\b|\b1:1\b|\b24\/7\b|\b\d{1,2}(?:st|nd|rd|th)\b/gi;
+const NOT_A_CLAIM = /\b\d+\s?(?:-|–|to)?\s?\d*\s?-?(?:min(?:ute)?s?|hours?|hrs?)\b(?=[^.?!]{0,200}\b(?:chat|call|talk|walk|demo|time|question|coffee|show)\b)|\b(?:chat|call|talk|walk|show|meet|demo|time)\b[^.?!]{0,60}\b\d+\s?-?(?:min(?:ute)?s?|hours?)\b|\b1:1\b|\b24\/7\b|\b\d{1,2}(?:st|nd|rd|th)\b/gi;
 
 const COMMON_CAPS = new Set(
   "I I'm I've I'd I'll AI ML API APIs UI UX CV PDF SaaS B2B B2C CEO CTO COO CPO VP HR PM AM IST GMT UTC PST EST QA OK URL SDK CLI MVP POC OSS R&D KPI KPIs OKR PR PRs TL;DR DM Hi Hey Hello Dear Thanks Thank Best Regards Kind Warm Sincerely Cheers Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September October November December English Hindi Resume Work Portfolio Re LinkedIn GitHub GitLab Calendar Zoom Meet Happy Looking Open Would Could Can If My We You Your The A An And But So This That It".split(" "),
@@ -119,15 +119,32 @@ const RELATION: { re: RegExp; says: string; ok?: (ctx: EmailContext) => boolean 
   { re: /\bi (?:just |recently |also |have |already )*applied\b|\bi['’]ve (?:just |already |also )?applied\b|\bmy application\b/i, says: "says you applied", ok: (c) => Boolean(c.applied) },
   { re: /\b(?:friends?|colleagues?|classmates?) (?:who|that) (?:work|worked)s? (?:at|there|with you)\b/i, says: "says you know somebody there", ok: (c) => Boolean(c.intro) },
 ];
-const AVAILABLE = /\bi(?:['’]m| am)? (?:am )?(?:free|available)\b[^.?!]*\b(?:mon|tues?|wednes|thurs?|fri|satur|sun)(?:day)?\b|\bi(?:['’]m| am) (?:free|available)\b[^.?!]*\b(?:today|tomorrow|this week|next week|\d{1,2}(?::\d{2})?\s?(?:am|pm))\b/i;
+const AVAILABLE = /\bi(?:['’]m| am)? (?:am )?(?:free|available)\b[^.?!]{0,200}\b(?:mon|tues?|wednes|thurs?|fri|satur|sun)(?:day)?\b|\bi(?:['’]m| am) (?:free|available)\b[^.?!]{0,200}\b(?:today|tomorrow|this week|next week|\d{1,2}(?::\d{2})?\s?(?:am|pm))\b/i;
 const CONGRATS = /\bcongrat(?:s|ulations)\b/i;
 const RECENT_EVENT = /\b(?:you(?:['’]ve| have)?|your (?:team|company))\s+(?:just |recently )(?:launched|raised|announced|acquired|shipped|opened|expanded|hired|released|won|closed|grew)\b|\byour recent (?:launch|funding|raise|round|announcement|acquisition|release|expansion)\b/i;
 const DEED = /\bI(?:['’]ve| have)?\s+(?:also |recently |previously |just |personally |\w+ly )?(?:led|managed|built|launched|founded|won|published|scaled|grew|designed|created|shipped|increased|reduced|improved|cut|developed|implemented|migrated|taught|mentored|organi[sz]ed|contributed|worked|automated|optimi[sz]ed|maintained|ran|run|wrote|interned|deployed|integrated|studied|graduated)\b/i;
-const EMPLOYED = /\b(?:I(?:['’]ve| have)?\s+(?:\w+ly |also )?(?:worked|work|interned|intern)|my (?:\w+ )?(?:internship|job|role|time|work))\s+(?:\w+\s+){0,5}?(?:at|for|with)\s+((?:\p{Lu}[\p{L}\d&.'’-]*\s?)+)/u;
+const EMPLOYED = /\b(?:I(?:['’]ve| have)?\s+(?:\w+ly |also )?(?:worked|work|interned|intern)|my (?:\w+ )?(?:internship|job|role|time|work))\s+(?:\w+\s+){0,5}?(at|for|with)\s+((?:\p{Lu}[\p{L}\d&.'’-]*\s?)+)/u;
 
-const STOP = new Set("about after also been before being could from have having here into just like made make more most much over really some such than that their them then there these they this through very want were what when where which while will with would your yours work working role team using used company build built building project projects".split(" "));
+const STOP = new Set("about after also been before being could from have having here into just like made make more most much over really some such than that their them then there these they this through very want were what when where which while will with would your yours work working role team using used company build built building project projects relevant thing things".split(" "));
 const stem = (w: string) => w.replace(/(?:ing|ed|es|s)$/, "");
 const contentWords = (s: string) => [...new Set(norm(s).split(" ").filter((w) => w.length > 3 && !STOP.has(w)).map(stem))];
+
+interface Reading {
+  text: string;
+  numbers: string[];
+  skills: Set<string>;
+  words: Set<string>;
+}
+const readings = new WeakMap<SourceLine, Reading>();
+/** What a source says. Worked out once, because every sentence of an email asks the same sources. */
+function reading(s: SourceLine): Reading {
+  const known = readings.get(s);
+  if (known) return known;
+  const now = { text: norm(s.text), numbers: numbersIn(s.text).map((n) => n.value), skills: new Set([...skillsNamed(s.text), ...extractSkills(s.text)]), words: new Set(contentWords(s.text)) };
+  readings.set(s, now);
+  return now;
+}
+const mentions = (s: SourceLine, word: string) => hasWord(reading(s).text, word);
 
 /** Whose fact is this? Decided by the nearest "I/my" or "you/your/<company>" before it. Congratulations are about them. */
 function side(sentence: string, index: number, company: string): "mine" | "theirs" {
@@ -147,13 +164,26 @@ function hideNames(text: string, names: (string | null | undefined)[]): string {
   return known.reduce((t, n) => t.replace(new RegExp(`(?<![\\p{L}\\d])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\d])`, "giu"), (m) => "_".repeat(m.length)), text);
 }
 
+/**
+ * Is this employer in the resume as an employer? "I worked at Zomato" isn't shown by a "Zomato clone", and
+ * "at Stripe" isn't shown by Stripe among the skills. "I work with React" is about a tool, which has its own check.
+ */
+function workedAt(claim: RegExpMatchArray, skills: { start: number; end: number }[], mine: SourceLine[]): boolean {
+  const [said, by, name] = claim;
+  const start = claim.index! + said.length - name.length;
+  const tool = skills.some((s) => start >= s.start && start < s.end);
+  const word = name.trim().split(/\s+/)[0];
+  if (by === "with" && !/\bintern(?:ed|ship)?\b/i.test(said)) return tool || mine.some((s) => mentions(s, word));
+  return mine.some((s) => mentions(s, `at ${word}`) || (!tool && !/^Your (?:skills|project )/.test(s.label) && mentions(s, word)));
+}
+
 export function checkSentence(sentence: string, ctx: EmailContext, sources: SourceLine[]): SentenceCheck {
   const problems: string[] = [];
   const company = ctx.company.name;
   const pool = (kinds?: SourceKind[]) => sources.filter((s) => !kinds || kinds.includes(s.kind));
-  const text = (kinds?: SourceKind[]) => norm(pool(kinds).map((s) => s.text).join(" \n "));
+  const says = (word: string, kinds?: SourceKind[]) => pool(kinds).some((s) => mentions(s, word));
   // Links and quotes are checked on their own
-  const bare = sentence.replace(/https?:\/\/\S+|\bwww\.\S+|[\w.+-]+@[\w-]+\.\w+/g, " ");
+  const bare = sentence.replace(/https?:\/\/\S+|\bwww\.\S+|(?<![\w.+-])[\w.+-]+@[\w-]+\.\w+/g, " ");
   const quotes = [...bare.matchAll(/["“]([^"”]{4,160})["”]/g)].map((m) => m[1]);
   const plain = bare.replace(/["“][^"”]{4,160}["”]/g, " ");
   const claims: string[] = [];
@@ -162,10 +192,11 @@ export function checkSentence(sentence: string, ctx: EmailContext, sources: Sour
 
   for (const q of quotes) {
     claims.push(q);
-    if (!text().includes(norm(q.replace(/(?:\.\.\.|…)$/, "")))) problems.push(`"${q}" isn't in anything we saved`);
+    const words = norm(q.replace(/(?:\.\.\.|…)$/, ""));
+    if (!sources.some((s) => reading(s).text.includes(words))) problems.push(`"${q}" isn't in anything we saved`);
   }
-  const mineNumbers = new Set(pool(MINE).flatMap((s) => numbersIn(s.text).map((n) => n.value)));
-  const theirNumbers = new Set(pool(THEIRS).flatMap((s) => numbersIn(s.text).map((n) => n.value)));
+  const mineNumbers = new Set(pool(MINE).flatMap((s) => reading(s).numbers));
+  const theirNumbers = new Set(pool(THEIRS).flatMap((s) => reading(s).numbers));
   const skip = [...nameless.matchAll(NOT_A_CLAIM)].map((m) => [m.index, m.index + m[0].length]);
   for (const n of numbersIn(nameless)) {
     if (skip.some(([a, b]) => n.index >= a && n.index < b)) continue;
@@ -177,34 +208,36 @@ export function checkSentence(sentence: string, ctx: EmailContext, sources: Sour
     claims.push(m[0]);
     const mine = side(plain, m.index, company) === "mine";
     const known = mine ? mineNumbers : theirNumbers;
-    if (!known.has(String(NUMBER_WORDS[m[1].toLowerCase()])) && !hasWord(text(mine ? MINE : THEIRS), m[1])) problems.push(mine ? `"${m[0]}" isn't in your resume` : `"${m[0]}" isn't in anything we saved about ${company}`);
+    if (!known.has(String(NUMBER_WORDS[m[1].toLowerCase()])) && !says(m[1], mine ? MINE : THEIRS)) problems.push(mine ? `"${m[0]}" isn't in your resume` : `"${m[0]}" isn't in anything we saved about ${company}`);
   }
   for (const m of nameless.matchAll(MAGNITUDE)) {
     claims.push(m[0]);
     const mine = side(plain, m.index, company) === "mine";
     // A year on the resume ("2023") isn't "thousands of users"
     const enough = [...(mine ? mineNumbers : theirNumbers)].some((v) => Number(v) >= AT_LEAST[m[1].toLowerCase()] && !/^(?:19|20)\d{2}$/.test(v));
-    if (!enough && !hasWord(text(mine ? MINE : THEIRS), m[1])) problems.push(`"${m[0]}" has no source`);
+    if (!enough && !says(m[1], mine ? MINE : THEIRS)) problems.push(`"${m[0]}" has no source`);
   }
-  for (const skill of extractSkills(nameless.replace(/\bGit(?:Hub|Lab)\b/g, " "))) {
-    const at = Math.max(0, nameless.toLowerCase().indexOf(skill.toLowerCase()));
-    const mine = side(plain, at, company) === "mine";
+  // "My GitHub" is a page, GitHub Actions is a tool
+  const skills = skillsAt(nameless.replace(/\bGit(?:Hub(?! Actions?\b)|Lab(?! CI\b))\b/g, (m) => "_".repeat(m.length)));
+  for (const { name: skill, start } of skills) {
+    const mine = side(plain, start, company) === "mine";
     claims.push(skill);
-    const has = (kinds: SourceKind[]) => pool(kinds).some((s) => extractSkills(s.text).includes(skill) || hasWord(norm(s.text), skill));
-    if (!has(mine ? MINE : THEIRS)) problems.push(mine ? `${skill} isn't in your resume` : `Nothing we saved says ${company} uses ${skill}`);
+    // Jenkins shows CI/CD, but CI/CD doesn't show Jenkins
+    if (!pool(mine ? MINE : THEIRS).some((s) => reading(s).skills.has(skill) || mentions(s, skill))) problems.push(mine ? `${skill} isn't in your resume` : `Nothing we saved says ${company} uses ${skill}`);
   }
 
-  const known = text();
-  const names = [...plain.matchAll(/(?<=[\p{L}\d,;:)'’–—-]\s)\p{Lu}[\p{L}\d&+#.'’-]*/gu)].map((m) => ({ word: m[0].replace(/[.'’-]+$|['’]s$/g, ""), index: m.index }));
+  const names = [...plain.matchAll(/(?<=[\p{L}\d,;:)'’–—-]\s)\p{Lu}[\p{L}\d&+#.'’-]*/gu)].map((m) => ({ word: m[0].replace(/(?<![.'’-])[.'’-]+$|['’]s$/g, ""), index: m.index }));
   for (const n of names) {
-    if (n.word.length < 2 || COMMON_CAPS.has(n.word) || hasWord(known, n.word) || extractSkills(` ${n.word} `).length) continue;
+    // The skills were looked up above: Jenkins shows "CI/CD", though no source says "CI"
+    if (skills.some((s) => n.index >= s.start && n.index < s.end)) continue;
+    if (n.word.length < 2 || COMMON_CAPS.has(n.word) || says(n.word) || extractSkills(` ${n.word} `).length) continue;
     // Company and person names are known even when their page says nothing, and so is what we call the job
     if ([company, job, ctx.recipient.name, ctx.sender.name].some((k) => k && hasWord(norm(k), n.word))) continue;
     claims.push(n.word);
     problems.push(`"${n.word}" isn't in your resume or anything we saved`);
   }
-  const employer = plain.match(EMPLOYED)?.[1].trim();
-  if (employer && !hasWord(text(MINE), employer.split(/\s+/)[0])) problems.push(`Your resume doesn't mention working at ${employer}`);
+  const work = plain.match(EMPLOYED);
+  if (work && !workedAt(work, skills, pool(MINE))) problems.push(`Your resume doesn't mention working at ${work[2].trim().replace(/[.’'-]+$/, "")}`);
 
   for (const r of RELATION) {
     if (!r.re.test(plain)) continue;
@@ -219,20 +252,21 @@ export function checkSentence(sentence: string, ctx: EmailContext, sources: Sour
   if (event) {
     claims.push("news");
     const said = contentWords(plain.replace(CONGRATS, ""));
-    const backed = pool(["news", "post", "company", "job"]).some((s) => said.filter((w) => contentWords(s.text).includes(w) && !contentWords(company).includes(w)).length >= 1);
+    const own = contentWords(company);
+    const backed = pool(["news", "post", "company", "job"]).some((s) => said.some((w) => reading(s).words.has(w) && !own.includes(w)));
     if (!backed) problems.push(`We have no saved news that backs this up`);
   }
   if (DEED.test(plain)) {
     const said = contentWords(plain.replace(DEED, ""));
     claims.push("deed");
-    const best = Math.max(0, ...pool(MINE).map((s) => said.filter((w) => contentWords(s.text).includes(w)).length));
+    const best = Math.max(0, ...pool(MINE).map((s) => said.filter((w) => reading(s).words.has(w)).length));
     if (said.length && best < Math.min(2, said.length) && !problems.length) problems.push(NOT_IN_RESUME);
   }
 
   if (!claims.length) return { sentence, status: "no_claim", problems: [] };
   const said = contentWords(sentence);
   const ranked = sources
-    .map((s) => ({ s, n: said.filter((w) => contentWords(s.text).includes(w)).length + claims.filter((c) => hasWord(norm(s.text), c)).length * 2 }))
+    .map((s) => ({ s, n: said.filter((w) => reading(s).words.has(w)).length + claims.filter((c) => mentions(s, c)).length * 2 }))
     .sort((a, b) => b.n - a.n);
   const source = ranked[0]?.n ? ranked[0].s : undefined;
   const unique = [...new Set(problems)];

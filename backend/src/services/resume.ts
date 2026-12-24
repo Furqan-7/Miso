@@ -1,9 +1,10 @@
-import "../lib/polyfills"; // must load before pdf.js (see file)
-import { normalizeSkills, parseResumeText, type ParsedResume } from "shared";
+import { parseResumeText, skillNames, withinReason, type ParsedResume } from "shared";
 import { z } from "zod";
 import { webAddress } from "../lib/http";
 import { aiStructured, pdfBlock } from "../lib/llm";
 import { logger } from "../lib/logger";
+import { readPdf } from "../lib/pdf";
+import type { PdfText } from "../lib/pdfText";
 import { mentions } from "./enrich";
 
 const ResumeSchema = z.object({
@@ -46,23 +47,17 @@ const ResumeSchema = z.object({
   yearsExperience: z.number(),
 });
 
-/** Extract plain text from a PDF buffer (pdf.js via unpdf, pure JS). */
-export async function pdfToText(buf: Buffer): Promise<string> {
-  const { extractText, getDocumentProxy } = await import("unpdf");
-  const pdf = await getDocumentProxy(new Uint8Array(buf));
-  const { text } = await extractText(pdf, { mergePages: true });
-  return Array.isArray(text) ? text.join("\n") : text;
-}
+export const pdfToText = async (file: Buffer): Promise<string> => (await readPdf(file)).text;
 
 const SYSTEM = `You extract structured data from resumes for a job-search assistant.
 Rules:
 - Only include facts present in the resume. Never invent employers, dates, or links.
-- skills: concrete technologies, languages, frameworks and tools (e.g. "Next.js", "PostgreSQL"), canonical capitalisation, no soft skills.
+- skills: concrete technologies, languages, frameworks and tools (e.g. "Next.js", "PostgreSQL"), under the name the resume uses, no soft skills.
 - projects: each with a one-sentence description, its bullet points as highlights in the resume's own words, and the technologies it used.
 - experience: the description is the bullet points in the resume's own words, each ending with a full stop.
 - start and end: as written. A single date such as "Summer 2023" is both. end is "Present" only when the resume says it still goes on.
 - yearsExperience: total full-time professional experience in years (internships count as 0), as a number.
-- links: full URLs when present.`;
+- links: full URLs when present. portfolio is the person's own site, never the domain of their email address.`;
 
 /**
  * Everything the emails say about someone starts here, so what the AI read has to be in the resume: an
@@ -72,27 +67,33 @@ export function onlyWhatItSays(r: ParsedResume, text: string): ParsedResume {
   if (text.replace(/\s/g, "").length < 200) return r;
   const says = mentions(text);
   const tech = (list?: string[]) => list?.filter(says);
+  // The domain of an email address isn't anybody's site
+  const addresses = text.replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+/g, " ").toLowerCase();
+  const link = (url?: string) => (url && addresses.includes(url.replace(/^(?:https?:\/\/)?(?:www\.)?|\/+$/gi, "").toLowerCase()) ? url : undefined);
   return {
     ...r,
+    links: { github: link(r.links.github), linkedin: link(r.links.linkedin), portfolio: link(r.links.portfolio) },
     skills: r.skills.filter(says),
-    projects: r.projects.filter((p) => says(p.name)).map((p) => ({ ...p, technologies: tech(p.technologies) ?? [] })),
+    projects: r.projects.filter((p) => says(p.name)).map((p) => ({ ...p, url: link(p.url), technologies: tech(p.technologies) ?? [] })),
     experience: r.experience.filter((e) => says(e.company)).map((e) => ({ ...e, ...(e.technologies ? { technologies: tech(e.technologies) } : {}) })),
     education: r.education.filter((e) => says(e.institution)),
   };
 }
 
 export async function parseResume(input: { pdf?: Buffer; text?: string }): Promise<{ resume: ParsedResume; text: string; source: "ai" | "fallback" }> {
-  let text = input.text ?? "";
-  if (input.pdf && !text) {
+  let read: PdfText = { text: input.text ?? "", links: [] };
+  if (input.pdf && !read.text) {
     try {
-      text = await pdfToText(input.pdf);
+      read = await readPdf(input.pdf);
     } catch (e) {
       logger.warn("pdf text extraction failed", { error: String(e) });
     }
   }
-  const heuristic = parseResumeText(text);
+  const text = withinReason(read.text);
+  const heuristic = parseResumeText(text, { biggest: read.biggest });
+  const links = read.links.map((l) => `- ${l.words}: ${l.url}`).join("\n").slice(0, 4000);
   const prompt = input.pdf
-    ? [pdfBlock(input.pdf), { type: "text" as const, text: "Extract this resume." }]
+    ? [pdfBlock(input.pdf), { type: "text" as const, text: `Extract this resume.${links ? ` These words in it are links:\n<links>\n${links}\n</links>` : ""}` }]
     : `Extract this resume:\n\n<resume>\n${text}\n</resume>`;
   const { data, source } = await aiStructured({
     task: "resume",
@@ -103,12 +104,14 @@ export async function parseResume(input: { pdf?: Buffer; text?: string }): Promi
     fallback: () => heuristic,
   });
   const found = source === "ai" ? onlyWhatItSays(data, text) : data;
-  const links = Object.entries({ ...heuristic.links, ...Object.fromEntries(Object.entries(data.links).filter(([, v]) => v)) }).flatMap(([k, v]) => (webAddress(v) ? [[k, webAddress(v)]] : []));
   const resume: ParsedResume = {
     ...found,
-    skills: normalizeSkills(found.skills),
+    skills: skillNames(found.skills),
     projects: found.projects.map((p) => ({ ...p, url: webAddress(p.url) })),
-    links: Object.fromEntries(links),
+    links: Object.fromEntries((["github", "linkedin", "portfolio"] as const).flatMap((k) => {
+      const url = webAddress(found.links[k]) ?? webAddress(heuristic.links[k]);
+      return url ? [[k, url]] : [];
+    })),
   };
   return { resume, text, source };
 }

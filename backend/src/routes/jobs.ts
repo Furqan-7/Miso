@@ -143,6 +143,7 @@ jobsRouter.post("/import", async (req, res) => {
       isHiringPost: i.isHiringPost,
     })),
   );
+  if (!added.jobs.length) throw badRequest("We couldn't add this job. It needs a title, a company and a link.");
   res.status(201).json(added);
 });
 

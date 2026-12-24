@@ -10,6 +10,7 @@ import {
   singleLine,
   stripQuoted,
   SURE_ENOUGH,
+  tidyText,
   type ReplyCategory,
   type Tone,
 } from "shared";
@@ -53,7 +54,7 @@ export interface ReplyReading {
   source: "ai" | "fallback";
 }
 
-const EMAIL_IN_TEXT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const EMAIL_IN_TEXT = /(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 
 /** Read a reply. The rules decide on opt-outs: guessing wrong there means writing to somebody who said no. */
 export async function classifyReply(subject: string, body: string, now = new Date()): Promise<ReplyReading> {
@@ -111,14 +112,15 @@ export function bouncedRecipient(body: string): string | null {
   const m =
     body.match(/Final-Recipient:\s*rfc822;\s*<?([^\s<>;]+@[^\s<>;]+)/i)?.[1] ??
     body.match(/Original-Recipient:\s*rfc822;\s*<?([^\s<>;]+@[^\s<>;]+)/i)?.[1] ??
-    body.match(/(?:could not be delivered to|couldn['’]t be delivered to|wasn['’]t delivered to|delivery to the following recipients? failed[^:]*:|delivering your message to)\s*<?([\w.+-]+@[\w.-]+\w)>?/i)?.[1] ??
-    body.match(/<([\w.+-]+@[\w.-]+)>[^\n]*(?:does not exist|user unknown|no such user|address rejected|mailbox unavailable)/i)?.[1];
+    body.match(/(?:could not be delivered to|couldn['’]t be delivered to|wasn['’]t delivered to|delivery to the following recipients? failed[^:]{0,200}:|delivering your message to)\s*<?([\w.+-]+@[\w.-]+\w)>?/i)?.[1] ??
+    body.match(/<([\w.+-]+@[\w.-]+)>[^\n]{0,300}(?:does not exist|user unknown|no such user|address rejected|mailbox unavailable)/i)?.[1];
   return m?.toLowerCase() ?? null;
 }
 
 /** What kind of delivery problem is this? Only a sure "no such address" may burn a contact. */
 export function readBounce(msg: Pick<InboundMessage, "subject" | "body" | "failedRecipients">): BounceReading {
-  const { subject, body } = msg;
+  const { subject } = msg;
+  const body = tidyText(msg.body, 50_000);
   const recipient = bouncedRecipient(body) ?? msg.failedRecipients?.[0] ?? null;
   const code = body.match(/^\s*Status:\s*([245]\.\d{1,3}\.\d{1,3})/im)?.[1] ?? body.match(/\b([45]\.\d{1,3}\.\d{1,3})\b/)?.[1] ?? null;
   const action = body.match(/^\s*Action:\s*(\w+)/im)?.[1]?.toLowerCase();

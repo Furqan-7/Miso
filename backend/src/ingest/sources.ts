@@ -1,4 +1,4 @@
-import { countryName, detectEmploymentType, detectWorkMode, placesIn, type EmploymentType, type PayPeriod, type WorkMode } from "shared";
+import { countryName, detectEmploymentType, detectWorkMode, placesIn, singleLine, type EmploymentType, type PayPeriod, type WorkMode } from "shared";
 import { XMLParser } from "fast-xml-parser";
 import { config } from "../config";
 import { decodeEntities, getJson, getText, stripHtml } from "../lib/http";
@@ -30,7 +30,7 @@ export interface RawJob {
 }
 
 /** Every place once, "; " in between. Some companies write several into one line: "Austin, TX | Denver, CO". */
-const listed = (places: (string | null | undefined)[]) => [...new Set(places.flatMap((p) => (p ?? "").split(/\s*[|•;]\s*/)).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean))].join("; ") || null;
+const listed = (places: (string | null | undefined)[]) => [...new Set(places.slice(0, 50).flatMap((p) => singleLine(p ?? "", 300).split(/ ?[|•;] ?/)).filter(Boolean))].join("; ") || null;
 
 /** One remote place on the list is enough. Otherwise what the source itself says, then what the line says. */
 function modeOf(location: string | null, own?: string | null): WorkMode | null {
@@ -371,7 +371,7 @@ export function parseFundingRss(xml: string): FundingItem[] {
   const out: FundingItem[] = [];
   for (const it of items) {
     if (!it.title || !it.link) continue;
-    const title = decodeEntities(String(it.title));
+    const title = singleLine(decodeEntities(String(it.title)), 300);
     const parsed = parseFundingTitle(title);
     if (!parsed) continue;
     out.push({ ...parsed, title, url: String(it.link), announcedAt: validDate(it.pubDate) });
@@ -432,10 +432,10 @@ export async function boardOwner(type: string, token: string, company?: string):
     const [, who, where] = page.match(/"organization":\{"organizationId":"[^"]*","name":("(?:[^"\\]|\\.)*"),"publicWebsite":(null|"(?:[^"\\]|\\.)*")/) ?? [];
     if (who) [name, site] = JSON.parse(`[${who},${where}]`) as [string, string | null];
   } else if (type === "lever") {
-    const [, where, who] = page.match(/<a\b[^>]*\bhref="([^"]+)"[^>]*>([^<]+?)\s+Home Page\s*<\/a>/) ?? [];
+    const [, where, who] = page.match(/<a\b[^<>]{0,1000}\bhref="([^"<>]+)"[^<>]{0,1000}>([^<]{1,200}?)\s+Home Page\s*<\/a>/) ?? [];
     if (who) [name, site] = [decodeEntities(who), decodeEntities(where)];
   } else {
-    site = decodeEntities(page.match(/<a\b(?=[^>]*\bclass="logo")[^>]*\bhref="([^"]+)"/)?.[1] ?? "");
+    site = decodeEntities(page.match(/<a\b(?=[^<>]{0,1000}\bclass="logo")[^<>]{0,1000}\bhref="([^"<>]+)"/)?.[1] ?? "");
   }
   name = name?.trim() || null;
   const called = name ?? company ?? nameFromToken(token);

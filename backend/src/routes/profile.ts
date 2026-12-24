@@ -1,4 +1,4 @@
-import { COMPANY_SIZES, COUNTRY_LIST, EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, knownTimezone, normalizeSkills, pickTimezone, singleLine, TARGET_ROLES, WORK_MODES, type Project } from "shared";
+import { COMPANY_SIZES, COUNTRY_LIST, EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, knownTimezone, pickTimezone, singleLine, skillNames, TARGET_ROLES, WORK_MODES, type Project } from "shared";
 import { eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
@@ -97,7 +97,7 @@ profileRouter.put("/", async (req, res) => {
   const { name, phone, weeklyGoal, links, writingSample, ...p } = ProfilePatch.parse(req.body);
   const old = await profileOf(user.id);
   const patch: Partial<typeof schema.profiles.$inferInsert> = { ...p, updatedAt: new Date() };
-  if (p.skills) patch.skills = normalizeSkills(p.skills);
+  if (p.skills) patch.skills = skillNames(p.skills);
   if (links) patch.links = setLinks(old.links, links);
   for (const key of ["resumeUrl", "bookingUrl", "availability", "headline", "summary", "college"] as const) if (p[key] === "") patch[key] = null;
   if (writingSample !== undefined && writingSample !== (old.writingSample ?? "")) {
@@ -141,7 +141,7 @@ profileRouter.post("/resume", pdfUpload, async (req, res) => {
     .set({
       headline: resume.headline ?? current.headline,
       summary: resume.summary ?? current.summary,
-      skills: normalizeSkills(replace ? resume.skills : [...current.skills, ...resume.skills]),
+      skills: skillNames(replace ? resume.skills : [...current.skills, ...resume.skills]),
       projects: replace ? resume.projects : [...resume.projects, ...current.projects.filter((pr) => !parsedNames.has(pr.name.toLowerCase()))],
       experience: replace || resume.experience.length ? resume.experience : current.experience,
       education: replace || resume.education.length ? resume.education : current.education,
@@ -202,7 +202,7 @@ profileRouter.post("/enrich", async (req, res) => {
   for (const key of ["github", "portfolio", "linkedin"] as const) if (body[key] === "") delete enrichment[key];
   const [profile] = await db
     .update(schema.profiles)
-    .set({ enrichment, skills: normalizeSkills([...current.skills, ...(gh?.skills ?? []), ...(site?.skills ?? [])]), projects, links: setLinks(current.links, body), updatedAt: new Date() })
+    .set({ enrichment, skills: skillNames([...current.skills, ...(gh?.skills ?? []), ...(site?.skills ?? [])]), projects, links: setLinks(current.links, body), updatedAt: new Date() })
     .where(eq(schema.profiles.userId, user.id))
     .returning();
   if (user.onboardedAt && (gh || site)) await scoreJobsForUser(user.id);

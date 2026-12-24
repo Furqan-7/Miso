@@ -9,14 +9,23 @@ export interface ConnectionRow {
   connectedOn?: string;
 }
 
-/** Small CSV reader: quoted fields, doubled quotes, line breaks inside quotes, CRLF, BOM. */
-export function parseCsv(text: string): string[][] {
+/** LinkedIn's own limit. */
+export const MAX_CONNECTIONS = 30_000;
+
+/** Small CSV reader: quoted fields, doubled quotes, line breaks inside quotes, CRLF, BOM. Empty rows are left out. */
+export function parseCsv(text: string, max = Infinity): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  const endRow = () => {
+    row.push(field.replace(/\r$/, ""));
+    if (row.some((f) => f.trim())) rows.push(row);
+    row = [];
+    field = "";
+  };
   const src = text.replace(/^\uFEFF/, "");
-  for (let i = 0; i < src.length; i++) {
+  for (let i = 0; i < src.length && rows.length < max; i++) {
     const c = src[i];
     if (quoted) {
       if (c === '"' && src[i + 1] === '"') {
@@ -25,17 +34,14 @@ export function parseCsv(text: string): string[][] {
       } else if (c === '"') quoted = false;
       else field += c;
     } else if (c === '"' && field === "") quoted = true;
-    else if (c === "," || c === "\n") {
-      row.push(field.replace(/\r$/, ""));
+    else if (c === ",") {
+      row.push(field);
       field = "";
-      if (c === "\n") {
-        rows.push(row);
-        row = [];
-      }
-    } else field += c;
+    } else if (c !== "\n") field += c;
+    else if (field || row.length) endRow();
   }
-  if (field || row.length) rows.push([...row, field.replace(/\r$/, "")]);
-  return rows.filter((r) => r.some((f) => f.trim()));
+  if (rows.length < max) endRow();
+  return rows;
 }
 
 const NAME = ["name", "full name", "student name", "alumni name"];
@@ -47,24 +53,27 @@ const COMPANY = ["company", "company name", "current company", "organization", "
  * of notes before the real header, and most rows have no email address.
  */
 export function parseConnections(text: string): ConnectionRow[] {
-  const rows = parseCsv(text);
+  const rows = parseCsv(text, MAX_CONNECTIONS + 20);
   const clean = (f: string) => f.trim().toLowerCase();
   const head = rows.slice(0, 20).findIndex((r) => r.some((f) => clean(f) === "first name" || NAME.includes(clean(f))) && r.some((f) => COMPANY.includes(clean(f))));
   if (head < 0) return [];
   const columns = rows[head].map(clean);
-  const at = (r: string[], ...names: string[]) => {
+  const column = (...names: string[]) => {
     const i = columns.findIndex((c) => names.includes(c));
-    return i < 0 ? "" : (r[i] ?? "").trim();
+    return (r: string[]) => (r[i] ?? "").trim();
   };
+  const [first, last, full, company] = [column("first name"), column("last name"), column(...NAME), column(...COMPANY)];
+  const position = column("position", "title", "job title", "role", "designation", "current position", "current role");
+  const [url, email, on] = [column("url", "profile url", "linkedin", "linkedin url", "linkedin profile"), column("email address", "email", "e-mail"), column("connected on")];
   return rows
     .slice(head + 1)
     .map((r) => ({
-      name: [at(r, "first name"), at(r, "last name")].filter(Boolean).join(" ") || at(r, ...NAME),
-      company: at(r, ...COMPANY),
-      position: at(r, "position", "title", "job title", "role", "designation", "current position", "current role"),
-      linkedinUrl: at(r, "url", "profile url", "linkedin", "linkedin url", "linkedin profile") || undefined,
-      email: at(r, "email address", "email", "e-mail") || undefined,
-      connectedOn: at(r, "connected on") || undefined,
+      name: [first(r), last(r)].filter(Boolean).join(" ") || full(r),
+      company: company(r),
+      position: position(r),
+      linkedinUrl: url(r) || undefined,
+      email: email(r) || undefined,
+      connectedOn: on(r) || undefined,
     }))
     .filter((c) => c.name);
 }

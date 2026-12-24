@@ -2,6 +2,7 @@
 
 import { ExternalLink, FileText, Plus, Trash2, Upload } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { fromTo } from "shared";
 import { useSession } from "@/app/(app)/AppShell";
 import { useAction } from "@/app/hooks/useAction";
 import { useEdits } from "@/app/hooks/useEdits";
@@ -57,7 +58,7 @@ function Items<T extends object>({ items, blank, title, sub, noun, onChange, chi
   );
 }
 
-const span = (x: { start?: string; end?: string }) => [x.start, x.end].filter(Boolean).join(" to ");
+const span = (x: { start?: string; end?: string }) => fromTo(x.start, x.end);
 
 export function ProfileTab() {
   const toast = useToast();

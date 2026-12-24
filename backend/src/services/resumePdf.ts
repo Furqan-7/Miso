@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import PDFDocument from "pdfkit";
-import type { TailoredResume } from "shared";
+import { fromTo, type TailoredResume } from "shared";
 import { HttpError } from "../lib/errors";
 import { webAddress } from "../lib/http";
 
@@ -90,7 +90,6 @@ export async function resumePdf(resume: TailoredResume, person: ResumeOwner): Pr
     doc.x = LEFT;
     doc.y = y + 15;
   };
-  const span = (a?: string, b?: string) => [a, b].filter(Boolean).join(" to ");
 
   text(who.name, { size: 19, bold: true, gap: 2 });
   if (r.headline) text(r.headline, { size: 10.5, color: SOFT, gap: 1 });
@@ -108,7 +107,7 @@ export async function resumePdf(resume: TailoredResume, person: ResumeOwner): Pr
   if (r.experience.length) {
     heading("Experience");
     for (const e of r.experience) {
-      entry([e.title, e.company].filter(Boolean).join(", "), span(e.start, e.end));
+      entry([e.title, e.company].filter(Boolean).join(", "), fromTo(e.start, e.end));
       bullets(e.lines);
       doc.y += 4;
     }
@@ -125,7 +124,7 @@ export async function resumePdf(resume: TailoredResume, person: ResumeOwner): Pr
   if (r.education.length) {
     heading("Education");
     for (const e of r.education) {
-      entry([[e.degree, e.field].filter(Boolean).join(" in "), e.institution].filter(Boolean).join(", "), span(e.start, e.end));
+      entry([[e.degree, e.field].filter(Boolean).join(" in "), e.institution].filter(Boolean).join(", "), fromTo(e.start, e.end));
       if (e.grade) text(e.grade, { size: 9, color: SOFT });
       doc.y += 2;
     }
