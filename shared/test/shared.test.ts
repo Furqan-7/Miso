@@ -86,6 +86,14 @@ describe("dedupe", () => {
     expect(merged).toHaveLength(2);
     expect(merged[0].sources).toHaveLength(2);
   });
+  it("knows two spellings of one place, and two jobs that differ by a sign or a script", () => {
+    const key = (title: string, location = "Pune", company = "Acme") => dedupeKey({ company, title, location });
+    for (const [a, b] of [["Bangalore, India", "Bengaluru"], ["NYC", "New York City, NY"], ["San Francisco HQ", "SF"], ["Hybrid - Berlin", "Berlin (Hybrid)"], ["New York, NY; London, UK", "New York"], ["São Paulo", "Sao Paulo, Brazil"]]) expect(key("Engineer", a), a).toBe(key("Engineer", b));
+    expect(key("Engineer", "Pune", "Café Zoë")).toBe(key("Engineer", "Pune", "Cafe Zoe"));
+    expect(key("Engineer (f/m/d)")).toBe(key("Engineer (m/w/d)"));
+    expect(new Set(["C Developer", "C++ Developer", "C# Developer", ".NET Developer", "ソフトウェアエンジニア", "プロダクトマネージャー", "Engineer(Search)", "Engineer (Payments)"].map((t) => key(t))).size).toBe(8);
+    expect(key("Engineer", "Tokyo", "株式会社あおぞら")).not.toBe(key("Engineer", "Tokyo", "株式会社みどり"));
+  });
 });
 
 describe("scam detection", () => {

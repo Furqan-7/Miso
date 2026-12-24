@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, dateOf, dateTime, ErrorNote, Loading, Note, PageHeader, plural, sentence, Stat, StatusPill, Textarea, timeAgo } from "@/app/components/common";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
+import { cn } from "@/app/lib/utils";
 import { post } from "@/app/services/api";
 
 interface Request {
@@ -185,7 +186,7 @@ export default function AdminPage() {
                   {t.ok ? <CircleCheck className="mt-0.5 size-3.5 text-success" /> : <CircleX className="mt-0.5 size-3.5 text-destructive" />}
                   <div className="min-w-0 flex-1">
                     <p className="text-secondary-foreground">{TASK[name] ?? name}</p>
-                    {!t.ok && t.note && <p className="mt-0.5 break-words text-destructive">{t.note}</p>}
+                    {t.note && <p className={cn("mt-0.5 break-words", t.ok ? "text-warning" : "text-destructive")}>{t.note}</p>}
                   </div>
                   <span className="shrink-0 text-subtle-foreground" title={dateTime(t.at)}>
                     {timeAgo(t.at)}

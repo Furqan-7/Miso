@@ -71,10 +71,11 @@ extensionRouter.post("/capture", async (req, res) => {
   const at = page.formUrl ?? page.url;
   let job: Job | null = page.person ? null : ((await jobAt(user.id, at)) ?? (page.formUrl ? await jobAt(user.id, page.url) : null));
   // The hiring system's own words are better than what an application form's page happens to show
-  const posting = job || page.person ? null : await readPosting(at);
+  const read = job || page.person ? null : await readPosting(at);
+  const posting = read?.posting;
   if (posting) posting.companyDomain ??= ownSite(page.url, posting.company);
   const [known] = job?.companyId ? await db.select().from(schema.companies).where(eq(schema.companies.id, job.companyId)) : [];
-  const company = known ?? (posting ? await companyForBoard(detectAts(at)!, [posting], page.job?.company) : await companyOf(page));
+  const company = known ?? (read ? await companyForBoard(detectAts(at)!, read.board, page.job?.company) : await companyOf(page));
 
   // A form in a frame says nothing about itself: the page around it may be called just "Careers"
   const add = async (posting: RawJob) => {

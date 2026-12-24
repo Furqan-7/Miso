@@ -29,8 +29,8 @@ export interface RawJob {
   isHiringPost?: boolean;
 }
 
-/** Every place once, "; " in between. */
-const listed = (places: (string | null | undefined)[]) => [...new Set(places.map((p) => (p ?? "").replace(/\s+/g, " ").trim()).filter(Boolean))].join("; ") || null;
+/** Every place once, "; " in between. Some companies write several into one line: "Austin, TX | Denver, CO". */
+const listed = (places: (string | null | undefined)[]) => [...new Set(places.flatMap((p) => (p ?? "").split(/\s*[|•;]\s*/)).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean))].join("; ") || null;
 
 /** One remote place on the list is enough. Otherwise what the source itself says, then what the line says. */
 function modeOf(location: string | null, own?: string | null): WorkMode | null {
@@ -160,8 +160,9 @@ export function parseAshby(org: string, data: AshbyResp): RawJob[] {
     };
   });
 }
+const readAshby = (org: string) => getJson<AshbyResp>(`https://api.ashbyhq.com/posting-api/job-board/${org}?includeCompensation=true`);
 export async function fetchAshby(org: string): Promise<RawJob[]> {
-  return parseAshby(org, await getJson<AshbyResp>(`https://api.ashbyhq.com/posting-api/job-board/${org}?includeCompensation=true`));
+  return parseAshby(org, await readAshby(org));
 }
 
 // ---------------- Workable ----------------
@@ -215,9 +216,8 @@ export function parseRemotive(data: RemotiveResp): RawJob[] {
     };
   });
 }
-export async function fetchRemotive(search?: string): Promise<RawJob[]> {
-  const q = search ? `&search=${encodeURIComponent(search)}` : "";
-  return parseRemotive(await getJson<RemotiveResp>(`https://remotive.com/api/remote-jobs?limit=150${q}`));
+export async function fetchRemotive(): Promise<RawJob[]> {
+  return parseRemotive(await getJson<RemotiveResp>("https://remotive.com/api/remote-jobs?limit=150"));
 }
 
 // ---------------- Remote OK ----------------
@@ -372,16 +372,10 @@ export function parseFundingRss(xml: string): FundingItem[] {
   return out;
 }
 export const FUNDING_FEEDS = ["https://techcrunch.com/category/venture/feed/", "https://news.crunchbase.com/feed/", "https://inc42.com/buzz/feed/"];
-export async function fetchFundingNews(): Promise<FundingItem[]> {
-  const all: FundingItem[] = [];
-  for (const feed of FUNDING_FEEDS) {
-    try {
-      all.push(...parseFundingRss(await getText(feed)));
-    } catch {
-      /* one feed down shouldn't stop others */
-    }
-  }
-  return all;
+export async function fetchFundingNews(feed: string): Promise<FundingItem[]> {
+  const xml = await getText(feed);
+  if (!/<item[\s>]/i.test(xml)) throw new Error("There are no articles in this feed");
+  return parseFundingRss(xml);
 }
 
 // ---------------- ATS detection from a careers URL ----------------
@@ -407,6 +401,14 @@ export async function fetchAts(type: string, token: string): Promise<RawJob[]> {
     case "workable": return fetchWorkable(token);
     default: return [];
   }
+}
+
+/** The numbers of all postings that can be opened there, also the ones a company only hands out a link to. */
+export async function fetchPostingIds(type: string, token: string): Promise<string[]> {
+  if (type === "ashby") return (await readAshby(token)).jobs.map((j) => j.id);
+  // Without the texts it's a hundredth of the size
+  if (type === "greenhouse") return (await getJson<GreenhouseResp>(`https://boards-api.greenhouse.io/v1/boards/${token}/jobs`)).jobs.map((j) => String(j.id));
+  return (await fetchAts(type, token)).map((j) => j.externalId.split(":").slice(2).join(":"));
 }
 
 /** A small default set of public boards; extend via DISCOVERY_COMPANIES or by adding companies' careers URLs. */

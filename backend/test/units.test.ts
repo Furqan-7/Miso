@@ -6,7 +6,24 @@ import { extractPeopleFromText, fromJobText, worksElsewhere } from "../src/servi
 import { bouncedRecipient } from "../src/services/replies";
 import { detectTechFromHtml, extractMeta } from "../src/services/research";
 import { decrypt, encrypt } from "../src/lib/crypto";
+import { inSteps } from "../src/lib/async";
 import { stripHtml } from "../src/lib/http";
+
+describe("a long calculation", () => {
+  it("lets others go first now and then, and keeps the order", async () => {
+    const busy = (ms: number) => {
+      const until = performance.now() + ms;
+      while (performance.now() < until);
+    };
+    let turns = 0;
+    const others = setInterval(() => turns++, 1);
+    const out = await inSteps([1, 2, 3, 4, 5, 6], (n) => (busy(12), n * 2));
+    clearInterval(others);
+    expect(out).toEqual([2, 4, 6, 8, 10, 12]);
+    expect(turns).toBeGreaterThanOrEqual(4);
+    expect(await inSteps([], String)).toEqual([]);
+  });
+});
 
 describe("people + research helpers", () => {
   it.each(["Head of Recruiting", "Member of Technical Staff", "Vice President of Engineering", "VP of Customer Success", "Founder of Acme", "Recruiter @ Acme"])("%s works here", (title) => {

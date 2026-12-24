@@ -5,14 +5,14 @@ import { recheckStaleJobs } from "./ingest/jobCheck";
 import { mapLimit } from "./lib/async";
 import { logger } from "./lib/logger";
 import { weeklyReport } from "./services/analytics";
-import { runDiscovery } from "./ingest";
+import { searchEverywhere } from "./ingest";
 import { resumeLaunches } from "./services/campaigns";
 import { dispatchDue } from "./services/dispatch";
 import { writeDueFollowups } from "./services/followups";
 import { gmailWatch, outlookSubscribe, ProviderError } from "./services/mail/providers";
 import { markDisconnected } from "./services/mailboxes";
 import { notify, notifyOnce } from "./services/notify";
-import { heartbeat } from "./services/platform";
+import { heartbeat, heartbeats } from "./services/platform";
 import { recomputeHealth } from "./services/replies";
 import { ensureFollowups } from "./services/sequencer";
 import { syncAll } from "./services/sync";
@@ -44,9 +44,9 @@ export const tasks = {
     return { resumed: await resumeLaunches() };
   },
   async discovery() {
-    const r = await runDiscovery();
+    const r = await searchEverywhere();
     logger.info("discovery", { inserted: r.ingest.inserted, merged: r.ingest.merged, closed: r.closed, funding: r.funding });
-    return r.ingest;
+    return { ...r.ingest, note: r.failed.length ? `No answer from ${r.failed.join(", ")}` : undefined };
   },
   /** Is every job somebody cares about still open? */
   async jobChecks() {
@@ -154,6 +154,12 @@ export const SCHEDULE: Record<TaskName, string> = {
 /** Tasks that need no other service, for running without a separate worker. */
 export const LIGHT_TASKS: Partial<Record<TaskName, number>> = { dispatch: 60_000, sync: 5 * 60_000, followups: 10 * 60_000, launches: 3 * 60_000, reminders: 5 * 60_000 };
 
+/** No job search yet, or the last ones were missed: don't wait for the clock, or a new server shows no jobs for hours. */
+export async function searchIsDue(now = new Date()): Promise<boolean> {
+  const last = (await heartbeats()).discovery?.at;
+  return !last || now.getTime() - Date.parse(last) > 6.5 * HOUR;
+}
+
 const running = new Set<TaskName>();
 
 /** Run one task and leave a note that it ran, so a worker that stopped gets noticed. */
@@ -161,8 +167,8 @@ export async function runTask(name: TaskName): Promise<unknown> {
   if (running.has(name)) return { skipped: "still running" };
   running.add(name);
   try {
-    const result = await tasks[name]();
-    await heartbeat(name, true).catch(() => undefined);
+    const result: object = await tasks[name]();
+    await heartbeat(name, true, "note" in result && typeof result.note === "string" ? result.note : undefined).catch(() => undefined);
     return result;
   } catch (e) {
     await heartbeat(name, false, e instanceof Error ? e.message : String(e)).catch(() => undefined);

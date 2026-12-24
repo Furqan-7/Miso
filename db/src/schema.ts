@@ -155,6 +155,7 @@ export const jobs = pgTable(
   {
     id: id(),
     source: text("source").notNull(),
+    /** The posting's number at the source, like "gh:acme:123". One posting is one job for everybody. */
     externalId: text("external_id"),
     url: text("url").notNull(),
     title: text("title").notNull(),
@@ -171,6 +172,7 @@ export const jobs = pgTable(
     salaryPeriod: text("salary_period").$type<PayPeriod>(),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     postedAt: timestamp("posted_at", { withTimezone: true }),
+    /** Company, title and place, the same on every site. When two postings share all three, the second one's goes on after a "#". */
     dedupeKey: text("dedupe_key").notNull(),
     sources: jsonb("sources").$type<{ source: string; url: string }[]>().notNull().default([]),
     /** Whoever typed it in or captured it, and the only one who sees it. Empty = we read it at the source ourselves, and it's the same for everybody. */
@@ -190,6 +192,12 @@ export const jobs = pgTable(
   (t) => [
     uniqueIndex("jobs_dedupe_idx").on(t.dedupeKey).where(sql`${t.addedByUserId} is null`),
     uniqueIndex("jobs_own_dedupe_idx").on(t.dedupeKey, t.addedByUserId),
+    uniqueIndex("jobs_number_idx").on(sql`lower(${t.externalId})`).where(sql`${t.addedByUserId} is null`),
+    // What a posting is recognised by, whoever added the job
+    index("jobs_external_idx").on(sql`lower(${t.externalId})`),
+    index("jobs_key_idx").on(sql`split_part(${t.dedupeKey}, '#', 1)`),
+    // Without fastupdate a new link is found as fast as an old one, not only after the next vacuum
+    index("jobs_sources_idx").using("gin", t.sources.op("jsonb_path_ops")).with({ fastupdate: false }),
     index("jobs_created_idx").on(t.createdAt),
     index("jobs_company_idx").on(t.companyId),
     index("jobs_open_idx").on(t.closedAt, t.checkedAt),
@@ -210,6 +218,8 @@ export const jobMatches = pgTable(
     aiReasons: jsonb("ai_reasons").$type<string[]>().notNull().default([]),
     eligible: boolean("eligible").notNull().default(true),
     ineligibleReason: text("ineligible_reason"),
+    /** Something to check before applying that doesn't rule them out, like an office in another country. */
+    headsUp: text("heads_up"),
     status: text("status").$type<"new" | "saved" | "dismissed" | "applied">().notNull().default("new"),
     /** Other pages where this user came across the job, so the extension knows it there too. */
     ownUrls: text("own_urls").array().notNull().default(sql`'{}'::text[]`),

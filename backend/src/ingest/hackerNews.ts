@@ -173,7 +173,7 @@ function rolesIn(lines: string[]): string[] {
 export async function fetchHnWhosHiring(): Promise<RawJob[]> {
   const search = await getJson<{ hits: { objectID: string; title: string }[] }>("https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=5");
   const thread = search.hits.find((h) => /who is hiring/i.test(h.title));
-  if (!thread) return [];
+  if (!thread) throw new Error("Didn't find the thread with this month's jobs");
   const item = await getJson<HnItem>(`https://hn.algolia.com/api/v1/items/${thread.objectID}`);
   return (item.children ?? []).map(parseHnComment).filter((j): j is RawJob => j !== null);
 }

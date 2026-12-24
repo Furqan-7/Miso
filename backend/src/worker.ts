@@ -3,7 +3,7 @@ import { Redis } from "ioredis";
 import { config } from "./config";
 import { runMigrations } from "db/migrate";
 import { logger } from "./lib/logger";
-import { runTask, SCHEDULE, tasks, type TaskName } from "./tasks";
+import { runTask, SCHEDULE, searchIsDue, tasks, type TaskName } from "./tasks";
 
 /**
  * Background worker: BullMQ (Redis) starts each task on its schedule, with retries. Sending has a lane of
@@ -19,6 +19,7 @@ async function main() {
     await off.removeJobScheduler(name); // it may have been scheduled there by an older version
     await on.upsertJobScheduler(name, { pattern }, { name, opts: { removeOnComplete: 100, removeOnFail: 200, attempts: 2, backoff: { type: "exponential", delay: 30_000 } } });
   }
+  if (await searchIsDue()) await queues.slow.add("discovery" satisfies TaskName, {}, { jobId: "first-search", removeOnComplete: true, removeOnFail: true });
   const run = async (job: { name: string }) => {
     if (!(job.name in tasks)) throw new Error(`unknown task ${job.name}`);
     return runTask(job.name as TaskName);

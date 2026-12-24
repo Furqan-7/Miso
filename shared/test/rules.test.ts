@@ -25,8 +25,10 @@ import {
   isInSendWindow,
   isReviewSample,
   isValidEmailAddress,
+  homeOf,
   knownTimezone,
   newsIsAbout,
+  payText,
   newsTone,
   nextSendTime,
   numbersIn,
@@ -79,11 +81,25 @@ describe("time zones", () => {
     ["Hyderabad", "Asia/Kolkata"],
     ["Herzliya, IL", "Asia/Jerusalem"],
     ["Springfield, IL", "America/Chicago"],
+    ["Honolulu, HI", "Pacific/Honolulu"],
+    ["Remote, AMER", "America/Chicago"],
+    ["Remote, North America", "America/Chicago"],
+    ["Latin America", "America/Bogota"],
+    ["Remote, APAC", "Asia/Singapore"],
+    ["Remote (West Coast)", "America/Los_Angeles"],
     ["Remote", null],
+    ["Remote, Global", null],
     ["Mars", null],
     ["", null],
   ];
   it.each(cases)("%s → %s", (place, zone) => expect(knownTimezone(place)).toBe(zone));
+
+  it("of several places the first one we know counts", () => {
+    expect(knownTimezone("London, UK; New York, NY")).toBe("Europe/London");
+    expect(knownTimezone("New York, NY; London, UK")).toBe("America/New_York");
+    expect(knownTimezone("Remote; Atlantis; Pune, India")).toBe("Asia/Kolkata");
+    expect(knownTimezone("Remote; Atlantis")).toBeNull();
+  });
 
   it("uses the first zone we really know, and treats UTC as unknown", () => {
     expect(pickTimezone(null, "UTC", "Asia/Kolkata", "Europe/London")).toBe("Asia/Kolkata");
@@ -100,6 +116,45 @@ describe("time zones", () => {
         expect(isInSendWindow(tz, at, win), `${tz} from ${from.toISOString()} → ${at.toISOString()}`).toBe(true);
       }
     }
+  });
+});
+
+describe("where a company is", () => {
+  const summer = new Date("2026-07-01T00:00:00Z");
+  const at = (places: (string | null)[], known?: string | null) => homeOf(places, known, summer);
+
+  it("goes by most of its jobs, not by the first one", () => {
+    expect(at(["Singapore", "London, UK; New York, NY", "New York, NY", "San Francisco, CA"])).toEqual({ timezone: "America/New_York", location: "New York, NY" });
+    // The place they name first is mostly where they are
+    expect(at(["San Francisco, CA; New York, NY", "San Francisco, CA; New York, NY"])).toEqual({ timezone: "America/Los_Angeles", location: "San Francisco, CA" });
+    // Each of these towns has one job, but most of them are in Europe
+    expect(at(["Austin, TX", "Paris, France", "Berlin, Germany", "Berlin, Germany (hybrid)"])).toEqual({ timezone: "Europe/Berlin", location: "Berlin, Germany" });
+  });
+
+  it("where people may work from isn't where the company is", () => {
+    expect(at(["Remote (Europe)", "Remote - Germany"]).location).toBeNull();
+    expect(at(["US Only", "Denver, CO"])).toEqual({ timezone: "America/Denver", location: "Denver, CO" });
+    expect(at(["Remote", null, "Atlantis"])).toEqual({ timezone: null, location: null });
+    expect(at([])).toEqual({ timezone: null, location: null });
+    // Two of these three are in America
+    expect(at(["Remote (USA, Canada, South Africa)"])).toEqual({ timezone: "America/Chicago", location: null });
+    expect(at(["Remote, AMER", "Remote, AMER", "Remote, EMEA"]).timezone).toBe("America/Chicago");
+  });
+
+  it("reads the ways companies write their towns", () => {
+    for (const line of ["San Francisco HQ", "Hybrid - San Francisco", "San Francisco (HQ, 3 days a week)", "Onsite in San Francisco or Remote", "San Francisco | Remote", "San Francisco • Singapore"]) expect(at([line]), line).toEqual({ timezone: "America/Los_Angeles", location: "San Francisco" });
+    expect(at(["Hybrid - Leeds (near York), UK"]).location).toBe("Leeds, UK");
+  });
+
+  it("keeps the zone we have, unless its jobs clearly say otherwise", () => {
+    const us = ["New York, NY", "New York, NY", "Boston, MA", "Chicago, IL"];
+    expect(at(us, "Asia/Singapore").timezone).toBe("Asia/Singapore");
+    expect(at([...us, "Austin, TX"], "Asia/Singapore")).toEqual({ timezone: "America/New_York", location: "New York, NY" });
+    // Half here, half there says nothing
+    expect(at([...us, "Singapore", "Singapore", "Singapore"], "Asia/Singapore")).toEqual({ timezone: "Asia/Singapore", location: "Singapore" });
+    // Another town on the same side of the world is no mistake
+    expect(at([...us, "New York, NY"], "America/Los_Angeles").timezone).toBe("America/Los_Angeles");
+    expect(at(["Pune, India"], "UTC")).toEqual({ timezone: "Asia/Kolkata", location: "Pune, India" });
   });
 });
 
@@ -185,6 +240,16 @@ describe("who can take a job", () => {
     ["Berlin", "We offer visa sponsorship.", false],
     ["New York, London, Bangalore", "", true],
     [null, "US citizens only.", false],
+    ["Remote", "GovStar | Data Engineer | U.S. Citizens\nGovStar hires data people.", false],
+    ["Remote", "Requirements for both roles: U.S. citizenship • U.S. resident", false],
+    ["Remote; Washington, DC", "You may be a good fit if you:\n• Are a US person. We have agreements that ask for this.", false],
+    ["Remote", "What we require\n• U.S. Person Required", false],
+    ["Remote", "U.S. Citizenship essential to comply with government contracts.", false],
+    ["Remote", "US citizenship is not required for this role.", true],
+    ["Remote", "No US citizenship required.", true],
+    ["Remote", "We hire whether or not you are a US citizen.", true],
+    ["Remote", "You don't have to be a US person.", true],
+    ["Remote", "We work with the US national laboratories and care about US persons with disabilities.", true],
     // Every place in the line counts
     ["Remote, Canada; Remote, India; Remote, United States", "", true],
     ["San Francisco, Seattle, Remote in the US", "", false],
@@ -442,6 +507,21 @@ describe("match score", () => {
 });
 
 describe("pay", () => {
+  it.each([
+    [{ salaryMin: 1_800_000, salaryMax: 2_400_000, currency: "INR", salaryPeriod: "year" }, "₹18L–24L a year"],
+    [{ salaryMin: 25_500, salaryMax: 4_500_000, currency: "INR", salaryPeriod: null }, "₹25.5k–45L"],
+    [{ salaryMin: 15_000_000, salaryMax: null, currency: "INR", salaryPeriod: "year" }, "from ₹1.5 Cr a year"],
+    [{ salaryMin: null, salaryMax: 4_500, currency: "INR", salaryPeriod: "month" }, "up to ₹4,500 a month"],
+    [{ salaryMin: 152_000, salaryMax: 152_000, currency: "USD", salaryPeriod: "year" }, "$152k a year"],
+    [{ salaryMin: 35_300, salaryMax: 52_000, currency: "USD", salaryPeriod: "year" }, "$35.3k–52k a year"],
+    [{ salaryMin: 22, salaryMax: 30, currency: "CAD", salaryPeriod: "hour" }, "CAD 22–30 an hour"],
+    [{ salaryMin: 8_000_000, salaryMax: null, currency: "JPY", salaryPeriod: "year" }, "from JPY 8M a year"],
+    [{ salaryMin: 90_000, salaryMax: null, currency: null, salaryPeriod: null }, "from 90k"],
+    [{ salaryMin: null, salaryMax: null, currency: "USD", salaryPeriod: "year" }, null],
+    [{ salaryMin: 0, salaryMax: 0, currency: "USD", salaryPeriod: "year" }, null],
+  ] as const)("%o is written %s", (pay, text) => {
+    expect(payText(pay)).toBe(text);
+  });
   it("turns every period into yearly pay before comparing", () => {
     expect(annualPay(40_000, "month")).toBe(480_000);
     expect(annualPay(480_000, "year")).toBe(480_000);

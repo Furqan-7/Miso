@@ -1,7 +1,8 @@
 import { checkEligibility, cityMatches, jobAccess, workModeOf, type JobAccess } from "./location";
+import { annualPay } from "./pay";
 import { extractSkills, knownSkill, normalizeSkills, RELATED_SKILLS } from "./skills";
 import { readTitle, WORK_OF, type JobTitle } from "./titles";
-import type { EmploymentType, JobForMatching, MatchResult, PayPeriod, ProfileForMatching, TargetRole, WorkMode } from "./types";
+import type { EmploymentType, JobForMatching, MatchResult, ProfileForMatching, TargetRole, WorkMode } from "./types";
 
 /** The roles people can pick, as a description would put them. */
 const SAID: Record<TargetRole, RegExp> = {
@@ -27,21 +28,6 @@ export function detectEmploymentType(text: string): EmploymentType | null {
   if (/\b(contract|contractor|c2c|1099)\b/i.test(text)) return "contract";
   if (/\b(full[- ]?time|permanent|fte)\b/i.test(text)) return "full_time";
   return null;
-}
-
-const PER_YEAR: Record<PayPeriod, number> = { hour: 2080, day: 260, week: 52, month: 12, year: 1 };
-
-/** Best reading of a pay figure when the posting doesn't say per what. Null when it could be either. */
-export function inferPayPeriod(amount: number, currency?: string | null): PayPeriod | null {
-  if (currency === "INR") return amount >= 300_000 ? "year" : amount >= 3_000 && amount < 150_000 ? "month" : null;
-  if (currency && ["USD", "EUR", "GBP", "CAD", "AUD", "SGD"].includes(currency)) return amount >= 20_000 ? "year" : amount >= 1_000 && amount <= 12_000 ? "month" : amount <= 250 ? "hour" : null;
-  return null;
-}
-
-/** Yearly value, so ₹40,000/month and ₹4,80,000/year compare as equal. Null when the period is unknown. */
-export function annualPay(amount: number, period: PayPeriod | null | undefined, currency?: string | null): number | null {
-  const p = period ?? inferPayPeriod(amount, currency);
-  return p ? amount * PER_YEAR[p] : null;
 }
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];

@@ -1,4 +1,5 @@
 import { COUNTRIES, REGIONS } from "./countries";
+import { unaccented } from "./safeText";
 import type { JobForMatching, Preferences, WorkMode } from "./types";
 
 // ---- Where the work happens
@@ -226,6 +227,9 @@ const sameDay = (zones: Places) => SAME_DAY.filter((r) => r.some((c) => zones.co
 const COUNTRY_WORD = "(?:US|USA|UK|EU|Canada|India|Europe|United States|United Kingdom|Germany|Australia)";
 const LIVES = "(?:based|located|residing|reside|living|live)";
 
+/** Citizens, and for work under export rules also "US persons": citizens, green card holders and refugees. */
+const US_PERSON = "(?:US|USA|U\\.S\\.)\\s+(?:[Cc]itizens?(?:hip)?|CITIZENS?(?:HIP)?|[Pp]ersons?)";
+
 /** Phrases in a description that say where people have to be, with the place they name. */
 const LIMITS: { kind: "must" | "says" | "citizen"; re: RegExp }[] = [
   { kind: "must", re: new RegExp(`\\b(?:must|needs? to|ha(?:ve|s) to|required to|requires (?:candidates|applicants|people|you) to)\\s+(?:currently\\s+|already\\s+)?(?:be\\s+)?${LIVES}\\s+(?:\\w+\\s+){0,2}?in\\s+([^.;\\n]{2,90})`, "gi") },
@@ -244,8 +248,10 @@ const LIMITS: { kind: "must" | "says" | "citizen"; re: RegExp }[] = [
   { kind: "says", re: new RegExp(`\\b[Rr](?:emote|EMOTE)\\s*[-–,]\\s*(${COUNTRY_WORD})\\b`, "g") },
   { kind: "says", re: new RegExp(`\\b(${COUNTRY_WORD})[- ]based\\s+(?:candidates?|applicants?|residents|people)\\b`, "g") },
   { kind: "says", re: new RegExp(`\\b(?:role|position|job) is (${COUNTRY_WORD})[- ]based\\b`, "g") },
-  { kind: "citizen", re: /\b((?:US|USA|U\.S\.)\s+citizens?(?:hip)?)\b[^.\n]{0,40}\b(?:required|only|must)\b/g },
-  { kind: "citizen", re: /\b(?:must|required|requires)\b[^.\n]{0,40}\b((?:US|USA|U\.S\.)\s+citizens?(?:hip)?)\b/g },
+  { kind: "citizen", re: new RegExp(`\\b(${US_PERSON})\\b[^.\\n]{0,40}\\b(?:[Rr]equired|[Oo]nly|[Mm]ust|[Ee]ssential|[Mm]andatory)\\b`, "g") },
+  { kind: "citizen", re: new RegExp(`\\b(?:[Mm]ust|[Rr]equired|[Rr]equires|[Rr]equirements?)\\b[^.\\n]{0,40}\\b(${US_PERSON})\\b`, "g") },
+  // On a line of its own, or opening one: "• US citizenship", "| US citizens", "• Are a US person."
+  { kind: "citizen", re: new RegExp(`(?:^|[|\\n•])[\\s-]*(?:(?:[Aa]re|[Bb]e)\\s+an?\\s+)?(${US_PERSON})\\s*(?=$|[|\\n•.;(])`, "g") },
 ];
 /** "Based outside the US" shuts one country out; "we can't hire outside the US" shuts out all the others. */
 const OUTSIDE = /\b(?:based|located|living|live|residing|reside|hire|hiring|candidates|applicants|people|remote(?:ly)?)\s+outside(?:\s+of)?\s+((?:the\s+)?[A-Z][^.;,)\n]{1,40})/g;
@@ -273,14 +279,14 @@ function clause(text: string): string {
 const NO_SPONSOR = /\b(no|not|unable to|cannot|can['’]t|don['’]t|do not|won['’]t|will not|without)\b[^.\n]{0,50}\bsponsor(s|ship|ing)?\b|\bsponsorship\b[^.\n]{0,12}\b(?:is|are|can|will)\s?(?:not|n['’]t)\b(?! guaranteed)|\bsponsorship\s*(?:is\s+)?(?:unavailable|[:=-]\s*no)\b/i;
 const SPONSORS = /\b(visa sponsorship (is )?(available|offered|provided)|we (can |do |will |are able to )?sponsor|(offer|provide)s? (visa )?sponsorship|sponsors? (work )?visas?)\b/i;
 
-const CITY_ALIASES: string[][] = [["bangalore", "bengaluru"], ["gurgaon", "gurugram"], ["mumbai", "bombay"], ["delhi", "new delhi", "ncr"], ["chennai", "madras"], ["kolkata", "calcutta"], ["trivandrum", "thiruvananthapuram"], ["new york", "nyc", "brooklyn", "manhattan"], ["san francisco", "sf", "bay area"], ["munich", "münchen"], ["cologne", "köln"]];
+const CITY_ALIASES: string[][] = [["bangalore", "bengaluru"], ["gurgaon", "gurugram"], ["mumbai", "bombay"], ["delhi", "new delhi", "ncr"], ["chennai", "madras"], ["kolkata", "calcutta"], ["trivandrum", "thiruvananthapuram"], ["new york", "nyc", "brooklyn", "manhattan"], ["san francisco", "sf", "bay area"], ["munich", "munchen"], ["cologne", "koln"], ["copenhagen", "kobenhavn"], ["warsaw", "warszawa"], ["prague", "praha"], ["vienna", "wien"]];
 
 /** "Bengaluru, India" is in Bangalore too. */
 export function cityMatches(city: string, location: string): boolean {
-  const c = city.trim().toLowerCase();
+  const c = unaccented(city).trim().toLowerCase();
   if (!c) return false;
   const names = CITY_ALIASES.find((g) => g.includes(c)) ?? [c];
-  return names.some((n) => new RegExp(`(^|[^\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(location));
+  return names.some((n) => new RegExp(`(^|[^\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(unaccented(location)));
 }
 
 export interface JobAccess {
@@ -325,7 +331,7 @@ export function jobAccess(job: JobPlace): JobAccess {
       const before = desc.slice(startOf(m.index), m.index);
       if (LIFTED.test(before.slice(-24))) continue;
       if (kind === "citizen") {
-        add(citizens, placesIn(m[1]));
+        if (!NEGATED.test(m[0])) add(citizens, placesIn(m[1])); // "US citizenship is not required"
         continue;
       }
       if (ABOUT_PAY.test(before)) continue;

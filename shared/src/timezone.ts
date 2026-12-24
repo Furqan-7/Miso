@@ -1,3 +1,5 @@
+import { detectWorkMode, placesIn } from "./location";
+
 /**
  * Location text → IANA time zone, for scheduling sends in the recipient's local time.
  * Order matters: names shared by several places come first ("Portland, Maine"), then cities,
@@ -103,7 +105,9 @@ const REGION_TZ: [RegExp, string][] = [
   [code("TX|IL|MN|WI|MO|TN|LA|AL|IA|KS|NE|OK|AR|MS"), "America/Chicago"],
   [/\b(new jersey|massachusetts|florida|pennsylvania|virginia|north carolina|south carolina|maryland|connecticut|ohio|michigan|maine|vermont|new hampshire|rhode island|delaware|kentucky)\b/i, "America/New_York"],
   [code("NY|NJ|MA|FL|GA|PA|VA|NC|SC|MD|CT|OH|MI|ME|VT|NH|RI|KY|DC"), "America/New_York"],
-  [/\b(hawaii)\b/i, "Pacific/Honolulu"],
+  [/\b(hawaii|honolulu)\b/i, "Pacific/Honolulu"],
+  [/\b(west coast)\b/i, "America/Los_Angeles"],
+  [/\b(east coast)\b/i, "America/New_York"],
   // Countries
   [/\b(brazil|brasil)\b/i, "America/Sao_Paulo"],
   [/\b(mexico)\b/i, "America/Mexico_City"],
@@ -121,7 +125,7 @@ const REGION_TZ: [RegExp, string][] = [
   [/\b(turkey|türkiye)\b/i, "Europe/Istanbul"],
   [/\b(israel)\b/i, "Asia/Jerusalem"],
   [/\b(uae|united arab emirates)\b/i, "Asia/Dubai"],
-  [/\b(saudi arabia|qatar|kuwait|bahrain)\b/i, "Asia/Riyadh"],
+  [/\b(saudi arabia|ksa|qatar|kuwait|bahrain)\b/i, "Asia/Riyadh"],
   [/\b(pakistan)\b/i, "Asia/Karachi"],
   [/\b(india)\b/i, "Asia/Kolkata"],
   [/\b(sri lanka)\b/i, "Asia/Colombo"],
@@ -149,13 +153,24 @@ const REGION_TZ: [RegExp, string][] = [
   [code("US"), "America/Chicago"],
   [/\b(europe|emea|european union)\b/i, "Europe/Berlin"],
   [code("EU"), "Europe/Berlin"],
+  [/\b(latam|(?:latin|south) america)\b/i, "America/Bogota"],
+  [/\b(north america|americas|amer)\b/i, "America/Chicago"],
+  [/\b(apac|asia)\b/i, "Asia/Singapore"],
+  [/\b(oceania|anz)\b/i, "Australia/Sydney"],
 ];
 
-/** The zone for a place we recognise, or null. Never a guess for "Remote" or unknown towns. */
+function zoneOf(place: string): string | null {
+  for (const a of AMBIGUOUS_TZ) if (a.city.test(place) && a.where.some((re) => re.test(place))) return a.tz;
+  for (const [re, tz] of [...CITY_TZ, ...REGION_TZ]) if (re.test(place)) return tz;
+  return null;
+}
+
+/** The zone for a place we recognise, or null: of several places ("London; New York") the first one. Never a guess for "Remote" or unknown towns. */
 export function knownTimezone(location?: string | null): string | null {
-  if (!location) return null;
-  for (const a of AMBIGUOUS_TZ) if (a.city.test(location) && a.where.some((re) => re.test(location))) return a.tz;
-  for (const [re, tz] of [...CITY_TZ, ...REGION_TZ]) if (re.test(location)) return tz;
+  for (const place of (location ?? "").split(";")) {
+    const zone = zoneOf(place);
+    if (zone) return zone;
+  }
   return null;
 }
 
@@ -178,6 +193,53 @@ export function pickTimezone(...zones: (string | null | undefined)[]): string | 
     }
   }
   return null;
+}
+
+/**
+ * Where a company is, going by the places of its jobs: the side of the world with the most of them, and there the
+ * place named most often. The first job on a list says little: it may be in their smallest office. The zone we
+ * already have stays, unless its jobs clearly say that the company is on another side of the world.
+ */
+export function homeOf(locations: (string | null | undefined)[], known?: string | null, now = new Date()): { location: string | null; timezone: string | null } {
+  const spots = locations.flatMap((line) => {
+    // "Remote (US, Canada, South Africa)" is three places as well
+    const places = (line ?? "").split(/[;|•]|\s(?:or|and)\s/i).flatMap((p) => p.match(/^\s*remote\s*\(([^)]*,[^)]*)\)\s*$/i)?.[1].split(",").map((c) => `Remote, ${c.trim()}`) ?? [p]);
+    const placed = places.flatMap((place) => {
+      const zone = knownTimezone(place);
+      return zone ? [{ place, zone }] : [];
+    });
+    // The one they name first is mostly where they are
+    return placed.map((s, i) => ({ ...s, weight: (i ? 1 : 2) / (placed.length + 1) }));
+  });
+  type Spot = (typeof spots)[number];
+  const sums = (list: Spot[], by: (s: Spot) => string) => {
+    const sum = new Map<string, number>();
+    for (const s of list) sum.set(by(s), (sum.get(by(s)) ?? 0) + s.weight);
+    return sum;
+  };
+  const most = (list: Spot[], by: (s: Spot) => string) => [...sums(list, by)].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const sides = new Map<string, string>();
+  const sideOf = (zone: string) => {
+    if (!sides.has(zone)) {
+      const hours = tzOffsetMinutes(zone, now) / 60;
+      sides.set(zone, hours < -2 ? "Americas" : hours < 4.5 ? "Europe and Africa" : "Asia and Pacific");
+    }
+    return sides.get(zone)!;
+  };
+  const side = (s: Spot) => sideOf(s.zone);
+  const jobs = sums(spots, side);
+  const top = most(spots, side);
+  const had = pickTimezone(known);
+  const total = [...jobs.values()].reduce((a, b) => a + b, 0);
+  const wrong = had !== null && top !== null && total >= 5 && jobs.get(top)! >= 2 * (jobs.get(sideOf(had)) ?? 0);
+  const there = spots.filter((s) => side(s) === (had && !wrong ? sideOf(had) : top));
+  // "Remote (Europe)" or "US Only" says who can work there, not where the company is
+  const isTown = (place: string) => detectWorkMode(place) !== "remote" && !/\bonly\b/i.test(place) && (CITY_TZ.some(([re]) => re.test(place)) || !placesIn(place.split(",")[0]).codes.size);
+  const towns = there.filter((s) => isTown(s.place));
+  const timezone = had && !wrong ? had : most(towns.length ? towns : there, (s) => s.zone);
+  // "Hybrid - San Francisco HQ (3 days)" is San Francisco
+  const bare = (place: string) => place.replace(/\([^)]*\)/g, " ").replace(/^\s*(?:hybrid|on-?site)\b(?:\s+in\b)?[\s:,–-]*/i, "").replace(/[\s,–-]*\b(?:hq|headquarters|office|hybrid|on-?site)\s*$/i, "").replace(/\s+(,)?/g, (_, comma) => comma ?? " ").trim();
+  return { timezone, location: most(towns.filter((s) => s.zone === timezone), (s) => bare(s.place)) || null };
 }
 
 /** Offset (minutes) of `tz` relative to UTC at instant `date`. */

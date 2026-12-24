@@ -73,7 +73,11 @@ describe("upgrading a database with data in it", () => {
     await insert("suppressions", { user_id: user.id, email: "stop@acme.io", reason: "unsubscribe" });
     await insert("suppressions", { user_id: user.id, email: "bad@acme.io", reason: "bounce" });
 
-    for (const e of journal.entries.filter((x) => x.idx >= 2)) await apply(e.tag);
+    for (const e of journal.entries.filter((x) => x.idx >= 2 && x.idx < 6)) await apply(e.tag);
+    // One posting under three titles, because the company changed it twice
+    const titled = (title: string, created_at: string, closed_at: string | null = null) => insert("jobs", { source: "greenhouse", external_id: "gh:acme:7", url: "https://acme.io/7", title, company_name: "Acme", dedupe_key: `acme|${title}|`, created_at, closed_at });
+    const titles = [await titled("Engineer I", "2026-01-01"), await titled("Engineer II", "2026-02-01"), await titled("Engineer III", "2026-03-01", "2026-03-05")];
+    for (const e of journal.entries.filter((x) => x.idx >= 6)) await apply(e.tag);
 
     expect(await all("select id from messages")).toHaveLength(5);
     const get = (id: string) => one("select * from messages where id=$1", [id]);
@@ -99,6 +103,9 @@ describe("upgrading a database with data in it", () => {
     const listed = await all("select user_id, status from job_matches where job_id=$1", [pasted.id]);
     expect(Object.fromEntries(listed.map((m) => [m.user_id, m.status]))).toEqual({ [user.id]: "new", [other.id]: "dismissed" });
     expect(await one("select * from jobs where id=$1", [orphan.id])).toMatchObject({ added_by_user_id: null, closed_at: expect.any(Date) });
+    // The newest of them that's open is the posting, the others are closed
+    const now = await Promise.all(titles.map((t) => one("select external_id, closed_at is null as open from jobs where id=$1", [t.id])));
+    expect(now).toEqual([{ external_id: null, open: false }, { external_id: "gh:acme:7", open: true }, { external_id: null, open: false }]);
     expect((await one("select approved_at from organizations where id=$1", [org.id])).approved_at).not.toBeNull();
     expect((await all("select email, scope from suppressions order by email")).map((s) => `${s.email}:${s.scope}`)).toEqual(["bad@acme.io:user", "stop@acme.io:platform"]);
   });

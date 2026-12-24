@@ -54,7 +54,7 @@ export function checkGhost(j: GhostInput): GhostCheck {
   if (j.onCompanyBoard && j.seenOpenAt && days(now, j.seenOpenAt) <= 3) add(`Still on their hiring page (checked ${ageLabel(days(now, j.seenOpenAt))})`, 15);
   else if (!j.onCompanyBoard) add("We can't check this one on the company's own hiring page", -5);
 
-  if (j.repostCount > 0) add(`Posted again ${j.repostCount === 1 ? "once" : `${j.repostCount} times`} after it was taken down`, -Math.min(25, 12 * j.repostCount));
+  if (j.repostCount > 0) add(`Posted again ${j.repostCount === 1 ? "once" : `${j.repostCount} times`} since we first saw it`, -Math.min(25, 12 * j.repostCount));
   if (EVERGREEN.test(`${j.title}\n${j.description}`)) add("Reads like a standing ad for future openings", -25);
   if (j.description.trim().length < 400 && extractSkills(j.description).length < 2) add("Says very little about the work", -10);
   if (j.salaryKnown) add("States the pay", 5);

@@ -1,5 +1,7 @@
+import { unaccented } from "./safeText";
+
 const COMPANY_SUFFIX = /\b(inc|inc\.|llc|ltd|ltd\.|limited|corp|corporation|co|gmbh|pvt|private|technologies|technology|labs|hq|ai)\b\.?/gi;
-const TITLE_NOISE = /\b(remote|hybrid|onsite|on-site|urgent|hiring|immediate joiner|f\/m\/d|m\/f\/d|\(.*?\)|\[.*?\])/gi;
+const TITLE_NOISE = /\b(?:remote|hybrid|onsite|on-site|urgent|hiring|immediate joiner|[mfwdx]\/[mfwdx]\/[mfwdx])\b/gi;
 
 const TITLE_SYNONYMS: [RegExp, string][] = [
   [/\bsr\.?\b/g, "senior"],
@@ -13,28 +15,39 @@ const TITLE_SYNONYMS: [RegExp, string][] = [
   [/\bfull[- ]stack\b/g, "fullstack"],
   [/\bintern(ship)?\b/g, "intern"],
   [/\bml\b/g, "machine learning"],
+  // Three different jobs, told apart only by their signs
+  [/\bc\+\+/g, "cpp"],
+  [/\bc#/g, "csharp"],
+  [/(?<!\w)\.net\b/g, "dotnet"],
 ];
 
+/** Letters and digits of every script, with single spaces: "Café" and "Cafe" are one name, "エンジニア" stays a word. */
+export const plainWords = (s: string) => unaccented(s).replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+
 export function normalizeCompany(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(COMPANY_SUFFIX, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
+  return plainWords(name.toLowerCase().replace(COMPANY_SUFFIX, " "));
 }
 
 export function normalizeTitle(title: string): string {
   let t = title.toLowerCase().replace(TITLE_NOISE, " ");
   for (const [re, rep] of TITLE_SYNONYMS) t = t.replace(re, rep);
-  return t.replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+  return plainWords(t);
 }
+
+const TOWN_SPELLINGS: [RegExp, string][] = [
+  [/\bbangalore\b/, "bengaluru"],
+  [/\bgurgaon\b/, "gurugram"],
+  [/\bbombay\b/, "mumbai"],
+  [/\b(?:new york city|nyc)\b/, "new york"],
+  [/^sf\b/, "san francisco"],
+];
 
 export function normalizeLocation(loc?: string | null): string {
   if (!loc) return "";
   const l = loc.toLowerCase();
   if (/remote|anywhere|worldwide/.test(l)) return "remote";
-  return l.split(/[,/|(]/)[0].replace(/[^a-z]+/g, " ").trim();
+  const town = l.split(/[,/|;(]/)[0].replace(/\b(?:hq|headquarters|office|hybrid|on-?site)\b/g, " ");
+  return TOWN_SPELLINGS.reduce((t, [re, name]) => t.replace(re, name), plainWords(town));
 }
 
 /** Stable key identifying "the same job" across platforms. */

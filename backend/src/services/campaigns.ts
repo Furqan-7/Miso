@@ -10,7 +10,7 @@ import { logger } from "../lib/logger";
 import type { Company } from "./companies";
 import { contactsFor, isVerified, type Contact } from "./contacts";
 import { autopilotOf, recipientBusy } from "./gate";
-import { openTo } from "./jobs";
+import { foundOn, openTo } from "./jobs";
 import { notify } from "./notify";
 import { findPeople } from "./people";
 import { applyCampaignMode, autopilotApprove, draftEmail, ownAccount, replanFollowups } from "./sequencer";
@@ -97,7 +97,7 @@ export async function campaignTargets(user: User, campaign: Pick<Campaign, "filt
     conds.push(or(ilike(schema.jobs.title, like), ilike(schema.jobs.description, like))!);
   }
   if (f.remoteOnly) conds.push(eq(schema.jobs.remote, true));
-  if (f.sources?.length) conds.push(inArray(schema.jobs.source, f.sources));
+  if (f.sources?.length) conds.push(foundOn(f.sources));
   if (f.companySizes?.length) conds.push(inArray(schema.companies.size, f.companySizes as ("startup" | "scaleup" | "mnc")[]));
   return db
     .select(columns)

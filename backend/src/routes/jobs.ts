@@ -9,15 +9,15 @@ import { WebLink } from "../lib/http";
 import { likeText } from "../lib/sql";
 import { companyDomain, companyForBoard, findOrCreateCompany, nameFromDomain } from "../services/companies";
 import { contactsFor } from "../services/contacts";
-import { addUserJobs, aiMatch, ALL_SOURCES, dailyFeed, ingestJobs, runDiscovery, scoreJobsForUser, shownMatch, yearlyPay, type SourceName } from "../ingest";
+import { addUserJobs, aiMatch, ALL_SOURCES, dailyFeed, ingestJobs, runDiscovery, scoreJobsForUser, searchEverywhere, shownMatch, yearlyPay, type SourceName } from "../ingest";
 import { needsCheck, recheckJob } from "../ingest/jobCheck";
 import { detectAts, fetchAts, type RawJob } from "../ingest/sources";
 import { upsertApplication } from "../services/applications";
 import { markApplied } from "../services/applyKit";
 import { introsFor, knownAt } from "../services/intros";
 import { ghostCheck, replyScoreOf, replyScores } from "../services/jobCard";
-import { jobFor, openTo } from "../services/jobs";
-import { heartbeats } from "../services/platform";
+import { foundOn, jobFor, openTo } from "../services/jobs";
+import { heartbeat, heartbeats } from "../services/platform";
 import { proofFor } from "../services/proof";
 import { spendQuota } from "../services/usage";
 
@@ -50,7 +50,7 @@ jobsRouter.get("/", async (req, res) => {
   const text = q.q ? likeText(q.q) : null;
   const where = and(
     text ? or(ilike(schema.jobs.title, text), ilike(schema.jobs.companyName, text), ilike(schema.jobs.description, text)) : undefined,
-    q.source ? eq(schema.jobs.source, q.source) : undefined,
+    q.source ? foundOn([q.source]) : undefined,
     q.remote ? eq(schema.jobs.remote, true) : undefined,
   );
   const userId = me(req).id;
@@ -155,7 +155,9 @@ jobsRouter.post("/discover", async (req, res) => {
   // The sources are the same for everyone: right after a full run there's nothing new to fetch
   const last = (await heartbeats()).discovery;
   const fresh = last?.ok && Date.now() - new Date(last.at).getTime() < 30 * 60_000;
-  const result = fresh ? { report: {}, ingest: { received: 0, inserted: 0, merged: 0, jobIds: [], updatedIds: [] }, funding: 0, closed: 0 } : await runDiscovery(sources);
+  const everywhere = !sources || ALL_SOURCES.every((s) => sources.includes(s));
+  const result = fresh ? { report: {}, ingest: { received: 0, inserted: 0, merged: 0, jobIds: [], updatedIds: [] }, funding: 0, closed: 0, failed: [] } : everywhere ? await searchEverywhere() : await runDiscovery(sources);
+  if (everywhere && !fresh) await heartbeat("discovery", true);
   const scored = await scoreJobsForUser(user.id);
   res.json({ ...result, fresh: Boolean(fresh), scored });
 });

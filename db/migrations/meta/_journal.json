@@ -43,6 +43,13 @@
       "when": 1798097030004,
       "tag": "0005_jobs_people_add",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798122978701,
+      "tag": "0006_one_job_per_posting",
+      "breakpoints": true
     }
   ]
 }

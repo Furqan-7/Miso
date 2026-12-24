@@ -13,6 +13,22 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (it
   return out;
 }
 
+/** A long list in pieces of at most `size`. */
+export const chunks = <T>(list: readonly T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+/** A long calculation in small steps, so that everybody else gets an answer in between. */
+export async function inSteps<T, R>(items: readonly T[], fn: (item: T) => R, stepMs = 10): Promise<R[]> {
+  const out: R[] = [];
+  let pause = performance.now() + stepMs;
+  for (const item of items) {
+    out.push(fn(item));
+    if (performance.now() < pause) continue;
+    await new Promise((r) => setImmediate(r));
+    pause = performance.now() + stepMs;
+  }
+  return out;
+}
+
 /** Try again a few times with growing pauses. For writes that must land, such as "this email was sent". */
 export async function retry<T>(fn: () => Promise<T>, tries = 5, firstDelayMs = 100): Promise<T> {
   for (let i = 1; ; i++) {

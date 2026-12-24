@@ -3,6 +3,7 @@ export * from "./skills";
 export * from "./safeText";
 export * from "./location";
 export * from "./titles";
+export * from "./pay";
 export * from "./scoring";
 export * from "./dedupe";
 export * from "./scam";

@@ -37,7 +37,11 @@ export function isValidEmailAddress(s: string): boolean {
   return m[1].length <= 64 && !m[1].startsWith(".") && !m[1].endsWith(".") && /[a-z]/i.test(m[2].split(".").pop()!);
 }
 
-const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\s-]/gu, "").trim();
+const PLAIN: Record<string, string> = { ł: "l", Ł: "L", ø: "o", Ø: "O", ß: "ss", đ: "d", Đ: "D", ı: "i" };
+/** "São Paulo" → "Sao Paulo", "Wrocław" → "Wroclaw". For comparing, never for showing. */
+export const unaccented = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[łŁøØßđĐı]/g, (c) => PLAIN[c]);
+
+const fold = (s: string) => unaccented(s).toLowerCase().replace(/[^\p{L}\s-]/gu, "").trim();
 const HONORIFIC = /^(dr|mr|mrs|ms|miss|prof|professor|sir|madam)\.?\s+/i;
 
 /** First name to greet with, or null when all we have is an initial ("J. Doe"). */

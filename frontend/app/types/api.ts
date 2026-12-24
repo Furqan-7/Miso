@@ -101,6 +101,8 @@ export interface Match {
   /** False when the job is closed to this person (country, visa or citizenship rules). */
   eligible: boolean;
   ineligibleReason: string | null;
+  /** Something to check before applying that doesn't rule them out. */
+  headsUp: string | null;
   status: "new" | "saved" | "dismissed" | "applied";
 }
 

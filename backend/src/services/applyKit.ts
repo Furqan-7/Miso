@@ -1,5 +1,5 @@
 import { contactPriority } from "shared";
-import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { SessionUser } from "../lib/auth";
 import { db, schema } from "db";
 import { notFound } from "../lib/errors";
@@ -145,11 +145,19 @@ function pageKey(url: string): PageKey {
   return { path, query, like: likeText(path) };
 }
 
-/** Which job is this page? By its number on the hiring system, else by the address we or this user found it at. */
-export async function jobAt(userId: string, url: string): Promise<Job | null> {
+/** Which posting this address names, so that everybody who has it means the same job. Null when it doesn't say. */
+export function postingAt(url: string): string | null {
+  const { board, path } = pageKey(url);
+  return board ? path : null;
+}
+
+/** Which jobs are these pages? By their number on the hiring system, else by the address we or this user found them at. */
+export async function jobsAt(userId: string, urls: string[]): Promise<Map<string, Job>> {
+  if (!urls.length) return new Map();
   const { jobs, jobMatches: m } = schema;
-  const page = pageKey(url);
-  const system = page.board?.system === "greenhouse" ? "gh" : page.board?.system;
+  const pages = urls.map((url) => ({ url, page: pageKey(url) }));
+  const numbers = pages.flatMap(({ page: { board } }) => (board ? [`${board.system === "greenhouse" ? "gh" : board.system}:%:${board.id}`] : []));
+  const links = sql.param(pages.map(({ page }) => page.like));
   const rows = await db
     .select({ job: jobs, ownUrls: m.ownUrls })
     .from(jobs)
@@ -158,23 +166,27 @@ export async function jobAt(userId: string, url: string): Promise<Job | null> {
       and(
         openTo(userId),
         or(
-          system ? like(jobs.externalId, `${system}:%:${page.board!.id}`) : undefined,
-          sql`exists (select 1 from jsonb_array_elements(${jobs.sources}) s where s->>'url' like ${page.like})`,
-          sql`exists (select 1 from unnest(${m.ownUrls}) u where u like ${page.like})`,
+          numbers.length ? sql`${jobs.externalId} like any(${sql.param(numbers)}::text[])` : undefined,
+          sql`exists (select 1 from jsonb_array_elements(${jobs.sources}) s where s->>'url' like any(${links}::text[]))`,
+          sql`exists (select 1 from unnest(${m.ownUrls}) u where u like any(${links}::text[]))`,
         ),
       ),
     )
     .orderBy(desc(jobs.createdAt))
     .limit(500);
-  const samePlace = (k: Pick<PageKey, "path" | "board">) => k.path === page.path && (!k.board?.token || !page.board?.token || k.board.token === page.board.token);
-  const here = rows
-    .map(({ job, ownUrls }) => {
-      const ref = atsRef({ ...job, sources: [] });
-      const own = ref ? [{ path: `${ref.type}:${ref.id.toLowerCase()}`, query: "", board: { system: ref.type, id: ref.id, token: ref.token.toLowerCase() } }] : [];
-      return { job, keys: [...own, ...[job.url, ...job.sources.map((s) => s.url), ...(ownUrls ?? [])].filter((x) => URL.canParse(x)).map(pageKey)].filter(samePlace) };
-    })
-    .filter((x) => x.keys.length > 0);
-  // Some sites show every posting at one address and tell them apart after the question mark
-  const same = here.find((x) => x.keys.some((k) => k.query === page.query)) ?? (PICKS.test(page.query) ? undefined : here.find((x) => x.keys.some((k) => !k.query)));
-  return same?.job ?? null;
+  const known = rows.map(({ job, ownUrls }) => {
+    const ref = atsRef({ ...job, sources: [] });
+    const own = ref ? [{ path: `${ref.type}:${ref.id.toLowerCase()}`, query: "", board: { system: ref.type, id: ref.id, token: ref.token.toLowerCase() } }] : [];
+    return { job, keys: [...own, ...[job.url, ...job.sources.map((s) => s.url), ...(ownUrls ?? [])].filter((x) => URL.canParse(x)).map(pageKey)] };
+  });
+  const found = pages.flatMap(({ url, page }): [string, Job][] => {
+    const samePlace = (k: Pick<PageKey, "path" | "board">) => k.path === page.path && (!k.board?.token || !page.board?.token || k.board.token === page.board.token);
+    const here = known.map(({ job, keys }) => ({ job, keys: keys.filter(samePlace) })).filter((x) => x.keys.length > 0);
+    // Some sites show every posting at one address and tell them apart after the question mark
+    const same = here.find((x) => x.keys.some((k) => k.query === page.query)) ?? (PICKS.test(page.query) ? undefined : here.find((x) => x.keys.some((k) => !k.query)));
+    return same ? [[url, same.job]] : [];
+  });
+  return new Map(found);
 }
+
+export const jobAt = async (userId: string, url: string) => (await jobsAt(userId, [url])).get(url) ?? null;

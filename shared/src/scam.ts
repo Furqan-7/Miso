@@ -1,4 +1,4 @@
-import { annualPay } from "./scoring";
+import { annualPay } from "./pay";
 import type { PayPeriod } from "./types";
 
 export interface ScamCheckInput {

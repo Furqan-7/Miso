@@ -1,4 +1,5 @@
-import { normalizeCompany } from "./dedupe";
+import { normalizeCompany, plainWords } from "./dedupe";
+import { unaccented } from "./safeText";
 
 export interface NewsItem {
   title: string;
@@ -29,7 +30,7 @@ const words = (s: string) => s.toLowerCase().split(/[^\p{L}\d]+/u).filter((w) =>
  * "Notion") also needs something else in common with what the company does.
  */
 export function newsIsAbout(title: string, company: { name: string; domain?: string | null; product?: string | null; description?: string | null; industry?: string | null }): boolean {
-  const norm = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim()} `;
+  const norm = (s: string) => ` ${plainWords(s.toLowerCase())} `;
   const headline = norm(title);
   if (company.domain && title.toLowerCase().includes(company.domain.toLowerCase())) return true;
   const name = normalizeCompany(company.name) || company.name;
@@ -51,7 +52,8 @@ const BEFORE_NAME = /^(?:at|by|from|in|of|as|after|inside|why|how|and|startup|st
 const AFTER_NAME = /^(?:lays?|laying|laid|layoffs?|cuts?|cutting|slashes|trims|sheds|axes|fires|sacks|job|jobs|staff|employees|to|is|has|will|and|in|on|as|after|amid|over|plans|announces|announced|confirms|begins|starts|faces|freezes|hiring|shuts?|shutting|winds?|winding|files|goes|says|ceo|reportedly|restructures|restructuring)$/i;
 
 /** "Razorpay lays off 150" and "Layoffs at Razorpay" name the whole company. "Linear Technology lays off 150" isn't about Linear. */
-function namesOnly(title: string, company: string): boolean {
+function namesOnly(headline: string, company: string): boolean {
+  const title = unaccented(headline);
   const name = (normalizeCompany(company) || company).trim();
   if (name.length < 2) return false;
   const pattern = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");

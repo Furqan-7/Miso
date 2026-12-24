@@ -3,7 +3,7 @@ import { db, schema } from "db";
 import { mapLimit } from "../lib/async";
 import { getJson, httpFetch, HttpStatusError, readLimited, stripHtml } from "../lib/http";
 import { logger } from "../lib/logger";
-import { detectAts, fetchAts, type RawJob } from "./sources";
+import { detectAts, fetchAts, fetchPostingIds, type RawJob } from "./sources";
 
 type Job = typeof schema.jobs.$inferSelect;
 /** unknown = we couldn't tell, which never counts as closed */
@@ -29,12 +29,23 @@ export function atsRef(job: Pick<Job, "externalId" | "url" | "sources">): AtsRef
   return null;
 }
 
-/** One posting as the hiring system itself describes it, or null when it isn't there or we can't tell. */
-export async function readPosting(url: string): Promise<RawJob | null> {
+/** The number of the posting that a link leads to, on one of the hiring systems we can read. */
+export function postingNumber(url: string): string | null {
+  const ref = atsRef({ externalId: null, url, sources: [] });
+  return ref && `${ref.type === "greenhouse" ? "gh" : ref.type}:${ref.token}:${ref.id}`;
+}
+
+/**
+ * One posting as the hiring system itself describes it, with everything else the company has there. Null when it
+ * isn't there or we can't tell.
+ */
+export async function readPosting(url: string): Promise<{ posting: RawJob; board: RawJob[] } | null> {
   const ref = atsRef({ externalId: null, url, sources: [] });
   if (!ref) return null;
   try {
-    return (await fetchAts(ref.type, ref.token)).find((j) => atsRef({ ...j, sources: [] })?.id.toLowerCase() === ref.id.toLowerCase()) ?? null;
+    const board = await fetchAts(ref.type, ref.token);
+    const posting = board.find((j) => atsRef({ ...j, sources: [] })?.id.toLowerCase() === ref.id.toLowerCase());
+    return posting ? { posting, board } : null;
   } catch {
     return null;
   }
@@ -46,7 +57,7 @@ function boardIds(type: string, token: string): Promise<Set<string>> {
   const key = `${type}:${token}`;
   const hit = boards.get(key);
   if (hit && Date.now() - hit.at < HOUR / 6) return hit.ids;
-  const ids = fetchAts(type, token).then((jobs) => new Set(jobs.map((j) => j.externalId.split(":").slice(2).join(":"))));
+  const ids = fetchPostingIds(type, token).then((all) => new Set(all.map((id) => id.toLowerCase())));
   ids.catch(() => boards.delete(key));
   boards.set(key, { at: Date.now(), ids });
   if (boards.size > 500) boards.delete(boards.keys().next().value!);
@@ -68,12 +79,18 @@ export function pageSaysClosed(text: string): boolean {
 export async function checkJob(job: Pick<Job, "externalId" | "url" | "sources" | "title">): Promise<JobState> {
   const ref = atsRef(job);
   try {
-    if (ref?.type === "greenhouse" || ref?.type === "lever") {
-      const url = ref.type === "greenhouse" ? `https://boards-api.greenhouse.io/v1/boards/${ref.token}/jobs/${ref.id}` : `https://api.lever.co/v0/postings/${ref.token}/${ref.id}`;
-      await getJson(url, { timeoutMs: 10_000 });
+    if (ref) {
+      // These two also answer for one posting: that settles it when the list doesn't have it or didn't load
+      const one = ref.type === "greenhouse" ? `https://boards-api.greenhouse.io/v1/boards/${ref.token}/jobs/${ref.id}` : ref.type === "lever" ? `https://api.lever.co/v0/postings/${ref.token}/${ref.id}` : null;
+      const all = await boardIds(ref.type, ref.token).catch((e) => {
+        if (one) return new Set<string>();
+        throw e;
+      });
+      if (all.has(ref.id.toLowerCase())) return "open";
+      if (!one) return "closed";
+      await getJson(one, { timeoutMs: 10_000 });
       return "open";
     }
-    if (ref) return (await boardIds(ref.type, ref.token)).has(ref.id) ? "open" : "closed";
   } catch (e) {
     return e instanceof HttpStatusError && (e.status === 404 || e.status === 410) ? "closed" : "unknown";
   }
@@ -122,14 +139,16 @@ export async function recheckStaleJobs(now = new Date(), limit = 400): Promise<{
 
 /**
  * We just read a company's whole hiring page: whatever was there before and isn't any more is closed.
- * An empty answer proves nothing (boards break), so it closes nothing.
+ * An empty answer proves nothing (boards break), so it closes nothing. A link that somebody typed in may lead
+ * to a posting that the company doesn't show on its page, so those are only checked one by one.
  */
 export async function closeMissing(type: string, token: string, externalIds: string[], now = new Date()): Promise<number> {
   if (!externalIds.length) return 0;
   const prefix = `${type === "greenhouse" ? "gh" : type}:${token}:`;
-  const open = await db.select({ id: schema.jobs.id, externalId: schema.jobs.externalId }).from(schema.jobs).where(and(isNull(schema.jobs.closedAt), sql`starts_with(${schema.jobs.externalId}, ${prefix})`));
-  const seen = new Set(externalIds);
-  const gone = open.filter((j) => !seen.has(j.externalId!)).map((j) => j.id);
+  const number = sql<string>`lower(${schema.jobs.externalId})`;
+  const open = await db.select({ id: schema.jobs.id, number }).from(schema.jobs).where(and(isNull(schema.jobs.closedAt), isNull(schema.jobs.addedByUserId), sql`starts_with(${number}, ${prefix.toLowerCase()})`));
+  const seen = new Set(externalIds.map((id) => id.toLowerCase()));
+  const gone = open.filter((j) => !seen.has(j.number)).map((j) => j.id);
   if (gone.length) await db.update(schema.jobs).set({ closedAt: now, checkedAt: now }).where(inArray(schema.jobs.id, gone));
   return gone.length;
 }

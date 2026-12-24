@@ -1,4 +1,4 @@
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, pool, schema } from "db";
 import { after, approved, campaign, connect, DAY, HOUR, job, message, newUser, notices, person, quiet, type TestUser } from "./helpers";
@@ -18,7 +18,7 @@ vi.mock("../src/lib/llm", async (original) => {
 });
 
 const { createApp } = await import("../src/app");
-const { dailyFeed, ingestFunding, ingestJobs, pullBoard, runDiscovery, scoreJobsForUser } = await import("../src/ingest");
+const { addUserJobs, dailyFeed, ingestFunding, ingestJobs, pullBoard, runDiscovery, scoreJobsForUser, searchEverywhere } = await import("../src/ingest");
 const { checkJob, closeMissing, recheckJob, recheckStaleJobs } = await import("../src/ingest/jobCheck");
 const { companyDomain, findOrCreateCompany } = await import("../src/services/companies");
 const { researchCompany } = await import("../src/services/research");
@@ -26,6 +26,7 @@ const { loadEmailContext } = await import("../src/services/writer");
 const { runGate } = await import("../src/services/gate");
 const { analyticsOverview } = await import("../src/services/analytics");
 const { jobAt } = await import("../src/services/applyKit");
+const { runTask, searchIsDue } = await import("../src/tasks");
 const app = createApp();
 
 beforeEach(async () => {
@@ -49,7 +50,7 @@ const board = (token: string, jobs: RawJob[]) =>
     jobs: jobs.map((j) => ({ id: Number(j.externalId.split(":")[2]), title: j.title, company_name: j.company, absolute_url: j.url, location: { name: j.location }, content: j.description, first_published: j.postedAt?.toISOString() })),
   });
 /** What the list shows, of the jobs this test is about. Other tests leave jobs of their own behind. */
-type Listed = { id: string; match: { status: string; score: number; eligible: boolean; ineligibleReason: string | null; reasons: string[] } };
+type Listed = { id: string; match: { status: string; score: number; eligible: boolean; ineligibleReason: string | null; headsUp: string | null; reasons: string[] } };
 async function listed(user: TestUser, jobIds: string[], path = "/api/jobs/feed?limit=200") {
   const { body } = await user.agent.get(path);
   return (body.items as Listed[]).filter((j) => jobIds.includes(j.id));
@@ -214,6 +215,308 @@ describe("one job, seen in many places", () => {
   });
 });
 
+describe("every posting on a company's own page", () => {
+  /** What the feed would show: title, place and link of every open job there. */
+  const shown = async (name: string) => (await jobsAt(name)).filter((j) => !j.closedAt && !j.addedByUserId).map((j) => [j.title, j.location, j.url]);
+  const gone = (token: string, ...left: RawJob[]) => closeMissing("greenhouse", token, left.map((j) => j.externalId));
+  const words = (what: string) => `${WORK} ${what}`;
+
+  it("one title in several places is several jobs, and each keeps its own words and link", async () => {
+    const [us, europe, second] = [
+      posting("placely", { location: "Remote - US", remote: true, description: words("You work with our customers in the US.") }),
+      posting("placely", { location: "Remote - Europe", remote: true, description: words("You work with our customers in Europe.") }),
+      posting("placely", { location: "Remote - US", remote: true, description: words("You build the billing system.") }),
+    ];
+    const all = [us, europe, second];
+    const first = await ingestJobs(all);
+    expect(first).toMatchObject({ inserted: 3, merged: 0 });
+    // Reading them again changes nothing, whatever the order
+    for (const list of [all, [...all].reverse()]) expect(await ingestJobs(list)).toMatchObject({ inserted: 0, updatedIds: [] });
+    const rows = await jobsAt("Placely");
+    for (const j of all) expect(rows.find((r) => r.externalId === j.externalId), j.location!).toMatchObject({ url: j.url, location: j.location, description: j.description, closedAt: null, repostCount: 0 });
+    // One of them goes, the others stay
+    await ingestJobs([us, second]);
+    expect(await gone("placely", us, second)).toBe(1);
+    expect(await shown("Placely")).toEqual(expect.arrayContaining([us, second].map((j) => [j.title, j.location, j.url])));
+    expect(await shown("Placely")).toHaveLength(2);
+  });
+
+  it("one posting listed twice, word for word, is one job under both links", async () => {
+    const user = await seeker();
+    const posted = new Date(Date.now() - 30 * DAY);
+    const [one, twin] = [posting("twinly", { postedAt: posted }), posting("twinly", { postedAt: after(posted, 20 * DAY) })];
+    const { inserted, jobIds } = await ingestJobs([one, twin]);
+    expect(inserted).toBe(1);
+    expect(await ingestJobs([one, twin])).toMatchObject({ inserted: 0, updatedIds: [] });
+    for (const url of [one.url, twin.url]) expect((await jobAt(user.id, url))?.id).toBe(jobIds[0]);
+    // They clean up and leave one of the two: still open, and not "posted again"
+    await ingestJobs([twin]);
+    await gone("twinly", twin);
+    expect(await jobRow(jobIds[0])).toMatchObject({ externalId: twin.externalId, url: twin.url, closedAt: null, repostCount: 0 });
+    // One of two gets words of its own: from then on it's a job of its own
+    const [a, b] = [posting("twinsies"), posting("twinsies")];
+    await ingestJobs([a, b]);
+    expect(await ingestJobs([a, { ...b, description: words("This one leads the design system.") }])).toMatchObject({ inserted: 1, updatedIds: [] });
+  });
+
+  it("follows a posting when the company changes its title, place or pay", async () => {
+    const user = await seeker();
+    const own = posting("changely", { title: "Backend Engineer", location: "Bengaluru, India" });
+    const copy = posting("changely", { source: "remotive", externalId: "remotive:771", url: "https://remotive.com/jobs/771", title: "Backend Engineer", location: "Bengaluru, India" });
+    const { jobIds } = await ingestJobs([own, copy]);
+    expect(jobIds).toHaveLength(1);
+    await user.agent.post(`/api/jobs/${jobIds[0]}/status`).send({ status: "saved" }).expect(200);
+    for (const change of [{ title: "Senior Platform Engineer" }, { location: "Remote - India", remote: true }, { location: "Bengaluru, India; Pune, India" }, { salaryMin: 2_000_000, salaryMax: 3_000_000, currency: "INR", salaryPeriod: "year" as const }, { description: "Short now." }]) {
+      Object.assign(own, change);
+      // The copy elsewhere still has the old title
+      expect(await ingestJobs([own, copy]), JSON.stringify(change)).toMatchObject({ inserted: 0, updatedIds: jobIds });
+      expect(await jobRow(jobIds[0])).toMatchObject({ title: own.title, location: own.location, salaryMin: own.salaryMin ?? null, description: own.description, repostCount: 0 });
+      expect(await ingestJobs([own, copy])).toMatchObject({ inserted: 0, updatedIds: [] });
+    }
+    expect(await jobsAt("Changely")).toHaveLength(1);
+    expect((await listed(user, jobIds, "/api/jobs?q=changely")).map((j) => [j.id, j.match.status])).toEqual([[jobIds[0], "saved"]]);
+  });
+
+  it("two postings can get the same title and place later on", async () => {
+    const [a, b] = [posting("mergely", { title: "Backend Engineer", description: words("Payments.") }), posting("mergely", { title: "Data Engineer", description: words("Reports.") })];
+    await ingestJobs([a, b]);
+    Object.assign(b, { title: "Backend Engineer" });
+    expect(await ingestJobs([a, b])).toMatchObject({ inserted: 0 });
+    expect(await ingestJobs([b, a])).toMatchObject({ inserted: 0, updatedIds: [] });
+    expect((await jobsAt("Mergely")).map((j) => [j.title, j.url, j.description]).sort()).toEqual([a, b].map((j) => [j.title, j.url, j.description]).sort());
+  });
+
+  it("jobs put up again under new numbers are the same jobs, each in its own place", async () => {
+    const old = new Date(Date.now() - 60 * DAY);
+    const at = (location: string, o: Partial<RawJob> = {}) => posting("againly", { location, remote: true, description: words(location), postedAt: old, ...o });
+    const [us, europe] = [at("Remote - US"), at("Remote - Europe")];
+    const { jobIds } = await ingestJobs([us, europe]);
+    const now = new Date();
+    const next = [at("Remote - Europe", { postedAt: now }), at("Remote - US", { postedAt: now }), at("Remote - India", { postedAt: now })];
+    expect(await ingestJobs(next, now)).toMatchObject({ inserted: 1, updatedIds: expect.arrayContaining(jobIds) });
+    await gone("againly", ...next);
+    expect(await jobRow(jobIds[0])).toMatchObject({ location: "Remote - US", url: next[1].url, closedAt: null, repostCount: 1 });
+    expect(await jobRow(jobIds[1])).toMatchObject({ location: "Remote - Europe", url: next[0].url, closedAt: null, repostCount: 1 });
+    expect(await jobsAt("Againly")).toHaveLength(3);
+  });
+
+  it("another opening under the same title is not the old one put up again", async () => {
+    const [first, second] = [posting("openly", { postedAt: new Date(Date.now() - 60 * DAY), description: "You sell our payment product to small shops in Chicago. You call owners, visit them, and close deals on the spot." }), posting("openly", { postedAt: new Date(), description: "Keep the reporting pipelines healthy: on call for Airflow, dbt and Snowflake, with a focus on data quality for finance." })];
+    const { jobIds } = await ingestJobs([first]);
+    expect(await ingestJobs([second])).toMatchObject({ inserted: 1, updatedIds: [] });
+    expect(await gone("openly", second)).toBe(1);
+    expect(await jobRow(jobIds[0])).toMatchObject({ url: first.url, description: first.description, repostCount: 0, closedAt: expect.any(Date) });
+    expect(await shown("Openly")).toEqual([[second.title, second.location, second.url]]);
+  });
+
+  it("two readers at the same moment store every posting once", async () => {
+    const all = Array.from({ length: 12 }, (_, i) => posting("racely", { location: i % 2 ? "Remote - US" : "Remote - Europe", remote: true, description: words(`Team ${i}.`) }));
+    const runs = await Promise.all([ingestJobs(all), ingestJobs([...all].reverse()), ingestJobs(all)]);
+    expect(runs.reduce((sum, r) => sum + r.inserted, 0)).toBe(12);
+    expect((await jobsAt("Racely")).map((j) => [j.externalId, j.description]).sort()).toEqual(all.map((j) => [j.externalId, j.description]).sort());
+    expect(await ingestJobs(all)).toMatchObject({ inserted: 0, updatedIds: [] });
+  });
+
+  it("a text that's cut off in the middle of an emoji stays the same text", async () => {
+    const long = posting("emojily", { description: `${"a".repeat(29_999)}🚀 and more` });
+    const { jobIds } = await ingestJobs([long]);
+    expect((await jobRow(jobIds[0])).description).toHaveLength(29_999);
+    expect(await ingestJobs([long])).toMatchObject({ updatedIds: [] });
+  });
+
+  it("a company that moves to another hiring site keeps its jobs", async () => {
+    const lever = (title: string) => posting("movely", { source: "lever", externalId: `lever:movely:${++n}`, url: `https://jobs.lever.co/movely/${n}`, title, postedAt: new Date(Date.now() - 40 * DAY) });
+    const [a, b] = [lever("Backend Engineer"), lever("Data Engineer")];
+    const { jobIds } = await ingestJobs([a, b]);
+    // Our daily look finds one of the old pages gone before we read the new site
+    await db.update(schema.jobs).set({ closedAt: new Date() }).where(eq(schema.jobs.id, jobIds[1]));
+    const moved = [a, b].map((j) => ({ ...j, source: "ashby", externalId: `ashby:movely:${++n}`, url: `https://jobs.ashbyhq.com/movely/${n}`, postedAt: new Date() }));
+    expect(await ingestJobs(moved)).toMatchObject({ inserted: 0 });
+    for (const i of [0, 1]) expect(await jobRow(jobIds[i])).toMatchObject({ source: "ashby", url: moved[i].url, closedAt: null, repostCount: 0 });
+  });
+
+  it("the words of a copy change with the copy, also when they get shorter", async () => {
+    const copy = posting("shortly", { source: "remotive", externalId: `remotive:${++n}`, url: `https://remotive.com/jobs/${n}`, description: words("You must live in the US.") });
+    const { jobIds } = await ingestJobs([copy]);
+    await ingestJobs([{ ...copy, description: WORK }]);
+    expect((await jobRow(jobIds[0])).description).toBe(WORK);
+    // The same job on a second site, with more to read: that one is shown from then on, and it doesn't go back and forth
+    const fuller = posting("shortly", { source: "remoteok", externalId: `remoteok:${++n}`, url: `https://remoteok.com/jobs/${n}`, description: words("Here is a lot more about the team, the product and the way we work.") });
+    await ingestJobs([{ ...copy, description: WORK }, fuller]);
+    expect(await jobRow(jobIds[0])).toMatchObject({ description: fuller.description, url: fuller.url, source: "remoteok" });
+    expect(await ingestJobs([{ ...copy, description: WORK }, fuller])).toMatchObject({ inserted: 0, updatedIds: [] });
+  });
+
+  it("a job site's post that links to a posting on the company's page is that posting", async () => {
+    const own = posting("threadlink", { title: "Senior Backend Engineer, Ledger" });
+    const { jobIds } = await ingestJobs([own]);
+    const post = posting("threadlink", { source: "remotive", externalId: `remotive:${++n}`, url: `${own.url.replace("boards.", "job-boards.")}?gh_src=abc`, title: "Backend people (several teams)" });
+    expect(await ingestJobs([own, post])).toMatchObject({ inserted: 0, updatedIds: [] });
+    expect((await jobRow(jobIds[0])).sources.map((s) => s.url)).toEqual([own.url, post.url]);
+  });
+
+  it("of several openings with one title, a copy goes with the one that says the same", async () => {
+    const at = (what: string) => posting("teamly", { location: "Remote", remote: true, description: words(what) });
+    const teams = [at("Team Payments moves money between banks and answers to auditors."), at("Team Search makes every document findable within a tenth of a second."), at("Team Mobile ships the app for phones and tablets every second week.")];
+    await ingestJobs(teams);
+    const copy = { ...teams[1], source: "remotive", externalId: `remotive:${++n}`, url: `https://remotive.com/jobs/${n}`, salaryMin: 100_000, currency: "USD" };
+    expect(await ingestJobs([...teams, copy])).toMatchObject({ inserted: 0, merged: 1 });
+    expect((await jobsAt("Teamly")).filter((j) => j.sources.length > 1).map((j) => [j.url, j.salaryMin])).toEqual([[teams[1].url, 100_000]]);
+    // One that could be about any of them must not say what one of them pays
+    const vague = { ...copy, externalId: `remotive:${++n}`, url: `https://remotive.com/jobs/${n}`, description: "", salaryMin: 50_000 };
+    expect(await ingestJobs([...teams, copy, vague])).toMatchObject({ inserted: 0, updatedIds: [] });
+    expect((await jobsAt("Teamly")).map((j) => j.salaryMin).filter(Boolean)).toEqual([100_000]);
+  });
+
+  it("a copy of a closed job says nothing new, unless it was put up long after", async () => {
+    const [own, other] = [posting("copyly", { postedAt: new Date(Date.now() - 90 * DAY) }), posting("copyly", { title: "Designer" })];
+    const { jobIds } = await ingestJobs([own, other]);
+    await gone("copyly", other);
+    const closed = (days: number) => db.update(schema.jobs).set({ closedAt: new Date(Date.now() - days * DAY) }).where(eq(schema.jobs.id, jobIds[0]));
+    const copy = () => posting("copyly", { source: "remotive", externalId: `remotive:${++n}`, url: `https://remotive.com/jobs/${n}`, postedAt: new Date(Date.now() - 5 * DAY) });
+    await closed(10);
+    await ingestJobs([other, copy()]);
+    expect(await jobRow(jobIds[0])).toMatchObject({ source: "greenhouse", url: own.url, closedAt: expect.any(Date) });
+    await closed(60);
+    const late = copy();
+    expect(await ingestJobs([other, late])).toMatchObject({ inserted: 0, updatedIds: [jobIds[0]] });
+    expect(await jobRow(jobIds[0])).toMatchObject({ source: "remotive", url: late.url, postedAt: late.postedAt, closedAt: null });
+    expect(await ingestJobs([other, late])).toMatchObject({ inserted: 0, updatedIds: [] });
+  });
+
+  it("a board's name in other letters is the same board", async () => {
+    const own = posting("casely");
+    const { jobIds } = await ingestJobs([own]);
+    expect(await ingestJobs([{ ...own, externalId: own.externalId.replace("casely", "Casely") }])).toMatchObject({ inserted: 0, updatedIds: [] });
+    expect(await closeMissing("greenhouse", "Casely", [own.externalId.replace("casely", "CASELY")])).toBe(0);
+    expect(await closeMissing("greenhouse", "Casely", ["gh:Casely:1"])).toBe(1);
+    expect((await jobRow(jobIds[0])).closedAt).not.toBeNull();
+  });
+
+  it("pay that only a copy states is kept", async () => {
+    const own = posting("payly");
+    const copy = { ...own, source: "remotive", externalId: `remotive:${++n}`, url: `https://remotive.com/jobs/${n}`, salaryMin: 90_000, salaryMax: 120_000, currency: "USD", salaryPeriod: "year" as const };
+    const { jobIds } = await ingestJobs([own, copy]);
+    for (let i = 0; i < 2; i++) {
+      expect(await ingestJobs([own, copy])).toMatchObject({ updatedIds: [] });
+      expect(await jobRow(jobIds[0])).toMatchObject({ source: "greenhouse", salaryMin: 90_000, salaryPeriod: "year" });
+    }
+  });
+
+  it("the monthly hiring thread: this month's post takes the place of last month's", async () => {
+    const at = (month: number, o: Partial<RawJob> = {}) => posting("threadly", { source: "hn", externalId: `hn:${++n}`, url: `https://news.ycombinator.com/item?id=${n}`, postedAt: new Date(Date.now() - month * 30 * DAY), ...o });
+    const { jobIds } = await ingestJobs([at(1, { description: words("We need you in San Francisco every day, and we pay $150k.") })]);
+    const now = at(0);
+    expect(await ingestJobs([now])).toMatchObject({ inserted: 0, updatedIds: jobIds });
+    // A new thread starts every month, so that's no sign of a job nobody gets
+    expect(await jobRow(jobIds[0])).toMatchObject({ description: WORK, url: now.url, postedAt: now.postedAt, repostCount: 0 });
+  });
+
+  it("reading one posting says nothing about the others", async () => {
+    const user = await seeker();
+    const [a, b] = [posting("singly", { description: words("Payments.") }), posting("singly", { description: words("Search.") })];
+    const first = await ingestJobs([a]);
+    const added = await addUserJobs(user.id, [b]);
+    expect(added).toMatchObject({ inserted: 1 });
+    expect(await jobRow(first.jobIds[0])).toMatchObject({ externalId: a.externalId, url: a.url, description: a.description, repostCount: 0 });
+    expect(await jobRow(added.jobs[0].id)).toMatchObject({ externalId: b.externalId, addedByUserId: null });
+  });
+
+  it("a link to a posting is that posting, and nothing else", async () => {
+    const [asha, omar] = [await seeker(), await seeker()];
+    const [a, b] = [posting("linkly", { location: "Remote - US", remote: true }), posting("linkly", { location: "Remote - India", remote: true })];
+    const add = async (u: TestUser, o: object) => (await u.agent.post("/api/jobs/import").send({ company: "Linkly", location: "Remote", description: "React", ...o }).expect(201)).body.jobs[0].id as string;
+    // Before we know the company: hers alone, and it stays hers when we read the other posting
+    const hers = await add(asha, { title: a.title, url: `${b.url}?gh_src=x` });
+    const { jobIds } = await ingestJobs([a]);
+    expect(jobIds).not.toContain(hers);
+    expect((await jobRow(hers)).addedByUserId).toBe(asha.id);
+    await ingestJobs([a, b]);
+    expect(await jobRow(hers)).toMatchObject({ addedByUserId: null, externalId: b.externalId, location: "Remote - India" });
+    // Once we do: whatever title he gives it
+    expect(await add(omar, { title: "Developer", url: b.url })).toBe(hers);
+    // A posting we haven't read isn't one of the two we have
+    const other = await add(omar, { title: a.title, url: `https://boards.greenhouse.io/linkly/jobs/${++n}999` });
+    expect([hers, ...jobIds]).not.toContain(other);
+  });
+
+  it("what somebody types in goes with one of several openings only when it's clear which", async () => {
+    const user = await seeker();
+    const add = async (o: object) => (await user.agent.post("/api/jobs/import").send({ title: "Full Stack Engineer", company: "Guessly", ...o }).expect(201)).body.jobs[0].id as string;
+    const [us, india] = [posting("guessly", { location: "Remote - US", remote: true, description: words("Our US team.") }), posting("guessly", { location: "Remote - India", remote: true, description: words("Our India team.") })];
+    const { jobIds } = await ingestJobs([us, india]);
+    const own = await add({ url: "https://guessly.dev/careers", remote: true, description: "React" });
+    expect(jobIds).not.toContain(own);
+    expect(await jobRow(own)).toMatchObject({ addedByUserId: user.id, url: "https://guessly.dev/careers" });
+    expect(await add({ url: "https://guessly.dev/careers#in", location: "Remote - India", remote: true })).toBe(jobIds[1]);
+    // The same page again, whatever they call it this time
+    const page = "https://www.linkedin.com/jobs/view/4242";
+    const first = await add({ title: "Designer", url: page, source: "linkedin" });
+    expect(await add({ title: "Product Designer", url: `${page}/?refId=1`, source: "linkedin" })).toBe(first);
+    // Also when several come in at once, and when one of them is a job that we have
+    const seen = (title: string, id: number, o: object = {}) => ({ title, company: "Guessly", url: `https://www.linkedin.com/jobs/view/${id}`, source: "linkedin", ...o });
+    const send = async (...jobs: object[]) => (await user.agent.post("/api/jobs/import").send(jobs).expect(201)).body as { inserted: number; jobs: { id: string; title: string }[] };
+    const some = await send(seen("UX Designer", 4242), seen("Recruiter", 5001), seen("HR Partner", 5001), seen(india.title, 5002, { location: "Remote - India", remote: true }));
+    expect(some).toMatchObject({ inserted: 1 });
+    expect(some.jobs.map((j) => j.title).sort()).toEqual(["Designer", india.title, "Recruiter"].sort());
+    expect(await send(seen("Something else", 5002), seen("Talent Partner", 5001))).toMatchObject({ inserted: 0 });
+  });
+
+  it("what somebody typed in only makes way for that very job", async () => {
+    const user = await seeker();
+    const add = async (o: object) => (await user.agent.post("/api/jobs/import").send({ title: "Designer", company: "Stayly", location: "Pune", description: "Figma", ...o }).expect(201)).body.jobs[0].id as string;
+    const [profile, thread] = ["https://www.ycombinator.com/companies/stayly", "https://news.ycombinator.com/item?id=77001"];
+    const typed = [await add({ url: profile }), await add({ title: "Data Analyst", url: thread })];
+    // "We're hiring" isn't a job, and one comment can be about several
+    const hiring = posting("stayly", { source: "yc", externalId: "yc:77", url: profile, title: "Stayly is hiring", isHiringPost: true });
+    const comment = posting("stayly", { source: "hn", externalId: "hn:77001", url: thread, title: "Backend Engineer" });
+    for (const inserted of [2, 0]) expect(await ingestJobs([hiring, comment])).toMatchObject({ inserted, updatedIds: [] });
+    expect((await Promise.all(typed.map(jobRow))).map((j) => [j.title, j.addedByUserId, j.closedAt])).toEqual([["Designer", user.id, null], ["Data Analyst", user.id, null]]);
+  });
+
+  it("a job of ours that closed last week is worth knowing about, one from last spring isn't", async () => {
+    const own = posting("lately", { location: "Pune" });
+    const { jobIds } = await ingestJobs([own]);
+    const user = await seeker();
+    const add = async (url: string) => (await user.agent.post("/api/jobs/import").send({ title: own.title, company: "Lately", location: "Pune", url, description: "React" }).expect(201)).body.jobs[0].id as string;
+    const closed = (days: number) => db.update(schema.jobs).set({ closedAt: new Date(Date.now() - days * DAY) }).where(eq(schema.jobs.id, jobIds[0]));
+    await closed(7);
+    expect(await add("https://www.linkedin.com/jobs/view/88001")).toBe(jobIds[0]);
+    await closed(200);
+    const found = await add("https://www.linkedin.com/jobs/view/88002");
+    expect(found).not.toBe(jobIds[0]);
+    expect(await jobRow(found)).toMatchObject({ addedByUserId: user.id, closedAt: null });
+    expect((await jobRow(jobIds[0])).closedAt).not.toBeNull();
+  });
+
+  it("takes a link of any length, and knows it again", async () => {
+    const user = await seeker();
+    const add = async (o: object) => (await user.agent.post("/api/jobs/import").send({ title: "Designer", company: "Longly", description: "Figma", ...o }).expect(201)).body.jobs[0].id as string;
+    // Every "é" takes six characters in an address
+    const url = `https://longly.dev/careers/${"é".repeat(1900)}`;
+    const first = await add({ url });
+    expect((await jobRow(first)).url).toHaveLength(27 + 1900 * 6);
+    expect(await add({ url })).toBe(first);
+    expect(await add({ url, title: "Data Analyst" })).not.toBe(first);
+  });
+
+  it("a company is where most of its jobs are, not where the first one is", async () => {
+    const at = (location: string, i: number) => posting("officely", { title: `Engineer ${i}`, location });
+    await ingestJobs(["Singapore", "New York, NY", "Remote - Germany", "New York, NY; London, UK", "San Francisco, CA", "New York, NY", "Tokyo, Japan"].map(at));
+    const { companyId } = (await jobsAt("Officely"))[0];
+    expect(await companyRow(companyId)).toMatchObject({ location: "New York, NY", timezone: "America/New_York" });
+    // What we already know about a company stays, until its jobs clearly say otherwise
+    await ingestJobs(["Paris, France", "Berlin, Germany", "Berlin, Germany"].map((l, i) => at(l, i + 20)));
+    expect(await companyRow(companyId)).toMatchObject({ location: "New York, NY", timezone: "America/New_York" });
+    await db.update(schema.companies).set({ location: "Singapore", timezone: "Asia/Singapore" }).where(eq(schema.companies.id, companyId!));
+    await ingestJobs(["Singapore", "New York, NY", "Boston, MA", "New York, NY", "San Francisco, CA"].map((l, i) => at(l, i + 40)));
+    expect(await companyRow(companyId)).toMatchObject({ location: "New York, NY", timezone: "America/New_York" });
+    // "Remote (Europe)" says when people there work, but not where the company is
+    await ingestJobs([posting("nowherely", { location: "Remote (Europe)", remote: true })]);
+    expect(await companyRow((await jobsAt("Nowherely"))[0].companyId)).toMatchObject({ location: null, timezone: "Europe/Berlin" });
+  });
+});
+
 describe("is it still open?", () => {
   it("whatever left the company's page is closed, and an empty or broken page closes nothing", async () => {
     const [stays, goes] = [posting("pagebot", { title: "Backend Engineer" }), posting("pagebot", { title: "Data Engineer" })];
@@ -270,6 +573,29 @@ describe("is it still open?", () => {
     expect((await jobRow(row.id)).closedAt).toBeNull();
   });
 
+  it("twenty jobs at one company are one question, and a posting that's only handed out by link counts as open", async () => {
+    const all = Array.from({ length: 5 }, (_, i) => posting("askonce", { title: `Engineer ${i}` }));
+    const { jobIds } = await ingestJobs(all);
+    web.page("https://boards-api.greenhouse.io/v1/boards/askonce/jobs", { jobs: all.slice(1).map((j) => ({ id: Number(j.externalId.split(":")[2]) })) });
+    web.asked = [];
+    const states = [];
+    for (const id of jobIds) states.push(await recheckJob(await jobRow(id)));
+    expect(states).toEqual(["closed", "open", "open", "open", "open"]);
+    // The list, and the one that isn't on it
+    expect(web.asked).toEqual(["https://boards-api.greenhouse.io/v1/boards/askonce/jobs", `https://boards-api.greenhouse.io/v1/boards/askonce/jobs/${all[0].externalId.split(":")[2]}`]);
+
+    const user = await seeker();
+    const [shown, handed] = ["11111111-2222-4333-8444-555555555555", "99999999-2222-4333-8444-555555555555"];
+    const ashby = (id: string, isListed: boolean) => ({ id, title: `Engineer ${id[0]}`, jobUrl: `https://jobs.ashbyhq.com/handly/${id}`, isListed, location: "Pune", descriptionPlain: WORK });
+    web.page("https://api.ashbyhq.com/posting-api/job-board/handly?includeCompensation=true", { jobs: [ashby(shown, true), ashby(handed, false)] });
+    const { body } = await user.agent.post("/api/jobs/import").send({ title: "Engineer 9", company: "Handly", url: `https://jobs.ashbyhq.com/handly/${handed}` }).expect(201);
+    await user.agent.post("/api/jobs/track-careers-page").send({ url: "https://jobs.ashbyhq.com/handly" }).expect(200);
+    await closeMissing("ashby", "handly", [`ashby:handly:${shown}`]);
+    expect(await jobRow(body.jobs[0].id)).toMatchObject({ closedAt: null, addedByUserId: user.id });
+    expect(await recheckJob(await jobRow(body.jobs[0].id))).toBe("open");
+    expect((await jobsAt("Handly")).filter((j) => !j.addedByUserId).map((j) => j.title)).toEqual(["Engineer 1"]);
+  });
+
   it("reads what an ordinary job page says", async () => {
     const at = (text: string) => {
       web.page("https://careers.saltbox.dev/7", `<html><body><h1>Backend Engineer</h1><p>${text}</p></body></html>`);
@@ -306,6 +632,47 @@ describe("is it still open?", () => {
     const { jobIds } = await ingestJobs([own]);
     const res = await user.agent.post(`/api/jobs/${jobIds[0]}/check`);
     expect(res.body).toMatchObject({ state: "closed", job: { id: jobIds[0] }, ghost: { level: "closed" } });
+  });
+});
+
+describe("the search for jobs", () => {
+  /** As if no source had been read and no task had run. */
+  const fromScratch = () => db.update(schema.platformSettings).set({ value: {} }).where(inArray(schema.platformSettings.key, ["read", "heartbeat"]));
+  const REMOTIVE = "https://remotive.com/api/remote-jobs?limit=150";
+
+  it("reads Remotive four times a day at most, whoever asks", async () => {
+    await fromScratch();
+    web.page(REMOTIVE, { jobs: [{ id: 990_001, url: "https://remotive.com/remote-jobs/software-dev/engineer-990001", title: "Remote Engineer", company_name: "Farfield", description: WORK, candidate_required_location: "Worldwide" }] });
+    expect((await runDiscovery(["remotive"])).report).toEqual({ remotive: { ok: true, count: 1 } });
+    expect((await runDiscovery(["remotive"])).report).toEqual({});
+    expect(web.asked.filter((u) => u === REMOTIVE)).toHaveLength(1);
+    await db.update(schema.platformSettings).set({ value: { remotive: new Date(Date.now() - 6 * HOUR).toISOString() } }).where(eq(schema.platformSettings.key, "read"));
+    expect((await runDiscovery(["remotive"])).report).toEqual({ remotive: { ok: true, count: 1 } });
+  });
+
+  it("says which sources gave no answer: down, moved, or suddenly empty", async () => {
+    web.page("https://remoteok.com/api", [{ legal: "Please link back" }]);
+    web.page("https://yc-oss.github.io/api/companies/hiring.json", []);
+    web.page("https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=5", { hits: [{ objectID: "1", title: "Ask HN: Freelancer? Seeking freelancer?" }] });
+    web.page("https://techcrunch.com/category/venture/feed/", `<rss><channel><item><title>Orbitly raises $5M seed round</title><link>https://techcrunch.com/orbitly</link></item></channel></rss>`);
+    web.page("https://inc42.com/buzz/feed/", "<rss><channel><title>Inc42</title></channel></rss>");
+    const { failed, report, funding } = await runDiscovery(["remoteok", "yc", "hn", "x", "funding"]);
+    expect(failed).toEqual(["hn", "inc42.com", "news.crunchbase.com", "remoteok", "yc"]);
+    expect(report.x).toEqual({ ok: true, count: 0 }); // there's no key for it
+    expect(report["techcrunch.com"]).toEqual({ ok: true, count: 1 });
+    expect(funding).toBe(1);
+  });
+
+  it("a new server looks for jobs right away, and two people asking at once start one search", async () => {
+    await fromScratch();
+    expect(await searchIsDue()).toBe(true);
+    const [one, two] = await Promise.all([searchEverywhere(), searchEverywhere()]);
+    expect(one).toBe(two);
+    await runTask("discovery");
+    expect(await searchIsDue()).toBe(false);
+    expect(await searchIsDue(after(new Date(), 7 * HOUR))).toBe(true);
+    const [notes] = await db.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, "heartbeat"));
+    expect((notes.value as Record<string, { ok: boolean; note?: string }>).discovery).toMatchObject({ ok: true, note: expect.stringMatching(/^No answer from .*greenhouse:/) });
   });
 });
 
@@ -352,6 +719,31 @@ describe("jobs somebody can really get", () => {
     expect(JSON.stringify(preview.body)).toContain(jobIds[0]);
     expect(JSON.stringify(preview.body)).not.toContain(jobIds[1]);
     expect((await user.agent.get("/api/campaigns")).body.items).toEqual([]); // looking doesn't leave a campaign behind
+  });
+
+  it("a remote job that only names offices elsewhere stays on the list, with a note to check first", async () => {
+    const user = await seeker({ workCountries: ["IN"] });
+    const { jobIds } = await ingestJobs([posting("lanternly", { location: "Remote; New York, NY; Austin, TX", remote: true, workMode: "remote" })]);
+    await scoreJobsForUser(user.id, jobIds);
+    const at = async () => (await user.agent.get(`/api/jobs/${jobIds[0]}`)).body.match;
+    expect(await at()).toMatchObject({ eligible: true, headsUp: "Remote, but they only name places in the US. Check that they hire in India." });
+    expect((await listed(user, jobIds))[0].match.headsUp).toContain("Check that they hire in India");
+    ai.answer = (task) => (task === "match" ? { score: 70, reasons: ["Your React work fits"], concerns: ["No on-call experience"] } : null);
+    const { concerns } = (await user.agent.post(`/api/jobs/${jobIds[0]}/ai-match`)).body;
+    expect(concerns).toEqual([expect.stringContaining("only name places in the US"), "No on-call experience"]);
+    // Somebody who can work there has nothing to check
+    await user.agent.put("/api/profile").send({ preferences: { workCountries: ["IN", "US"], cities: ["Bengaluru"], workModes: [] } });
+    expect(await at()).toMatchObject({ eligible: true, headsUp: null });
+  });
+
+  it("the filter by source also finds a job that we show with a link from elsewhere", async () => {
+    const user = await seeker();
+    const own = posting("twicethere");
+    const { jobIds } = await ingestJobs([own]);
+    await ingestJobs([{ ...own, source: "remoteok", externalId: "remoteok:twicethere", url: "https://remoteok.com/remote-jobs/twicethere" }]);
+    await scoreJobsForUser(user.id, jobIds);
+    const by = async (source: string) => (await listed(user, jobIds, `/api/jobs?source=${source}`)).length;
+    expect([await by("greenhouse"), await by("remoteok"), await by("lever")]).toEqual([1, 1, 0]);
   });
 
   it("closed jobs and likely scams are out of the list, with a count", async () => {

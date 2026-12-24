@@ -1,14 +1,15 @@
 "use client";
 
-import { ArrowLeft, Bookmark, BookmarkCheck, Check, ExternalLink, OctagonAlert, Sparkles, Users } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkCheck, Check, ExternalLink, Info, OctagonAlert, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
+import { payText } from "shared";
 import { PeopleYouKnow } from "@/app/components/companies/PeopleYouKnow";
 import { ProofCard } from "@/app/components/companies/ProofCard";
 import { Badge, Button, Card, CardHeader, Empty, ErrorNote, LinkButton, Loading, Note, PageHeader, Score } from "@/app/components/common";
 import { ApplyCard } from "@/app/components/jobs/ApplyCard";
 import { GhostCard } from "@/app/components/jobs/GhostCard";
-import { salary, SOURCE_LABEL } from "@/app/components/jobs/JobCard";
+import { SOURCE_LABEL } from "@/app/components/jobs/JobCard";
 import { ContactRow } from "@/app/components/outreach/ContactRow";
 import { buttonVariants } from "@/app/components/ui/button";
 import { useAction } from "@/app/hooks/useAction";
@@ -27,7 +28,7 @@ interface Opinion {
 /** The yearly amount, when the post gives it by the hour or month. */
 function yearly({ job, yearlyPay }: Detail) {
   if (!yearlyPay || !job.salaryPeriod || job.salaryPeriod === "year") return null;
-  return salary({ salaryMin: yearlyPay.min, salaryMax: yearlyPay.max, currency: yearlyPay.currency, salaryPeriod: "year" });
+  return payText({ salaryMin: yearlyPay.min, salaryMax: yearlyPay.max, currency: yearlyPay.currency, salaryPeriod: "year" });
 }
 
 export default function JobPage({ params }: { params: Promise<{ id: string }> }) {
@@ -40,7 +41,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
   if (!data) return <ErrorNote>{error ?? "Not found"}</ErrorNote>;
   const { job, match, company, contacts } = data;
   const saved = match?.status === "saved";
-  const pay = [salary(job), yearly(data) && `about ${yearly(data)}`].filter(Boolean).join(", ");
+  const pay = [payText(job), yearly(data) && `about ${yearly(data)}`].filter(Boolean).join(", ");
 
   return (
     <>
@@ -95,6 +96,11 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
               Settings
             </Link>
             .
+          </Note>
+        )}
+        {match?.eligible && match.headsUp && (
+          <Note icon={<Info />} title="Check this before you apply">
+            {match.headsUp}
           </Note>
         )}
       </div>

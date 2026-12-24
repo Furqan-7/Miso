@@ -375,7 +375,7 @@ describe("is this job real?", () => {
     expect(await check(fresh.id)).toMatchObject({ level: "real", signals: expect.arrayContaining([{ label: "Posted 2 days ago", good: true }, { label: "Still on their hiring page (checked today)", good: true }, { label: "States the pay", good: true }]) });
     const bad = await check(stale.id);
     expect(bad.level).toBe("ghost");
-    expect(bad.signals.map((s: { label: string }) => s.label)).toEqual(expect.arrayContaining(["Posted 7 months ago", "Posted again 3 times after it was taken down", "Reads like a standing ad for future openings"]));
+    expect(bad.signals.map((s: { label: string }) => s.label)).toEqual(expect.arrayContaining(["Posted 7 months ago", "Posted again 3 times since we first saw it", "Reads like a standing ad for future openings"]));
     await scoreJobsForUser(user.id, [fresh.id, stale.id]);
     const list = (await user.agent.get(`/api/jobs?q=${encodeURIComponent(company.name)}`)).body.items as { id: string; ghost: { level: string } }[];
     expect(Object.fromEntries(list.map((j) => [j.id, j.ghost.level]))).toEqual({ [fresh.id]: "real", [stale.id]: "ghost" });
