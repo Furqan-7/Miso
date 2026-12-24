@@ -285,7 +285,7 @@ describe("campaigns and sequences", () => {
     const c = await agent.post("/api/campaigns").send(wish);
     expect(c.status).toBe(201);
     ids.campaign = c.body.campaign.id;
-    const preview = await agent.get(`/api/campaigns/${ids.campaign}/preview`);
+    const preview = await agent.post("/api/campaigns/preview").send(wish);
     expect(preview.body.count).toBeGreaterThan(1);
     const launch = await agent.post(`/api/campaigns/${ids.campaign}/launch`).send({});
     expect(launch.status).toBe(202);

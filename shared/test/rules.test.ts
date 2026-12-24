@@ -309,6 +309,7 @@ describe("send gate", () => {
     emailPublished: false,
     jobElsewhere: false,
     jobClosed: null,
+    jobUnconfirmed: null,
     troublingNews: null,
     evidence: [],
     allowedLinks: ["https://github.com/ashav"],
@@ -323,6 +324,11 @@ describe("send gate", () => {
   it("lets a good email through", () => {
     expect(codes({})).toEqual([]);
     expect(gateChecklist(good).every((l) => l.ok)).toBe(true);
+  });
+  it("says so when nobody could confirm the job is still open, without holding the email", () => {
+    const x = { ...good, jobUnconfirmed: "We couldn't confirm it on their own page." };
+    expect(checkSend(x)).toEqual([]);
+    expect(gateChecklist(x).find((l) => l.label === "Job still open")).toEqual({ label: "Job still open", ok: true, note: x.jobUnconfirmed });
   });
   it.each([
     ["opt-out", { optedOut: "They asked not to be emailed." }, "opted_out:stop"],
@@ -407,9 +413,12 @@ describe("news", () => {
 describe("real or ghost job", () => {
   const now = new Date("2026-12-23T00:00:00Z");
   const ago = (n: number) => new Date(now.getTime() - n * 86400000);
-  const base = { title: "Frontend Engineer", description: "Build our Next.js dashboard with TypeScript and PostgreSQL. ".repeat(8), firstSeenAt: ago(3), postedAt: ago(3), onCompanyBoard: true, checkedAt: ago(0), repostCount: 0, salaryKnown: true, now };
+  const base = { title: "Frontend Engineer", description: "Build our Next.js dashboard with TypeScript and PostgreSQL. ".repeat(8), firstSeenAt: ago(3), postedAt: ago(3), onCompanyBoard: true, seenOpenAt: ago(0), repostCount: 0, salaryKnown: true, now };
   it("explains its verdict", () => {
     expect(checkGhost(base)).toMatchObject({ level: "real" });
+    expect(checkGhost(base).signals).toContainEqual({ label: "Still on their hiring page (checked today)", good: true });
+    // Their page hasn't answered since last week: that isn't a yes
+    for (const seenOpenAt of [ago(7), null]) expect(checkGhost({ ...base, seenOpenAt }).signals.map((s) => s.label).join()).not.toMatch(/still on/i);
     expect(checkGhost({ ...base, postedAt: ago(100), repostCount: 2, onCompanyBoard: false }).level).toBe("ghost");
     expect(checkGhost({ ...base, postedAt: ago(45), onCompanyBoard: false }).level).toBe("unsure");
     expect(checkGhost({ ...base, closedAt: ago(1) })).toMatchObject({ level: "closed", summary: "This job is closed." });

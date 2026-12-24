@@ -70,7 +70,7 @@ export async function deleteCampaign(user: User, id: string): Promise<{ cancelle
 }
 
 /** Which jobs this campaign is about, best match first. */
-export async function campaignTargets(user: User, campaign: Campaign) {
+export async function campaignTargets(user: User, campaign: Pick<Campaign, "filters">) {
   const f = campaign.filters;
   const columns = { job: schema.jobs, match: schema.jobMatches, company: schema.companies };
   if (f.jobIds?.length) {

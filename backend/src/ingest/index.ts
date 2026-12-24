@@ -144,6 +144,7 @@ export async function ingestJobs(raw: RawJob[], now = new Date()): Promise<Inges
           isHiringPost: Boolean(r.isHiringPost),
           lastSeenAt: now,
           checkedAt: isWholeBoard(r.source) ? now : null,
+          openAt: isWholeBoard(r.source) ? now : null,
           ...factsOf(r),
         })
         .onConflictDoNothing()
@@ -155,7 +156,7 @@ export async function ingestJobs(raw: RawJob[], now = new Date()): Promise<Inges
       }
     }
     if (seen.anywhere.size) await db.update(schema.jobs).set({ lastSeenAt: now }).where(inArray(schema.jobs.id, [...seen.anywhere]));
-    if (seen.onBoard.size) await db.update(schema.jobs).set({ checkedAt: now }).where(inArray(schema.jobs.id, [...seen.onBoard]));
+    if (seen.onBoard.size) await db.update(schema.jobs).set({ checkedAt: now, openAt: now }).where(inArray(schema.jobs.id, [...seen.onBoard]));
   }
   return result;
 }

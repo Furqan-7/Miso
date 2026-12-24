@@ -82,10 +82,6 @@ export interface ContextOptions {
   received?: string;
 }
 
-/**
- * Everything we know about both sides, checked so that whatever the writer picks from it is true. With
- * a company instead of a contact it's for nobody in particular, like a cover letter.
- */
 /** What we write to somebody can only be about a job at their own company. */
 export async function jobAtCompany(jobId: string, companyId: string) {
   const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
@@ -94,6 +90,10 @@ export async function jobAtCompany(jobId: string, companyId: string) {
   return job;
 }
 
+/**
+ * Everything we know about both sides, checked so that whatever the writer picks from it is true. With
+ * a company instead of a contact it's for nobody in particular, like a cover letter.
+ */
 export async function loadEmailContext(userId: string, to: string | { companyId: string }, opts: ContextOptions): Promise<LoadedContext> {
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
   const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, userId));

@@ -176,9 +176,13 @@ describe("is it still open?", () => {
     expect(await recheckJob(row)).toBe("unknown");
     web.page(at, "busy", 503);
     expect(await recheckJob(row)).toBe("unknown");
-    expect((await jobRow(row.id)).closedAt).toBeNull();
+    const silent = await jobRow(row.id);
+    expect(silent.closedAt).toBeNull();
+    // We tried just now, but nobody said it's open just now
+    expect(silent.checkedAt!.getTime()).toBeGreaterThan(silent.openAt!.getTime());
     web.page(at, { id: 1 });
     expect(await recheckJob(row)).toBe("open");
+    expect((await jobRow(row.id)).openAt!.getTime()).toBeGreaterThan(silent.openAt!.getTime());
     web.pages.delete(at); // 404
     expect(await recheckJob(row)).toBe("closed");
     expect((await jobRow(row.id)).closedAt).not.toBeNull();
@@ -265,12 +269,11 @@ describe("jobs somebody can really get", () => {
     expect(put.match).toMatchObject({ eligible: false, ineligibleReason: expect.stringMatching(/US|United States/) });
     expect(put.match.score).toBeLessThan(all.items.find((j: { id: string }) => j.id === jobIds[0]).match.score);
     expect(all.hidden.ineligible).toBe(0);
-    const { body, status } = await user.agent.post("/api/campaigns").send({ name: "Everything", mode: "approval", filters: {} });
-    expect(status, JSON.stringify(body)).toBe(201);
-    const preview = await user.agent.get(`/api/campaigns/${body.campaign.id}/preview`);
-    expect(preview.status).toBe(200);
+    const preview = await user.agent.post("/api/campaigns/preview").send({ filters: {} });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     expect(JSON.stringify(preview.body)).toContain(jobIds[0]);
     expect(JSON.stringify(preview.body)).not.toContain(jobIds[1]);
+    expect((await user.agent.get("/api/campaigns")).body.items).toEqual([]); // looking doesn't leave a campaign behind
   });
 
   it("closed jobs and likely scams are out of the list, with a count", async () => {

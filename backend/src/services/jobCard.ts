@@ -17,7 +17,7 @@ export function ghostCheck(job: Job, company: Company | null | undefined, now = 
     description: job.description,
     postedAt: job.postedAt,
     firstSeenAt: job.createdAt,
-    checkedAt: job.checkedAt,
+    seenOpenAt: job.openAt,
     closedAt: job.closedAt,
     onCompanyBoard: atsRef(job) !== null,
     repostCount: job.repostCount,

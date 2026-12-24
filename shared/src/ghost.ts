@@ -5,7 +5,8 @@ export interface GhostInput {
   description: string;
   postedAt?: Date | null;
   firstSeenAt: Date;
-  checkedAt?: Date | null;
+  /** The last time their own page confirmed it. */
+  seenOpenAt?: Date | null;
   closedAt?: Date | null;
   /** Found on the company's own hiring page the last time we looked. */
   onCompanyBoard: boolean;
@@ -50,7 +51,7 @@ export function checkGhost(j: GhostInput): GhostCheck {
   const when = `${j.postedAt ? "Posted" : "First seen"} ${ageLabel(age)}`;
   add(when, age <= 14 ? 15 : age <= 30 ? 5 : age <= 60 ? -10 : age <= 120 ? -25 : -40);
 
-  if (j.onCompanyBoard && j.checkedAt && days(now, j.checkedAt) <= 3) add(`Still on their hiring page (checked ${ageLabel(days(now, j.checkedAt))})`, 15);
+  if (j.onCompanyBoard && j.seenOpenAt && days(now, j.seenOpenAt) <= 3) add(`Still on their hiring page (checked ${ageLabel(days(now, j.seenOpenAt))})`, 15);
   else if (!j.onCompanyBoard) add("We can't check this one on the company's own hiring page", -5);
 
   if (j.repostCount > 0) add(`Posted again ${j.repostCount === 1 ? "once" : `${j.repostCount} times`} after it was taken down`, -Math.min(25, 12 * j.repostCount));

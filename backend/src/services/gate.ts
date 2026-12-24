@@ -162,7 +162,7 @@ export async function gateInput(msg: Message, opts: GateOptions): Promise<GateIn
   const [app] = msg.applicationId ? await q.select().from(schema.applications).where(eq(schema.applications.id, msg.applicationId)) : [];
   const companyId = contact?.companyId ?? app?.companyId;
   const [company] = companyId ? await q.select().from(schema.companies).where(eq(schema.companies.id, companyId)) : [];
-  const [job] = app?.jobId ? await q.select({ title: schema.jobs.title, closedAt: schema.jobs.closedAt, companyId: schema.jobs.companyId }).from(schema.jobs).where(eq(schema.jobs.id, app.jobId)) : [];
+  const [job] = app?.jobId ? await q.select({ title: schema.jobs.title, closedAt: schema.jobs.closedAt, openAt: schema.jobs.openAt, companyId: schema.jobs.companyId }).from(schema.jobs).where(eq(schema.jobs.id, app.jobId)) : [];
   const [campaign] = msg.campaignId ? await q.select({ mode: schema.campaigns.mode }).from(schema.campaigns).where(eq(schema.campaigns.id, msg.campaignId)) : [];
   const sameAddress = contact?.email?.toLowerCase() === to;
   const reply = msg.kind === "reply";
@@ -205,6 +205,7 @@ export async function gateInput(msg: Message, opts: GateOptions): Promise<GateIn
     emailPublished: sameAddress && contact!.emailSource === "published",
     jobElsewhere: Boolean(job?.companyId && companyId && job.companyId !== companyId),
     jobClosed: job?.closedAt ? `The job post for ${job.title} was taken down (we noticed on ${job.closedAt.toISOString().slice(0, 10)}).` : null,
+    jobUnconfirmed: !job || job.closedAt || (job.openAt && now.getTime() - job.openAt.getTime() < 3 * DAY) ? null : job.openAt ? `Their page last confirmed it on ${job.openAt.toISOString().slice(0, 10)}.` : "We couldn't confirm it on their own page.",
     troublingNews: company ? badMoment(company, now) : null,
     evidence: news.length ? news : facts.evidence,
     allowedLinks: facts.links,

@@ -490,7 +490,6 @@ describe("nobody gets at somebody else's things", () => {
     "GET /campaigns/:id": { of: ["campaign"] },
     "PATCH /campaigns/:id": { of: ["campaign"], body: { name: "Not yours" } },
     "DELETE /campaigns/:id": { of: ["campaign"] },
-    "GET /campaigns/:id/preview": { of: ["campaign"] },
     "POST /campaigns/:id/launch": { of: ["campaign"], body: {} },
     "POST /contacts/:id/posts": { of: ["contact"] },
     "PATCH /contacts/:id": { of: ["contact"], body: { name: "Somebody Else" } },

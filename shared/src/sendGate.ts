@@ -59,6 +59,8 @@ export interface GateInput {
   /** The job this email is about turned out to be at another company. */
   jobElsewhere: boolean;
   jobClosed: string | null;
+  /** We haven't been able to see lately that the job is open. Worth saying, not worth holding the email for. */
+  jobUnconfirmed: string | null;
   troublingNews: string | null;
   evidence: SentenceCheck[];
   allowedLinks: string[];
@@ -159,10 +161,10 @@ export interface CheckLine {
   note?: string;
 }
 
-const LINES: { label: string; codes: GateCode[]; when?: (i: GateInput) => boolean }[] = [
+const LINES: { label: string; codes: GateCode[]; when?: (i: GateInput) => boolean; note?: (i: GateInput) => string | null }[] = [
   { label: "Right person", codes: ["wrong_person", "no_recipient"] },
   { label: "Right company", codes: ["wrong_company"], when: (i) => i.kind !== "reply" && Boolean(i.companyName) },
-  { label: "Job still open", codes: ["job_closed", "bad_news"], when: (i) => i.kind !== "reply" },
+  { label: "Job still open", codes: ["job_closed", "bad_news"], when: (i) => i.kind !== "reply", note: (i) => i.jobUnconfirmed },
   { label: "Address checked", codes: ["bad_address", "address_unverified"] },
   { label: "No reply yet", codes: ["already_replied"], when: (i) => i.kind !== "reply" },
   { label: "Not on a do-not-contact list", codes: ["opted_out"] },
@@ -177,7 +179,7 @@ const LINES: { label: string; codes: GateCode[]; when?: (i: GateInput) => boolea
 export function gateChecklist(i: GateInput, issues: GateIssue[] = checkSend(i)): CheckLine[] {
   return LINES.filter((l) => l.when?.(i) ?? true).map((l) => {
     const issue = issues.find((x) => l.codes.includes(x.code));
-    const said = !issue && i.confirmed.some((c) => l.codes.includes(c));
-    return { label: l.label, ok: !issue, ...(issue ? { note: issue.message } : said ? { note: "You confirmed this" } : {}) };
+    const note = issue ? issue.message : i.confirmed.some((c) => l.codes.includes(c)) ? "You confirmed this" : l.note?.(i);
+    return { label: l.label, ok: !issue, ...(note ? { note } : {}) };
   });
 }

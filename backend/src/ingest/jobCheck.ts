@@ -83,7 +83,7 @@ export async function recheckJob(job: Job, now = new Date()): Promise<JobState> 
   const state = await checkJob(job);
   await db
     .update(schema.jobs)
-    .set({ checkedAt: now, ...(state === "closed" ? { closedAt: job.closedAt ?? now } : state === "open" ? { closedAt: null, lastSeenAt: now } : {}) })
+    .set({ checkedAt: now, ...(state === "closed" ? { closedAt: job.closedAt ?? now } : state === "open" ? { closedAt: null, lastSeenAt: now, openAt: now } : {}) })
     .where(eq(schema.jobs.id, job.id));
   return state;
 }

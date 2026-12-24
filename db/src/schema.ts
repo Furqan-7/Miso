@@ -179,6 +179,8 @@ export const jobs = pgTable(
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     /** Last time we asked the source if it's still open. */
     checkedAt: timestamp("checked_at", { withTimezone: true }),
+    /** Last time the source said yes. Older than checkedAt when their site didn't answer. */
+    openAt: timestamp("open_at", { withTimezone: true }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     repostCount: integer("repost_count").notNull().default(0),
     createdAt: createdAt(),

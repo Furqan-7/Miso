@@ -52,7 +52,7 @@ outreachRouter.get("/messages/:id", async (req, res) => {
   const [company] = contact ? await db.select().from(schema.companies).where(eq(schema.companies.id, contact.companyId)) : [];
   const [job] = m.applicationId
     ? await db
-        .select({ id: schema.jobs.id, title: schema.jobs.title, url: schema.jobs.url, checkedAt: schema.jobs.checkedAt, closedAt: schema.jobs.closedAt })
+        .select({ id: schema.jobs.id, title: schema.jobs.title, url: schema.jobs.url, closedAt: schema.jobs.closedAt })
         .from(schema.applications)
         .innerJoin(schema.jobs, eq(schema.applications.jobId, schema.jobs.id))
         .where(eq(schema.applications.id, m.applicationId))
@@ -237,10 +237,9 @@ campaignsRouter.get("/:id", async (req, res) => {
   res.json({ campaign, messages: messages.map((m) => ({ ...m.message, contact: m.contact, company: m.company })) });
 });
 
-campaignsRouter.get("/:id/preview", async (req, res) => {
-  const user = me(req);
-  const campaign = await ownCampaign(user.id, req.params.id);
-  const targets = await campaignTargets(user, campaign);
+/** Which jobs a campaign with these filters would be about, before there is one. */
+campaignsRouter.post("/preview", async (req, res) => {
+  const targets = await campaignTargets(me(req), CampaignBody.pick({ filters: true }).parse(req.body));
   res.json({ count: targets.length, companies: [...new Set(targets.map((t) => t.company.name))].slice(0, 50), items: targets.slice(0, 50).map((t) => ({ job: t.job, company: t.company, score: t.match?.score })) });
 });
 
