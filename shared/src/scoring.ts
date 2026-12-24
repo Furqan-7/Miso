@@ -1,5 +1,6 @@
+import { checkEligibility, cityMatches, detectWorkMode } from "./location";
 import { extractSkills, normalizeSkills, RELATED_SKILLS } from "./skills";
-import type { EmploymentType, JobForMatching, MatchResult, ProfileForMatching, TargetRole, WorkMode } from "./types";
+import type { EmploymentType, JobForMatching, MatchResult, PayPeriod, ProfileForMatching, TargetRole } from "./types";
 
 const ROLE_KEYWORDS: Record<TargetRole, RegExp> = {
   sde: /\b(software (development )?engineer|sde|swe|software developer|developer|programmer)\b/i,
@@ -26,11 +27,19 @@ export function detectEmploymentType(text: string): EmploymentType | null {
   return null;
 }
 
-export function detectWorkMode(text: string): WorkMode | null {
-  if (/\bhybrid\b/i.test(text)) return "hybrid";
-  if (/\b(remote|work from home|wfh|anywhere|distributed)\b/i.test(text)) return "remote";
-  if (/\b(on[- ]?site|in[- ]office|in office)\b/i.test(text)) return "onsite";
+const PER_YEAR: Record<PayPeriod, number> = { hour: 2080, day: 260, week: 52, month: 12, year: 1 };
+
+/** Best reading of a pay figure when the posting doesn't say per what. Null when it could be either. */
+export function inferPayPeriod(amount: number, currency?: string | null): PayPeriod | null {
+  if (currency === "INR") return amount >= 300_000 ? "year" : amount >= 3_000 && amount < 150_000 ? "month" : null;
+  if (currency && ["USD", "EUR", "GBP", "CAD", "AUD", "SGD"].includes(currency)) return amount >= 20_000 ? "year" : amount >= 1_000 && amount <= 12_000 ? "month" : amount <= 250 ? "hour" : null;
   return null;
+}
+
+/** Yearly value, so ₹40,000/month and ₹4,80,000/year compare as equal. Null when the period is unknown. */
+export function annualPay(amount: number, period: PayPeriod | null | undefined, currency?: string | null): number | null {
+  const p = period ?? inferPayPeriod(amount, currency);
+  return p ? amount * PER_YEAR[p] : null;
 }
 
 /** Years-of-experience requirement, e.g. "3+ years", "2-4 years of experience". */
@@ -124,7 +133,7 @@ export function scoreJob(profile: ProfileForMatching, job: JobForMatching): Matc
     } else loc = 1;
   }
   if (mode !== "remote" && prefs.cities.length && job.location) {
-    const cityHit = prefs.cities.some((c) => job.location!.toLowerCase().includes(c.toLowerCase()));
+    const cityHit = prefs.cities.some((c) => cityMatches(c, job.location!));
     if (cityHit) { loc = 10; reasons.push(`Located in ${job.location}`); }
     else if (mode === "onsite" || mode === "hybrid") loc = Math.min(loc, 2);
   } else if (mode === "remote" && prefs.workModes.includes("remote")) {
@@ -138,13 +147,15 @@ export function scoreJob(profile: ProfileForMatching, job: JobForMatching): Matc
   if (prefs.employmentTypes.length && et) etScore = prefs.employmentTypes.includes(et) ? 5 : 0;
   breakdown.employmentType = etScore;
 
-  // ---- Compensation (5)
+  // ---- Compensation (5): only like with like (same currency, both turned into yearly pay)
   let comp = 3;
-  const want = prefs.expectedComp?.min;
-  const offered = job.salaryMax ?? job.salaryMin;
-  if (want && offered && (!job.currency || !prefs.expectedComp?.currency || job.currency === prefs.expectedComp.currency)) {
+  const sameCurrency = Boolean(job.currency && job.currency === prefs.expectedComp?.currency);
+  const want = sameCurrency && prefs.expectedComp?.min ? annualPay(prefs.expectedComp.min, prefs.expectedComp.period, job.currency) : null;
+  const top = job.salaryMax ?? job.salaryMin;
+  const offered = sameCurrency && top ? annualPay(top, job.salaryPeriod, job.currency) : null;
+  if (want && offered) {
     comp = offered >= want ? 5 : offered >= want * 0.8 ? 3 : 0;
-    if (offered >= want) reasons.push("Pay meets your expectation");
+    if (comp !== 3) reasons.push(comp ? "Pay meets your expectation" : "Pays less than you're looking for");
   }
   breakdown.compensation = comp;
 
@@ -160,12 +171,21 @@ export function scoreJob(profile: ProfileForMatching, job: JobForMatching): Matc
 
   if (missing.length && missing.length <= 4) reasons.push(`Gaps: ${humanList(missing.slice(0, 3))}`);
 
+  // ---- Hard filter: a job this person isn't allowed to take can't be a good match
+  const eligible = checkEligibility(prefs, { ...job, workMode: mode });
+  if (!eligible.ok) {
+    total = Math.min(total, 25);
+    reasons.unshift(eligible.reason!);
+  }
+
   return {
     score: Math.round(clamp(total)),
     reasons,
     matchedSkills: matched,
     missingSkills: missing,
     breakdown,
+    eligible: eligible.ok,
+    ...(eligible.reason ? { ineligibleReason: eligible.reason } : {}),
   };
 }
 

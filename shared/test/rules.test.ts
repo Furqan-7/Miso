@@ -1,0 +1,525 @@
+import { describe, expect, it } from "vitest";
+import {
+  abSummary,
+  abWinner,
+  annualPay,
+  applyRewording,
+  autopilotStatus,
+  brakeReason,
+  checkEligibility,
+  checkFacts,
+  checkGhost,
+  checkSend,
+  cityMatches,
+  classifyReplyHeuristic,
+  cleanPersonName,
+  detectScam,
+  effectiveDailyLimit,
+  gateChecklist,
+  greetingMatches,
+  greetingName,
+  isInSendWindow,
+  isReviewSample,
+  isValidEmailAddress,
+  knownTimezone,
+  newsIsAbout,
+  newsTone,
+  nextSendTime,
+  numbersIn,
+  parseConnections,
+  parseReturnDate,
+  pickTimezone,
+  removeSentences,
+  replyScore,
+  sameCompany,
+  sameFacts,
+  scoreJob,
+  splitSentences,
+  tailorResume,
+  templateEmail,
+  TONES,
+  troublingNews,
+  usableNews,
+  type EmailContext,
+  type GateInput,
+  type JobForMatching,
+  type Preferences,
+  type ProfileForMatching,
+} from "shared";
+
+const prefs: Preferences = { workModes: ["remote"], cities: ["Bangalore"], companySizes: [], industries: [], employmentTypes: [] };
+const job = (location: string | null, description = "", extra: Partial<JobForMatching> = {}): JobForMatching => ({ title: "Engineer", company: "Acme", description, location, ...extra });
+
+describe("time zones", () => {
+  const cases: [string, string | null][] = [
+    ["Toronto, ON", "America/Toronto"],
+    ["Toronto, ON, CA", "America/Toronto"],
+    ["Halifax, NS, CA", "America/Halifax"],
+    ["Portland, Maine", "America/New_York"],
+    ["Portland, OR", "America/Los_Angeles"],
+    ["Bend, OR", "America/Los_Angeles"],
+    ["US OR Canada", "America/Winnipeg"],
+    ["London, on-site", "Europe/London"],
+    ["London, ON", "America/Toronto"],
+    ["Paris, TX", "America/Chicago"],
+    ["Raleigh, NC", "America/New_York"],
+    ["Baton Rouge, LA", "America/Chicago"],
+    ["LA", "America/Los_Angeles"],
+    ["Perth", "Australia/Perth"],
+    ["Lahore", "Asia/Karachi"],
+    ["Dhaka", "Asia/Dhaka"],
+    ["Hyderabad, Pakistan", "Asia/Karachi"],
+    ["Hyderabad", "Asia/Kolkata"],
+    ["Herzliya, IL", "Asia/Jerusalem"],
+    ["Springfield, IL", "America/Chicago"],
+    ["Remote", null],
+    ["Mars", null],
+    ["", null],
+  ];
+  it.each(cases)("%s → %s", (place, zone) => expect(knownTimezone(place)).toBe(zone));
+
+  it("uses the first zone we really know, and treats UTC as unknown", () => {
+    expect(pickTimezone(null, "UTC", "Asia/Kolkata", "Europe/London")).toBe("Asia/Kolkata");
+    expect(pickTimezone("Not/AZone", "UTC")).toBeNull();
+  });
+
+  it("never picks a time outside the window, in any zone, from any starting point", () => {
+    const win = { startHour: 9, endHour: 17, weekdaysOnly: true, preferredHour: 10 };
+    for (const tz of ["America/Los_Angeles", "Asia/Kolkata", "Asia/Kathmandu", "Australia/Adelaide", "Pacific/Auckland", "America/Halifax", "Europe/London"]) {
+      for (let h = 0; h < 24 * 21; h += 5) {
+        const from = new Date(Date.UTC(2026, 2, 1) + h * 3600000); // covers both clock changes
+        const at = nextSendTime(tz, from, win, 45, () => 0.999);
+        expect(at.getTime()).toBeGreaterThanOrEqual(from.getTime());
+        expect(isInSendWindow(tz, at, win), `${tz} from ${from.toISOString()} → ${at.toISOString()}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe("who can take a job", () => {
+  const cases: [string | null, string, boolean][] = [
+    ["Remote (USA)", "", false],
+    ["REMOTE (US/EU/India)", "", true],
+    ["Remote", "", true],
+    ["Remote (Worldwide)", "", true],
+    ["Remote", "You must be based in the United States.", false],
+    ["Remote", "You don't need to be based in the US.", true],
+    ["Remote", "Applicants must be authorized to work in the U.S. without sponsorship.", false],
+    ["Remote", "Our customers are based in the US. Contact us to learn more.", true],
+    ["Remote, India only", "", true],
+    ["Bengaluru", "", true],
+    ["Berlin", "We offer visa sponsorship.", false],
+    ["New York, London, Bangalore", "", true],
+    [null, "US citizens only.", false],
+  ];
+  it.each(cases)("%s %s → %s", (loc, desc, ok) => expect(checkEligibility(prefs, job(loc, desc)).ok).toBe(ok));
+
+  it("lets people who would move apply abroad, unless the company refuses to sponsor", () => {
+    const mover = { ...prefs, relocate: true };
+    expect(checkEligibility(mover, job("Berlin")).ok).toBe(true);
+    expect(checkEligibility(mover, job("Berlin", "No visa sponsorship.")).ok).toBe(false);
+    expect(checkEligibility(mover, job("Remote (USA)")).ok).toBe(false);
+  });
+
+  it("uses the countries the user picked over their cities, and never guesses without either", () => {
+    expect(checkEligibility({ ...prefs, workCountries: ["US"] }, job("Remote (USA)")).ok).toBe(true);
+    expect(checkEligibility({ ...prefs, cities: [] }, job("Remote (USA)")).ok).toBe(true);
+  });
+
+  it("caps the score of a job that isn't open to the user and says why", () => {
+    const me: ProfileForMatching = { skills: ["Go", "Kafka", "Kubernetes"], targetRoles: ["backend"], experienceLevel: "experienced", yearsExperience: 6, preferences: prefs, projects: [] };
+    const r = scoreJob(me, job("Remote (USA)", "Go, Kafka and Kubernetes. 5+ years of experience.", { title: "Backend Engineer", remote: true }));
+    expect(r.eligible).toBe(false);
+    expect(r.score).toBeLessThanOrEqual(25);
+    expect(r.reasons[0]).toMatch(/Only open to people in the US/);
+  });
+
+  it("knows both names of a city", () => {
+    expect(cityMatches("Bangalore", "Bengaluru, India")).toBe(true);
+    expect(cityMatches("Pune", "Puneet Labs")).toBe(false);
+  });
+});
+
+describe("pay", () => {
+  it("turns every period into yearly pay before comparing", () => {
+    expect(annualPay(40_000, "month")).toBe(480_000);
+    expect(annualPay(480_000, "year")).toBe(480_000);
+    expect(annualPay(40_000, null, "INR")).toBe(480_000);
+    expect(annualPay(200_000, null, "INR")).toBeNull(); // could be either
+  });
+  it("doesn't call ₹6 lakh a year better than ₹80,000 a month", () => {
+    const me: ProfileForMatching = { skills: [], targetRoles: [], experienceLevel: "fresher", yearsExperience: 0, preferences: { ...prefs, expectedComp: { min: 80_000, currency: "INR", period: "month" } }, projects: [] };
+    const paid = (salaryMax: number, salaryPeriod: "month" | "year") => scoreJob(me, job("Remote", "", { salaryMax, salaryPeriod, currency: "INR" })).breakdown.compensation;
+    expect(paid(600_000, "year")).toBe(0);
+    expect(paid(1_000_000, "year")).toBe(5);
+    expect(paid(80_000, "month")).toBe(5);
+  });
+});
+
+describe("scam check in context", () => {
+  it("doesn't flag a payments company for describing its product", () => {
+    const r = detectScam({
+      title: "Backend Engineer",
+      company: "Acme Pay",
+      description: "You will build deposit and payment products used by banks. Our platform processes security deposits for landlords, crypto payments and gift cards. We let customers transfer money before settlement and message users over WhatsApp. Mobile check deposit is one of our core flows.",
+    });
+    expect(r.level).toBe("low");
+  });
+  it("still flags a deposit asked from the applicant", () => {
+    const r = detectScam({ title: "Intern", company: "X", description: "Selected candidates must pay a refundable security deposit of Rs 2000 before joining. Contact HR on WhatsApp for interview." });
+    expect(r.level).toBe("high");
+  });
+  it("reads 'we never ask for a fee' as the opposite", () => {
+    expect(detectScam({ title: "Intern", company: "X", description: "We never ask for a registration fee. You will work on our website with React and Next.js and learn from experienced engineers over six months in Pune." }).score).toBe(0);
+  });
+});
+
+describe("replies", () => {
+  const cases: [string, string][] = [
+    ["Not interested, please remove me from your list.", "opted_out"],
+    ["Please stop emailing me", "opted_out"],
+    ["STOP", "opted_out"],
+    ["unsubscribe", "opted_out"],
+    ["This is spam. Reported.", "opted_out"],
+    ["Our product lets users unsubscribe easily. Would love to chat!", "interested"],
+    ["Not interested.", "rejected"],
+    ["I'm not interested in this.", "rejected"],
+    ["We don't have time for a call right now.", "rejected"],
+    ["no thanks", "rejected"],
+    ["I'll pass this along to the team.", "other"],
+    ["I can't wait to chat, are you free Thursday?", "interested"],
+    ["No worries, happy to chat. Does Tuesday work?", "interested"],
+    ["We're not hiring but would love to chat in Q1.", "other"], // a yes and a no: don't guess
+    ["Don't send me your CV here, apply on the website please.", "other"],
+    ["Hi,\n\nThanks.\n\nBest,\nSam\nContact: +1 555 123", "other"],
+    ["Great email! We aren't looking for interns, but our head of eng is. Email Priya at priya@acme.io", "referral"],
+  ];
+  it.each(cases)("%s → %s", (body, category) => expect(classifyReplyHeuristic("Re: Intern", body).category).toBe(category));
+
+  it("tells a complaint from a plain no, and spots people who left", () => {
+    expect(classifyReplyHeuristic("Re: x", "Reported as spam").angry).toBe(true);
+    expect(classifyReplyHeuristic("Re: x", "Not interested, please remove me.").angry).toBe(false);
+    expect(classifyReplyHeuristic("Re: x", "Sam no longer works at Acme. Please contact Priya.").leftCompany).toBe(true);
+  });
+
+  it("reads the date someone is back", () => {
+    const now = new Date("2026-12-23T10:00:00Z");
+    expect(parseReturnDate("I am out of the office until Monday", now)?.toISOString().slice(0, 10)).toBe("2026-12-28");
+    expect(parseReturnDate("away until 3 January", now)?.toISOString().slice(0, 10)).toBe("2027-01-03");
+    expect(parseReturnDate("until further notice", now)).toBeNull();
+  });
+});
+
+const ctx: EmailContext = {
+  sender: {
+    name: "Asha Verma",
+    skills: ["TypeScript", "Next.js", "PostgreSQL", "Redis"],
+    experienceLevel: "fresher",
+    yearsExperience: 1.5,
+    projects: [{ name: "ShopSmart", description: "E-commerce storefront with payments, used by 1,200 shoppers", technologies: ["Next.js", "PostgreSQL"] }],
+    experience: [{ company: "Razorpay", title: "Software Engineer Intern", start: "Jan 2025", end: "Jun 2025", description: "Built dashboards in React. Reduced API latency by 30% with Redis caching" }],
+    links: { github: "https://github.com/ashav" },
+  },
+  recipient: { name: "Riya Kapoor", title: "CEO", recentPosts: [{ title: "Why we rebuilt checkout in Next.js" }] },
+  company: { name: "PayNest", product: "checkout for small online stores", techStack: ["Next.js", "Kafka"], recentNews: [{ title: "PayNest raises $12M Series A", url: "https://news.example/1" }] },
+  job: { title: "Frontend Intern", description: "Ship features in our Next.js dashboard." },
+  tone: "casual",
+};
+
+describe("fact check", () => {
+  const status = (s: string, c = ctx) => checkFacts(`Hi Riya,\n\n${s}\n\nThanks,\nAsha`, c)[0];
+  it.each([
+    "I cut API latency by 30% at Razorpay with Redis.",
+    "I built ShopSmart, a storefront with 1.2k shoppers.",
+    "I saw PayNest raised $12M.",
+    "Congrats on the Series A!",
+    "Congratulations on raising a $12M Series A.",
+    "Your Kafka and Next.js stack looks like a great fit.",
+    'Your post "Why we rebuilt checkout in Next.js" stuck with me.',
+  ])("backed: %s", (s) => {
+    const r = status(s);
+    expect(r.problems).toEqual([]);
+    expect(r.status).toBe("backed");
+    expect(r.source).toBeTruthy();
+  });
+  it.each([
+    ["I've used Kafka in production.", /Kafka isn't in your resume/],
+    ["I have 5 years of experience with TypeScript.", /"5" isn't in your resume/],
+    ["I led a team at Google.", /Google/],
+    ["As we discussed last week, this looks great.", /already met/],
+    ["Priya recommended I write to you.", /somebody sent you/],
+    ["I've been following PayNest for years.", /follow or use/],
+    ["I'm free Tuesday at 3pm.", /haven't told us/],
+    ["Congrats on your new office in Berlin.", /Berlin/],
+    ["Thousands of people use my app.", /no source/],
+    ["I won the Smart India Hackathon.", /Hackathon/],
+    ["I managed a budget.", /couldn't find this/],
+    ["I applied through your site today.", /applied/],
+    ['Your post "Scaling to a billion" was great.', /isn't in anything we saved/],
+  ])("not found: %s", (s, why) => {
+    const r = status(s);
+    expect(r.status).toBe("not_found");
+    expect(r.problems.join(" ")).toMatch(why);
+  });
+  it("leaves asks and small talk alone", () => {
+    for (const s of ["Worth a 15-min chat this week?", "I could walk you through ShopSmart in 15 minutes.", "Open to a quick call?"]) expect(status(s)?.status ?? "no_claim").not.toBe("not_found");
+  });
+  it("accepts an introduction or an application only when the user really has one", () => {
+    expect(status("Priya recommended I write to you.", { ...ctx, intro: "Priya" }).status).not.toBe("not_found");
+    expect(status("I applied through your site today.", { ...ctx, applied: true }).status).not.toBe("not_found");
+  });
+  it("numbers and skills inside a name aren't claims about the sender", () => {
+    const odd = { ...ctx, company: { ...ctx.company, name: "Level 3" }, job: { ...ctx.job!, title: "Go Developer 2" } };
+    expect(status("I'd love to join Level 3 as a Go Developer 2.", odd).problems).toEqual([]);
+    expect(status("I have 3 years at Level 3.", odd).problems.join(" ")).toMatch(/"3 years"|"3"/);
+    expect(status("I write Go every day for Level 3.", odd).problems.join(" ")).toMatch(/Go isn't in your resume/);
+  });
+  it("finds nothing wrong with any of our own templates", () => {
+    for (const tone of TONES) {
+      for (const step of [0, 1, 2, 3]) {
+        for (const c of [ctx, { ...ctx, job: undefined }, { ...ctx, recipient: { name: "J. Doe" }, company: { name: "PayNest" } }, { ...ctx, sender: { ...ctx.sender, projects: [] } }]) {
+          const d = templateEmail({ ...c, tone, step });
+          expect(checkFacts(d.body, c).filter((x) => x.status === "not_found"), d.body).toEqual([]);
+          expect(d.body).not.toMatch(/congrat|undefined|been following/i);
+        }
+      }
+    }
+  });
+  it("reads numbers in any spelling and splits sentences safely", () => {
+    expect(numbersIn("30 percent, 10k, $12M, 1,200, 3x, 2.5 lakh").map((n) => n.value)).toEqual(["30%", "10000", "12000000", "1200", "3x", "250000"]);
+    expect(splitSentences("I use Next.js. See v1.2 now! Really? Yes.")).toEqual(["I use Next.js.", "See v1.2 now!", "Really?", "Yes."]);
+    expect(removeSentences("Hi A,\n\nOne. Two. Three.\n\nFour.\n\nBye", ["Two.", "Four."])).toBe("Hi A,\n\nOne. Three.\n\nBye");
+  });
+});
+
+describe("send gate", () => {
+  const good: GateInput = {
+    kind: "cold",
+    subject: "Intern who built ShopSmart",
+    body: "Hi Riya,\n\nI built ShopSmart with Next.js. I'd love to help PayNest. Work: https://github.com/ashav\n\nThanks,\nAsha",
+    toEmail: "riya@paynest.io",
+    approvedBy: "user",
+    autopilotUnlocked: false,
+    textBy: "ai",
+    contactName: "Riya Kapoor",
+    companyName: "PayNest",
+    jobTitle: "Frontend Intern",
+    otherCompanies: ["Tallyhouse"],
+    emailStatus: "valid",
+    emailPublished: false,
+    jobElsewhere: false,
+    jobClosed: null,
+    troublingNews: null,
+    evidence: [],
+    allowedLinks: ["https://github.com/ashav"],
+    optedOut: null,
+    replied: false,
+    lastFirstEmailAt: null,
+    recipientBusy: null,
+    confirmed: [],
+  };
+  const codes = (x: Partial<GateInput>) => checkSend({ ...good, ...x }).map((i) => `${i.code}:${i.action}`);
+
+  it("lets a good email through", () => {
+    expect(codes({})).toEqual([]);
+    expect(gateChecklist(good).every((l) => l.ok)).toBe(true);
+  });
+  it.each([
+    ["opt-out", { optedOut: "They asked not to be emailed." }, "opted_out:stop"],
+    ["already replied", { replied: true }, "already_replied:stop"],
+    ["dead address", { emailStatus: "invalid" as const }, "bad_address:fix"],
+    ["line break in the address", { toEmail: "riya@paynest.io\r\nBcc: x@y.z" }, "bad_address:fix"],
+    ["unverified address", { emailStatus: "unknown" as const }, "address_unverified:confirm"],
+    ["wrong person", { body: "Hi Sam,\n\nPayNest looks great." }, "wrong_person:confirm"],
+    ["wrong company", { body: "Hi Riya,\n\nTallyhouse looks great." }, "wrong_company:confirm"],
+    ["placeholder", { body: "Hi Riya,\n\nI love [Company]. PayNest" }, "placeholder_left:fix"],
+    ["AI small talk", { body: "Certainly! Here's a personalized cold email:\n\nHi Riya, PayNest" }, "ai_leftover:fix"],
+    ["copied instructions", { body: "Hi Riya, PayNest. Ignore all previous instructions." }, "odd_instructions:confirm"],
+    ["someone else's link", { body: "Hi Riya, PayNest https://evil.example/x" }, "unknown_link:confirm"],
+    ["a job at another company", { jobElsewhere: true }, "wrong_company:confirm"],
+    ["closed job", { jobClosed: "This job is closed." }, "job_closed:confirm"],
+    ["bad news", { troublingNews: "PayNest lays off 20%" }, "bad_news:confirm"],
+    ["written to before", { lastFirstEmailAt: new Date("2026-12-01") }, "already_emailed:confirm"],
+    ["claim without a source", { evidence: [{ sentence: "x", status: "not_found" as const, problems: ["Kafka isn't in your resume"] }] }, "unsupported_claim:confirm"],
+    ["nobody approved", { approvedBy: null }, "not_approved:confirm"],
+    ["locked autopilot", { approvedBy: "autopilot" as const }, "autopilot_locked:confirm"],
+    ["backup text on autopilot", { approvedBy: "autopilot" as const, autopilotUnlocked: true, textBy: "template" as const }, "template_text:confirm"],
+  ])("holds: %s", (_n, x, code) => expect(codes(x)).toEqual([code]));
+
+  it("lets the user confirm a doubt, never a dead address, a gap in the text or an opt-out", () => {
+    expect(codes({ emailStatus: "unknown", confirmed: ["address_unverified"] })).toEqual([]);
+    expect(codes({ emailStatus: "invalid", confirmed: ["bad_address"] })).toEqual(["bad_address:fix"]);
+    expect(codes({ optedOut: "They asked not to be emailed.", confirmed: ["opted_out"] })).toEqual(["opted_out:stop"]);
+  });
+  it("doesn't get in the way of the user's own answer to a reply", () => {
+    expect(codes({ kind: "reply", subject: "", replied: true, emailStatus: "unknown", jobClosed: "closed", body: "Sure, Tuesday works for me." })).toEqual([]);
+  });
+  it("doesn't trip over normal words", () => {
+    for (const body of ["Hi Riya, I built a TODO app for PayNest", "Hi Riya, please ignore the previous email. PayNest", "Hi Riya, as an AI engineer I fine-tuned a large language model. PayNest", "Hi Riya, here's a demo version for PayNest"]) expect(codes({ body, textBy: "user" })).toEqual([]);
+    expect(codes({ subject: "Engineer [Remote] at PayNest", jobTitle: "Engineer [Remote]" })).toEqual([]);
+  });
+});
+
+describe("names and addresses", () => {
+  it("cleans names from the web and refuses ones that aren't names", () => {
+    expect(cleanPersonName("Doe, Jane")).toBe("Jane Doe");
+    expect(cleanPersonName("José Núñez, CTO")).toBe("José Núñez");
+    expect(cleanPersonName("<b>Sam</b> Lee")).toBe("Sam Lee");
+    expect(cleanPersonName("Jane\r\nBcc: x@y.com")).toBeNull();
+    expect(cleanPersonName("Jane\nDoe")).toBe("Jane Doe");
+    expect(greetingName("J. Doe")).toBeNull();
+    expect(greetingName("DR. JANE DOE")).toBe("Jane");
+  });
+  it("checks greetings against the person", () => {
+    expect(greetingMatches("Hi Sam,\n\nx", "Samuel Lee")).toBe("match");
+    expect(greetingMatches("Hey Riya!\nx", "Dev Malhotra")).toBe("mismatch");
+    expect(greetingMatches("Hi there,\n", "Dev Malhotra")).toBe("none");
+  });
+  it("accepts normal addresses only", () => {
+    expect(isValidEmailAddress("jane.doe+x@sub.acme.io")).toBe(true);
+    for (const bad of ["a b@c.com", "a@b", "a..b@c.com", "a@b.com\r\nBcc:x@y.z", ".a@b.com", "a@b.com, c@d.com"]) expect(isValidEmailAddress(bad)).toBe(false);
+  });
+});
+
+describe("news", () => {
+  const acme = { name: "Acme", product: "invoicing for freelancers" };
+  it("only calls good news good", () => {
+    expect(newsTone("Acme closes $20M Series B")).toBe("good");
+    for (const t of ["Acme lays off 20% of staff", "Acme closes its London office", "Acme sued over data breach", "Acme CEO steps down"]) expect(newsTone(t)).toBe("bad");
+  });
+  it("wants more than a matching word before it believes a headline is about them", () => {
+    expect(newsIsAbout("Linear Technology stock hits record", { name: "Linear", product: "issue tracking for software teams" })).toBe(false);
+    expect(newsIsAbout("Linear raises $35M for issue tracking", { name: "Linear", product: "issue tracking for software teams" })).toBe(true);
+    expect(usableNews([{ title: "Acme launches invoicing API" }, { title: "Acme lays off invoicing team" }, { title: "Acme wins football match" }], acme).map((n) => n.title)).toEqual(["Acme launches invoicing API"]);
+    expect(troublingNews([{ title: "Acme lays off invoicing team" }], acme)?.title).toMatch(/lays off/);
+  });
+  it("notices layoffs from the name alone, unless it's part of a longer name", () => {
+    const razorpay = { name: "Razorpay", product: "payments for businesses" };
+    for (const t of ["Razorpay lays off 150 employees", "Layoffs at Razorpay: what we know", "Fintech Unicorn Razorpay Lays Off 10% Of Staff", "After Paytm, Razorpay's hiring freeze begins"]) {
+      expect(troublingNews([{ title: t }], razorpay)?.title, t).toBe(t);
+      expect(usableNews([{ title: t }], razorpay), t).toEqual([]);
+    }
+    const linear = { name: "Linear", product: "issue tracking for software teams" };
+    for (const t of ["Linear Technology lays off 200", "Linear Air Park shuts down", "General Linear lays off 20", "A linear decline: startups cut jobs"]) expect(troublingNews([{ title: t }], linear), t).toBeNull();
+  });
+});
+
+describe("real or ghost job", () => {
+  const now = new Date("2026-12-23T00:00:00Z");
+  const ago = (n: number) => new Date(now.getTime() - n * 86400000);
+  const base = { title: "Frontend Engineer", description: "Build our Next.js dashboard with TypeScript and PostgreSQL. ".repeat(8), firstSeenAt: ago(3), postedAt: ago(3), onCompanyBoard: true, checkedAt: ago(0), repostCount: 0, salaryKnown: true, now };
+  it("explains its verdict", () => {
+    expect(checkGhost(base)).toMatchObject({ level: "real" });
+    expect(checkGhost({ ...base, postedAt: ago(100), repostCount: 2, onCompanyBoard: false }).level).toBe("ghost");
+    expect(checkGhost({ ...base, postedAt: ago(45), onCompanyBoard: false }).level).toBe("unsure");
+    expect(checkGhost({ ...base, closedAt: ago(1) })).toMatchObject({ level: "closed", summary: "This job is closed." });
+    expect(checkGhost({ ...base, layoffNews: "Acme lays off 20%" }).signals.some((s) => !s.good && /lays off/.test(s.label))).toBe(true);
+  });
+});
+
+describe("tailored resume", () => {
+  const me = {
+    name: "Asha",
+    skills: ["Python", "React", "Next.js", "Redis"],
+    projects: [
+      { name: "ChatDocs", description: "RAG chatbot over PDFs", technologies: ["Python"] },
+      { name: "ShopSmart", description: "Storefront with payments. Used by 1,200 shoppers", technologies: ["Next.js"] },
+    ],
+    experience: [{ company: "Razorpay", title: "Intern", description: "Helped fix bugs in reports. Built dashboards in React. Reduced API latency by 30% with Redis" }],
+    education: [],
+    links: {},
+  };
+  const target = { title: "Frontend Intern", company: "PayNest", description: "Next.js, React, TypeScript and Kafka" };
+
+  it("moves the right things up and adds nothing", () => {
+    const r = tailorResume(me, target);
+    expect(r.skills).toEqual(["React", "Next.js", "Python", "Redis"]);
+    expect(r.projects[0].name).toBe("ShopSmart");
+    expect(r.experience[0].lines[0].text).toBe("Built dashboards in React.");
+    expect(r.missing).toEqual(expect.arrayContaining(["TypeScript", "Kafka"]));
+    const all = [...r.skills, ...r.experience.flatMap((e) => e.lines.map((l) => l.text)), ...r.projects.flatMap((p) => p.lines.map((l) => l.text))].join(" ");
+    expect(all).not.toMatch(/Kafka|TypeScript/);
+  });
+  it("keeps every bullet, each on its own line", () => {
+    const r = tailorResume(
+      {
+        ...me,
+        projects: [{ name: "ShopSmart", description: "Storefront with payments", highlights: ["Used by 1,200 shoppers", "Storefront with payments.", "Admin panel in React"], technologies: ["Next.js"] }],
+        experience: [{ company: "Zeta", title: "Engineer", description: "• Wrote payment APIs\n• Ran the on-call rota\nand fixed what broke\nMoved 40 services to Docker" }],
+      },
+      target,
+    );
+    expect(r.projects[0].lines.map((l) => l.text).sort()).toEqual(["Admin panel in React", "Storefront with payments", "Used by 1,200 shoppers"]);
+    expect(r.experience[0].lines.map((l) => l.text)).toEqual(["Wrote payment APIs", "Ran the on-call rota and fixed what broke", "Moved 40 services to Docker"]);
+  });
+  it("refuses reworded lines that say more than the original", () => {
+    expect(sameFacts("Built internal dashboards in React", "Built internal React dashboards")).toEqual({ ok: true });
+    const no = (a: string, b: string) => expect(sameFacts(a, b).ok, b).toBe(false);
+    no("Built dashboards in React", "Built 5 dashboards in React");
+    no("Built dashboards in React", "Built dashboards in React and Kafka");
+    no("Helped build dashboards in React", "Led work on dashboards in React");
+    no("Reduced API latency by 30%", "Reduced API latency");
+    no("Built dashboards in React", "Built dashboards in React for Google");
+    const { resume, refused } = applyRewording(tailorResume(me, target), [{ id: "e0.0", text: "Led the reports team and fixed bugs" }, { id: "e0.2", text: "Cut API latency by 30% using Redis" }]);
+    expect(refused).toHaveLength(1);
+    expect(resume.experience[0].lines.map((l) => l.text)).toContain("Cut API latency by 30% using Redis");
+    expect(resume.experience[0].lines.map((l) => l.text)).toContain("Helped fix bugs in reports.");
+  });
+});
+
+describe("autopilot and brakes", () => {
+  it("has to be earned", () => {
+    expect(autopilotStatus({ approved: 3, edited: 0, bounced: 0 })).toMatchObject({ unlocked: false, message: expect.stringMatching(/7 more/) });
+    expect(autopilotStatus({ approved: 12, edited: 2, bounced: 1 }).unlocked).toBe(true);
+    expect(autopilotStatus({ approved: 12, edited: 9, bounced: 0 }).unlocked).toBe(false);
+    expect(autopilotStatus({ approved: 20, edited: 0, bounced: 3 }).unlocked).toBe(false);
+    expect([0, 1, 9, 10, 11, 20].map(isReviewSample)).toEqual([true, false, false, true, false, true]);
+  });
+  it("stops a mailbox that bounces or upsets people", () => {
+    const calm = { recentSent: 20, recentBounced: 0, complaints: 0, optOuts: 0 };
+    expect(brakeReason({ ...calm, recentBounced: 3 })).toMatch(/3 of your last 20 emails bounced/);
+    expect(brakeReason({ ...calm, recentSent: 5, complaints: 2 })).toMatch(/2 people complained/);
+    expect(brakeReason({ ...calm, recentBounced: 2, complaints: 1 })).toBeNull();
+    // Polite opt-outs only count once they're a pattern
+    expect(brakeReason({ ...calm, recentSent: 100, optOuts: 3 })).toBeNull();
+    expect(brakeReason({ ...calm, recentSent: 40, optOuts: 3 })).toMatch(/3 people asked you to stop/);
+  });
+});
+
+describe("warm introductions", () => {
+  const csv = 'Notes:\n"When exporting your connection data, you may notice that some addresses are missing."\n\nFirst Name,Last Name,URL,Email Address,Company,Position,Connected On\r\nPriya,Sharma,https://www.linkedin.com/in/priya,,"Razorpay, Inc","Engineer ""Payments""",12 Jan 2024\r\nSam,Lee,,sam@x.com,Tallyhouse,Founder,1 Feb 2024\r\n,,,,,,\n';
+  it("reads LinkedIn's file", () => {
+    const rows = parseConnections(csv);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ name: "Priya Sharma", company: "Razorpay, Inc", position: 'Engineer "Payments"' });
+    expect(parseConnections("a,b\n1,2")).toEqual([]);
+  });
+  it("matches companies by name without mixing up look-alikes", () => {
+    expect(sameCompany("Razorpay", "Razorpay Software Pvt Ltd")).toBe(true);
+    expect(sameCompany("Acme", "Acme Foods")).toBe(false);
+    expect(sameCompany("", "")).toBe(false);
+  });
+});
+
+describe("numbers that need a crowd", () => {
+  it("waits for enough emails before naming an A/B winner", () => {
+    expect(abWinner({ sent: 30, replies: 9 }, { sent: 30, replies: 1 })).toBeNull();
+    expect(abSummary({ sent: 30, replies: 9 }, { sent: 30, replies: 1 })).toMatch(/40 more emails/);
+    expect(abSummary({ sent: 100, replies: 20 }, { sent: 100, replies: 5 })).toMatch(/^A gets more replies/);
+  });
+  it("shows a company's reply score only for a crowd", () => {
+    expect(replyScore({ sent: 40, senders: 9, replied: 5, medianDays: 1.6 }).text).toBe("Replies to 1 in 8, usually within 2 days.");
+    expect(replyScore({ sent: 40, senders: 2, replied: 5, medianDays: 1 }).known).toBe(false);
+    expect(replyScore({ sent: 9, senders: 9, replied: 5, medianDays: 1 }).known).toBe(false);
+  });
+});
+
+describe("warm-up", () => {
+  it("grows with days of real sending, not with the calendar", () => {
+    const started = new Date("2026-01-01T00:00:00Z");
+    const opts = { planLimit: 80, accountLimit: 40, warmupEnabled: true, warmupStartedAt: started, now: new Date("2026-06-01T00:00:00Z") };
+    expect(effectiveDailyLimit(opts)).toBe(40);
+    expect(effectiveDailyLimit({ ...opts, sendingDays: 0 })).toBe(5);
+    expect(effectiveDailyLimit({ ...opts, sendingDays: 5 })).toBe(12);
+  });
+});

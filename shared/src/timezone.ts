@@ -1,34 +1,183 @@
-/** Rough city/country → IANA time zone map, for scheduling sends in the recipient's local time. */
-const LOCATION_TZ: [RegExp, string][] = [
-  [/\b(san francisco|sf|bay area|palo alto|mountain view|menlo park|san jose|sunnyvale|seattle|los angeles|la|portland|san diego|vancouver|california|\bca\b|washington state)\b/i, "America/Los_Angeles"],
-  [/\b(denver|boulder|colorado|salt lake|phoenix|arizona)\b/i, "America/Denver"],
-  [/\b(chicago|austin|dallas|houston|texas|minneapolis|illinois)\b/i, "America/Chicago"],
-  [/\b(new york|nyc|ny\b|boston|miami|atlanta|washington,? dc|philadelphia|toronto|montreal|pittsburgh|massachusetts)\b/i, "America/New_York"],
-  [/\b(são paulo|sao paulo|brazil|rio)\b/i, "America/Sao_Paulo"],
-  [/\b(mexico city|mexico)\b/i, "America/Mexico_City"],
-  [/\b(london|uk|united kingdom|england|manchester|edinburgh|dublin|ireland)\b/i, "Europe/London"],
-  [/\b(berlin|munich|germany|paris|france|amsterdam|netherlands|madrid|spain|barcelona|stockholm|sweden|zurich|switzerland|vienna|copenhagen|oslo|warsaw|poland|milan|rome|italy|brussels|prague|lisbon)\b/i, "Europe/Berlin"],
-  [/\b(helsinki|finland|tallinn|estonia|athens|greece|kyiv|ukraine|bucharest)\b/i, "Europe/Helsinki"],
-  [/\b(tel aviv|israel)\b/i, "Asia/Jerusalem"],
-  [/\b(dubai|uae|abu dhabi)\b/i, "Asia/Dubai"],
-  [/\b(bangalore|bengaluru|mumbai|delhi|new delhi|gurgaon|gurugram|noida|hyderabad|pune|chennai|kolkata|ahmedabad|jaipur|kochi|india)\b/i, "Asia/Kolkata"],
-  [/\b(singapore)\b/i, "Asia/Singapore"],
-  [/\b(jakarta|indonesia|bangkok|thailand|ho chi minh|vietnam)\b/i, "Asia/Bangkok"],
-  [/\b(hong kong|shanghai|beijing|shenzhen|china|taipei|taiwan)\b/i, "Asia/Shanghai"],
-  [/\b(tokyo|japan|seoul|korea)\b/i, "Asia/Tokyo"],
-  [/\b(sydney|melbourne|australia)\b/i, "Australia/Sydney"],
-  [/\b(auckland|new zealand)\b/i, "Pacific/Auckland"],
-  [/\b(lagos|nigeria)\b/i, "Africa/Lagos"],
-  [/\b(nairobi|kenya)\b/i, "Africa/Nairobi"],
-  [/\b(cape town|johannesburg|south africa)\b/i, "Africa/Johannesburg"],
-  [/\b(usa|united states|us\b|remote - us|us remote)\b/i, "America/New_York"],
-  [/\b(europe|emea)\b/i, "Europe/Berlin"],
+/**
+ * Location text → IANA time zone, for scheduling sends in the recipient's local time.
+ * Order matters: names shared by several places come first ("Portland, Maine"), then cities,
+ * then provinces/states, then countries, then broad regions.
+ */
+/** Two-letter codes are matched in capitals only and only as a separate part ("Raleigh, NC"). */
+const code = (codes: string) => new RegExp(`(?:^|[,\\s(/|-])(?:${codes})(?=$|[,\\s)/|;.-])`);
+
+/** Names shared by several places: the city, the words that say which one is meant, its zone. */
+const AMBIGUOUS_TZ: { city: RegExp; where: RegExp[]; tz: string }[] = [
+  { city: /\bportland\b/i, where: [/\bmaine\b/i, code("ME")], tz: "America/New_York" },
+  { city: /\blondon\b/i, where: [/\b(ontario|canada)\b/i, code("ON")], tz: "America/Toronto" },
+  { city: /\bparis\b/i, where: [/\btexas\b/i, code("TX")], tz: "America/Chicago" },
+  { city: /\bdublin\b/i, where: [/\bcalifornia\b/i, code("CA")], tz: "America/Los_Angeles" },
+  { city: /\bdublin\b/i, where: [/\bohio\b/i, code("OH")], tz: "America/New_York" },
+  { city: /\bmanchester\b/i, where: [/\bnew hampshire\b/i, code("NH")], tz: "America/New_York" },
+  { city: /\bbirmingham\b/i, where: [/\balabama\b/i, code("AL")], tz: "America/Chicago" },
+  { city: /\bcambridge\b/i, where: [/\bmassachusetts\b/i, code("MA")], tz: "America/New_York" },
+  { city: /\bathens\b/i, where: [/\bgeorgia\b/i, code("GA")], tz: "America/New_York" },
+  { city: /\bmelbourne\b/i, where: [/\bflorida\b/i, code("FL")], tz: "America/New_York" },
+  { city: /\bvancouver\b/i, where: [/\bwashington\b/i, code("WA")], tz: "America/Los_Angeles" },
+  { city: /\brichmond\b/i, where: [/\b(british columbia)\b/i, code("BC")], tz: "America/Vancouver" },
+  { city: /\brichmond\b/i, where: [/\bcalifornia\b/i, code("CA")], tz: "America/Los_Angeles" },
+  { city: /\bsan jose\b/i, where: [/\bcosta rica\b/i], tz: "America/Costa_Rica" },
+  { city: /\bhyderabad\b/i, where: [/\b(pakistan|sindh)\b/i], tz: "Asia/Karachi" },
+  { city: /\bvalencia\b/i, where: [/\bcalifornia\b/i, code("CA")], tz: "America/Los_Angeles" },
+  { city: /\bcolumbus\b/i, where: [/\bgeorgia\b/i, code("GA")], tz: "America/New_York" },
+  // "LA" on its own is the city; "Baton Rouge, LA" is Louisiana (see REGION_TZ)
+  { city: /^\s*LA\b/, where: [/.*/], tz: "America/Los_Angeles" },
 ];
 
+const CITY_TZ: [RegExp, string][] = [
+  [/\b(san francisco|sf|bay area|palo alto|mountain view|menlo park|san jose|sunnyvale|cupertino|oakland|berkeley|seattle|bellevue|redmond|los angeles|santa monica|irvine|portland|san diego|sacramento|vancouver|victoria,? bc|las vegas)\b/i, "America/Los_Angeles"],
+  [/\b(phoenix|scottsdale|tempe|tucson)\b/i, "America/Phoenix"],
+  [/\b(denver|boulder|salt lake|boise|albuquerque)\b/i, "America/Denver"],
+  [/\b(calgary|edmonton)\b/i, "America/Edmonton"],
+  [/\b(chicago|austin|dallas|houston|san antonio|minneapolis|st\.? louis|kansas city|nashville|new orleans|milwaukee|winnipeg)\b/i, "America/Chicago"],
+  [/\b(toronto|ottawa|montreal|montréal|waterloo|mississauga|quebec city)\b/i, "America/Toronto"],
+  [/\b(new york|nyc|brooklyn|manhattan|boston|miami|orlando|tampa|atlanta|washington,? d\.?c\.?|philadelphia|pittsburgh|raleigh|durham|charlotte|detroit|ann arbor|cleveland|columbus|cincinnati|indianapolis|baltimore|richmond)\b/i, "America/New_York"],
+  [/\b(s[aã]o paulo|rio de janeiro|belo horizonte|curitiba)\b/i, "America/Sao_Paulo"],
+  [/\b(mexico city|guadalajara|monterrey)\b/i, "America/Mexico_City"],
+  [/\b(buenos aires)\b/i, "America/Argentina/Buenos_Aires"],
+  [/\b(bogot[aá]|medell[ií]n)\b/i, "America/Bogota"],
+  [/\b(santiago)\b/i, "America/Santiago"],
+  [/\b(dublin)\b/i, "Europe/Dublin"],
+  [/\b(london|manchester|edinburgh|glasgow|birmingham|bristol|leeds|cambridge|oxford|belfast)\b/i, "Europe/London"],
+  [/\b(lisbon|porto)\b/i, "Europe/Lisbon"],
+  [/\b(berlin|munich|hamburg|cologne|frankfurt|paris|lyon|amsterdam|rotterdam|madrid|barcelona|valencia|stockholm|gothenburg|zurich|zürich|geneva|vienna|copenhagen|oslo|warsaw|krakow|kraków|wroclaw|milan|rome|brussels|prague|budapest|belgrade|zagreb|ljubljana)\b/i, "Europe/Berlin"],
+  [/\b(helsinki|tallinn|riga|vilnius|athens|kyiv|kiev|bucharest|sofia)\b/i, "Europe/Helsinki"],
+  [/\b(istanbul|ankara)\b/i, "Europe/Istanbul"],
+  [/\b(moscow|saint petersburg)\b/i, "Europe/Moscow"],
+  [/\b(tel[- ]aviv|jerusalem|haifa|herzliya|ramat gan)\b/i, "Asia/Jerusalem"],
+  [/\b(dubai|abu dhabi|sharjah)\b/i, "Asia/Dubai"],
+  [/\b(riyadh|jeddah|doha|kuwait city)\b/i, "Asia/Riyadh"],
+  [/\b(karachi|lahore|islamabad|rawalpindi|faisalabad)\b/i, "Asia/Karachi"],
+  [/\b(bangalore|bengaluru|mumbai|delhi|gurgaon|gurugram|noida|hyderabad|pune|chennai|kolkata|ahmedabad|jaipur|kochi|indore|chandigarh|coimbatore|trivandrum|thiruvananthapuram|surat|lucknow|bhubaneswar|nagpur|vadodara)\b/i, "Asia/Kolkata"],
+  [/\b(colombo)\b/i, "Asia/Colombo"],
+  [/\b(kathmandu)\b/i, "Asia/Kathmandu"],
+  [/\b(dhaka|chittagong|chattogram)\b/i, "Asia/Dhaka"],
+  [/\b(singapore)\b/i, "Asia/Singapore"],
+  [/\b(kuala lumpur)\b/i, "Asia/Kuala_Lumpur"],
+  [/\b(manila|cebu)\b/i, "Asia/Manila"],
+  [/\b(jakarta|bandung)\b/i, "Asia/Jakarta"],
+  [/\b(bangkok)\b/i, "Asia/Bangkok"],
+  [/\b(ho chi minh|hanoi)\b/i, "Asia/Ho_Chi_Minh"],
+  [/\b(hong kong)\b/i, "Asia/Hong_Kong"],
+  [/\b(shanghai|beijing|shenzhen|hangzhou|guangzhou)\b/i, "Asia/Shanghai"],
+  [/\b(taipei)\b/i, "Asia/Taipei"],
+  [/\b(tokyo|osaka)\b/i, "Asia/Tokyo"],
+  [/\b(seoul)\b/i, "Asia/Seoul"],
+  [/\b(perth)\b/i, "Australia/Perth"],
+  [/\b(brisbane|gold coast)\b/i, "Australia/Brisbane"],
+  [/\b(adelaide)\b/i, "Australia/Adelaide"],
+  [/\b(sydney|melbourne|canberra)\b/i, "Australia/Sydney"],
+  [/\b(auckland|wellington|christchurch)\b/i, "Pacific/Auckland"],
+  [/\b(lagos|abuja)\b/i, "Africa/Lagos"],
+  [/\b(accra)\b/i, "Africa/Accra"],
+  [/\b(nairobi)\b/i, "Africa/Nairobi"],
+  [/\b(cairo)\b/i, "Africa/Cairo"],
+  [/\b(cape town|johannesburg|pretoria|durban)\b/i, "Africa/Johannesburg"],
+];
+
+const REGION_TZ: [RegExp, string][] = [
+  // Canadian provinces first, so "Toronto, ON, CA" and "Halifax, NS, CA" never read CA as California
+  [/\b(ontario|quebec|québec)\b/i, "America/Toronto"],
+  [code("ON|QC"), "America/Toronto"],
+  [/\b(british columbia)\b/i, "America/Vancouver"],
+  [code("BC"), "America/Vancouver"],
+  [/\b(alberta)\b/i, "America/Edmonton"],
+  [code("AB"), "America/Edmonton"],
+  [/\b(nova scotia|new brunswick)\b/i, "America/Halifax"],
+  [code("NS|NB"), "America/Halifax"],
+  [/\b(manitoba|saskatchewan)\b/i, "America/Winnipeg"],
+  // US states
+  [/\b(california|washington state|oregon|nevada)\b/i, "America/Los_Angeles"],
+  [code("CA|WA|NV"), "America/Los_Angeles"],
+  [/(?:^|[,/(|-])\s*OR(?=$|[,\s)/|;.-])|\sOR$/, "America/Los_Angeles"], // "Bend, OR", never the word in "US OR Canada"
+  [/\b(arizona)\b/i, "America/Phoenix"],
+  [code("AZ"), "America/Phoenix"],
+  [/\b(colorado|utah|new mexico|montana|wyoming|idaho)\b/i, "America/Denver"],
+  [code("CO|UT|NM|MT|WY"), "America/Denver"],
+  [/\b(texas|illinois|minnesota|wisconsin|missouri|tennessee|louisiana|alabama|iowa|kansas|nebraska|oklahoma|arkansas|mississippi)\b/i, "America/Chicago"],
+  [code("TX|IL|MN|WI|MO|TN|LA|AL|IA|KS|NE|OK|AR|MS"), "America/Chicago"],
+  [/\b(new jersey|massachusetts|florida|pennsylvania|virginia|north carolina|south carolina|maryland|connecticut|ohio|michigan|maine|vermont|new hampshire|rhode island|delaware|kentucky)\b/i, "America/New_York"],
+  [code("NY|NJ|MA|FL|GA|PA|VA|NC|SC|MD|CT|OH|MI|ME|VT|NH|RI|KY|DC"), "America/New_York"],
+  [/\b(hawaii)\b/i, "Pacific/Honolulu"],
+  // Countries
+  [/\b(brazil|brasil)\b/i, "America/Sao_Paulo"],
+  [/\b(mexico)\b/i, "America/Mexico_City"],
+  [/\b(argentina)\b/i, "America/Argentina/Buenos_Aires"],
+  [/\b(colombia)\b/i, "America/Bogota"],
+  [/\b(chile)\b/i, "America/Santiago"],
+  [/\b(peru)\b/i, "America/Lima"],
+  [/\b(ireland)\b/i, "Europe/Dublin"],
+  [/\b(united kingdom|england|scotland|wales|great britain)\b/i, "Europe/London"],
+  [code("UK|GB"), "Europe/London"],
+  [/\buk\b/i, "Europe/London"],
+  [/\b(portugal)\b/i, "Europe/Lisbon"],
+  [/\b(germany|france|netherlands|spain|sweden|switzerland|austria|denmark|norway|poland|italy|belgium|czech|czechia|hungary|serbia|croatia|slovenia|slovakia|luxembourg)\b/i, "Europe/Berlin"],
+  [/\b(finland|estonia|latvia|lithuania|greece|ukraine|romania|bulgaria)\b/i, "Europe/Helsinki"],
+  [/\b(turkey|türkiye)\b/i, "Europe/Istanbul"],
+  [/\b(israel)\b/i, "Asia/Jerusalem"],
+  [/\b(uae|united arab emirates)\b/i, "Asia/Dubai"],
+  [/\b(saudi arabia|qatar|kuwait|bahrain)\b/i, "Asia/Riyadh"],
+  [/\b(pakistan)\b/i, "Asia/Karachi"],
+  [/\b(india)\b/i, "Asia/Kolkata"],
+  [/\b(sri lanka)\b/i, "Asia/Colombo"],
+  [/\b(nepal)\b/i, "Asia/Kathmandu"],
+  [/\b(bangladesh)\b/i, "Asia/Dhaka"],
+  [/\b(malaysia)\b/i, "Asia/Kuala_Lumpur"],
+  [/\b(philippines)\b/i, "Asia/Manila"],
+  [/\b(indonesia)\b/i, "Asia/Jakarta"],
+  [/\b(thailand)\b/i, "Asia/Bangkok"],
+  [/\b(vietnam)\b/i, "Asia/Ho_Chi_Minh"],
+  [/\b(china)\b/i, "Asia/Shanghai"],
+  [/\b(taiwan)\b/i, "Asia/Taipei"],
+  [/\b(japan)\b/i, "Asia/Tokyo"],
+  [/\b(korea)\b/i, "Asia/Seoul"],
+  [/\b(australia)\b/i, "Australia/Sydney"],
+  [/\b(new zealand)\b/i, "Pacific/Auckland"],
+  [/\b(nigeria)\b/i, "Africa/Lagos"],
+  [/\b(ghana)\b/i, "Africa/Accra"],
+  [/\b(kenya)\b/i, "Africa/Nairobi"],
+  [/\b(egypt)\b/i, "Africa/Cairo"],
+  [/\b(south africa)\b/i, "Africa/Johannesburg"],
+  // Countries several zones wide: Central time keeps a 10 AM send inside working hours on both coasts
+  [/\bcanada\b/i, "America/Winnipeg"],
+  [/\b(usa|united states)\b|\bu\.s\.(a\.)?/i, "America/Chicago"],
+  [code("US"), "America/Chicago"],
+  [/\b(europe|emea|european union)\b/i, "Europe/Berlin"],
+  [code("EU"), "Europe/Berlin"],
+];
+
+/** The zone for a place we recognise, or null. Never a guess for "Remote" or unknown towns. */
+export function knownTimezone(location?: string | null): string | null {
+  if (!location) return null;
+  for (const a of AMBIGUOUS_TZ) if (a.city.test(location) && a.where.some((re) => re.test(location))) return a.tz;
+  for (const [re, tz] of [...CITY_TZ, ...REGION_TZ]) if (re.test(location)) return tz;
+  return null;
+}
+
 export function guessTimezone(location?: string | null, fallback = "UTC"): string {
-  if (!location) return fallback;
-  for (const [re, tz] of LOCATION_TZ) if (re.test(location)) return tz;
-  return fallback;
+  return knownTimezone(location) ?? fallback;
+}
+
+/**
+ * First zone we actually know. "UTC" is what older records stored for "no idea", so it counts as
+ * unknown; an invalid name is skipped too, because Intl throws on it.
+ */
+export function pickTimezone(...zones: (string | null | undefined)[]): string | null {
+  for (const z of zones) {
+    if (!z || z === "UTC") continue;
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: z });
+      return z;
+    } catch {
+      /* not a real zone */
+    }
+  }
+  return null;
 }
 
 /** Offset (minutes) of `tz` relative to UTC at instant `date`. */
@@ -113,4 +262,11 @@ export function nextSendTime(
     }
   }
   return new Date(notBefore.getTime() + 86400000);
+}
+
+/** Is this instant inside the send window on the recipient's clock? */
+export function isInSendWindow(tz: string, at: Date, window: SendWindow = DEFAULT_SEND_WINDOW): boolean {
+  const lp = localParts(tz, at);
+  if (window.weekdaysOnly && (lp.weekday === 0 || lp.weekday === 6)) return false;
+  return lp.hour >= window.startHour && lp.hour < window.endHour;
 }

@@ -13,13 +13,15 @@ export function effectiveDailyLimit(opts: {
   accountLimit: number;
   warmupEnabled: boolean;
   warmupStartedAt?: Date | null;
+  /** Days on which this mailbox really sent something. Better than the calendar: a mailbox that rested for a month isn't warm. */
+  sendingDays?: number;
   now?: Date;
   healthScore?: number;
 }): number {
   const now = opts.now ?? new Date();
   let limit = Math.min(opts.planLimit, opts.accountLimit);
-  if (opts.warmupEnabled && opts.warmupStartedAt) {
-    const days = Math.floor((now.getTime() - opts.warmupStartedAt.getTime()) / 86400000);
+  if (opts.warmupEnabled && (opts.warmupStartedAt || opts.sendingDays != null)) {
+    const days = opts.sendingDays ?? Math.floor((now.getTime() - opts.warmupStartedAt!.getTime()) / 86400000);
     limit = Math.min(limit, warmupLimit(days, limit));
   }
   // Protect unhealthy inboxes automatically.

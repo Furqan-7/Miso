@@ -10,6 +10,9 @@ export interface PlanLimits {
   bulkCampaigns: boolean;
   abTesting: boolean;
   emailVerificationsPerMonth: number;
+  /** Research, second opinions, prep packs and other AI work that isn't an email draft. */
+  aiActionsPerDay: number;
+  discoveriesPerDay: number;
   whatsappNotifications: boolean;
   seats?: number;
 }
@@ -25,6 +28,8 @@ export const PLAN_LIMITS: Record<Plan, PlanLimits> = {
     bulkCampaigns: false,
     abTesting: false,
     emailVerificationsPerMonth: 50,
+    aiActionsPerDay: 30,
+    discoveriesPerDay: 10,
     whatsappNotifications: false,
   },
   pro: {
@@ -37,6 +42,8 @@ export const PLAN_LIMITS: Record<Plan, PlanLimits> = {
     bulkCampaigns: true,
     abTesting: true,
     emailVerificationsPerMonth: 2000,
+    aiActionsPerDay: 200,
+    discoveriesPerDay: 40,
     whatsappNotifications: true,
   },
   college: {
@@ -49,6 +56,8 @@ export const PLAN_LIMITS: Record<Plan, PlanLimits> = {
     bulkCampaigns: true,
     abTesting: true,
     emailVerificationsPerMonth: 1000,
+    aiActionsPerDay: 150,
+    discoveriesPerDay: 30,
     whatsappNotifications: true,
     seats: 500,
   },

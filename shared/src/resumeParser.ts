@@ -44,8 +44,25 @@ function parseYear(s: string): number | null {
 }
 
 const BULLET = /^[•\-*▪◦●‣]\s*/;
+/** Nobody ends a bullet on one of these, so the next line belongs to it. */
+const CARRIES_ON = /(?:[,;&(/]|\b(?:and|or|with|for|to|of|in|on|at|by|the|an?|using|from|via|that|which|as|into|over|per))$/i;
 
-function groupEntries(lines: string[]): string[][] {
+/** A long bullet runs over the end of the line in a PDF. Put it back together. */
+function unwrap(lines: string[]): string[] {
+  const out: string[] = [];
+  for (const l of lines) {
+    const before = out[out.length - 1];
+    if (before && BULLET.test(before) && !BULLET.test(l) && !DATE_RANGE_RE.test(l) && (/^[a-z(]/.test(l) || CARRIES_ON.test(before))) out[out.length - 1] = `${before} ${l}`;
+    else out.push(l);
+  }
+  return out;
+}
+
+/** Bullets rarely end in a full stop. Without one, two of them read like a single odd sentence. */
+const asSentences = (bullets: string[]) => bullets.map((b) => (/[.!?:]$/.test(b) ? b : `${b}.`)).join(" ");
+
+function groupEntries(list: string[]): string[][] {
+  const lines = unwrap(list);
   // New entry when a non-bullet line follows bullet lines, or a line contains a date range
   const entries: string[][] = [];
   let cur: string[] = [];
@@ -77,7 +94,7 @@ function parseExperience(lines: string[]): ExperienceItem[] {
       const titleIdx = parts.findIndex((p) => /engineer|developer|intern|analyst|scientist|designer|manager|lead|architect|consultant|associate|founder/i.test(p));
       const title = titleIdx >= 0 ? parts[titleIdx] : parts[0] ?? "";
       const company = parts.find((p, i) => i !== titleIdx && !/^(remote|hybrid|onsite)$/i.test(p)) ?? "";
-      const description = bullets.join(" ");
+      const description = asSentences(bullets);
       return {
         title,
         company,
@@ -98,7 +115,7 @@ function parseProjects(lines: string[]): Project[] {
       const url = entry.join(" ").match(/https?:\/\/\S+|github\.com\/\S+/)?.[0];
       const [namePart, techPart] = header.split(/\s*[|–—:]\s*|\s+-\s+/, 2);
       const techFromHeader = techPart ? techPart.split(/[,/]/).map((t) => t.trim()).filter(Boolean) : [];
-      const description = rest.join(" ");
+      const description = asSentences(rest);
       return {
         name: namePart.replace(/\(.*?\)/g, "").replace(/https?:\/\/\S+/, "").trim(),
         description,

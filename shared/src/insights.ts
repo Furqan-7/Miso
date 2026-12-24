@@ -11,6 +11,7 @@ export interface OutreachRecord {
   companySize: string; // startup | scaleup | mnc | unknown
   contactRole: string; // founder | recruiter | ...
   step: number; // 0 = initial, 1.. = follow-ups
+  localHour?: number; // hour on the recipient's clock when it was sent
 }
 
 export interface RateRow {
@@ -111,10 +112,10 @@ export function computeInsights(records: OutreachRecord[], minSample = 8): Insig
   }
 
   // Best hour
-  const byHour = groupRates(records, (r) => String(r.sentAt.getUTCHours()));
+  const byHour = groupRates(records.filter((r) => r.localHour != null), (r) => String(r.localHour));
   const goodHour = byHour.find((r) => r.sent >= minSample);
-  if (goodHour && goodHour.replyRate > 0) {
-    out.push({ kind: "suggestion", text: `Emails sent around ${goodHour.key}:00 UTC get the most replies (${pct(goodHour.replyRate)}).`, confidence: conf(goodHour.sent) });
+  if (goodHour && goodHour.replyRate > 0 && byHour.filter((r) => r.sent >= minSample).length > 1) {
+    out.push({ kind: "suggestion", text: `Emails that arrive around ${goodHour.key}:00 their time get the most replies (${pct(goodHour.replyRate)}).`, confidence: conf(goodHour.sent) });
   }
   return out;
 }
@@ -126,16 +127,31 @@ function cap(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** Simple two-proportion z-test to decide whether an A/B subject variant is a winner. */
-export function abWinner(a: { sent: number; replies: number }, b: { sent: number; replies: number }, minSent = 20): "A" | "B" | null {
-  if (a.sent < minSent || b.sent < minSent) return null;
+export const AB_MIN_SENT = 50;
+export const AB_MIN_REPLIES = 10;
+
+/**
+ * Which subject approach wins? Waits for enough emails and replies, then needs a difference that
+ * chance alone gives less than 1 time in 20 (two-proportion z-test).
+ */
+export function abWinner(a: { sent: number; replies: number }, b: { sent: number; replies: number }, minSent = AB_MIN_SENT): "A" | "B" | null {
+  if (a.sent < minSent || b.sent < minSent || a.replies + b.replies < AB_MIN_REPLIES) return null;
   const pa = a.replies / a.sent;
   const pb = b.replies / b.sent;
   const p = (a.replies + b.replies) / (a.sent + b.sent);
   const se = Math.sqrt(p * (1 - p) * (1 / a.sent + 1 / b.sent));
   if (se === 0) return null;
   const z = (pa - pb) / se;
-  if (z > 1.64) return "A";
-  if (z < -1.64) return "B";
+  if (z > 1.96) return "A";
+  if (z < -1.96) return "B";
   return null;
+}
+
+/** What the test says right now, in one sentence. */
+export function abSummary(a: { sent: number; replies: number }, b: { sent: number; replies: number }): string {
+  const short = Math.max(AB_MIN_SENT - a.sent, 0) + Math.max(AB_MIN_SENT - b.sent, 0);
+  if (short) return `Too early to tell: ${short} more emails needed.`;
+  if (a.replies + b.replies < AB_MIN_REPLIES) return `Too early to tell: ${AB_MIN_REPLIES - a.replies - b.replies} more replies needed.`;
+  const w = abWinner(a, b);
+  return w ? `${w} gets more replies (${pct((w === "A" ? a : b).replies / (w === "A" ? a : b).sent)} against ${pct((w === "A" ? b : a).replies / (w === "A" ? b : a).sent)}).` : "No real difference so far.";
 }
