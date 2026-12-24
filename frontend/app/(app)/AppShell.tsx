@@ -46,6 +46,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/app/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
+import { stopPush } from "@/app/lib/push";
 import { cn } from "@/app/lib/utils";
 import { api, post } from "@/app/services/api";
 import type { Notification, Org, Profile, User } from "@/app/types/api";
@@ -222,7 +223,7 @@ function Rail({ user, profile, onSignOut, onHelp }: { user: User; profile: Profi
               <p className="truncate text-[11px] font-normal text-muted-foreground">{user.email}</p>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {user.publicSlug && (
+            {user.publicSlug && profile.publicVisible && (
               <DropdownMenuItem asChild>
                 <a href={`/p/${user.publicSlug}`} target="_blank" rel="noreferrer">
                   <UserRound /> Public profile
@@ -558,6 +559,8 @@ export function Shell({ children }: { children: ReactNode }) {
   }
   const full: Session = { ...session, reload };
   const signOut = async () => {
+    // Whoever uses this browser next shouldn't see this account's replies pop up
+    await stopPush().catch(() => undefined);
     await post("/auth/logout");
     router.push("/auth/signin");
   };
@@ -581,7 +584,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="flex min-w-0 flex-1 flex-col bg-background">
             <TopBar session={full} onMenu={() => setMenuOpen(true)} onSearch={() => setSearchOpen(true)} />
             {!session.user.emailVerified && <ConfirmEmail email={session.user.email} />}
-            <main id="main" className="min-h-0 flex-1 overflow-y-auto">
+            <main id="main" className="relative min-h-0 flex-1 overflow-y-auto">
               {fullBleed ? children : <div className={cn("mx-auto w-full px-4 py-6 md:px-8 md:py-8", !wide && "max-w-6xl")}>{children}</div>}
             </main>
           </div>

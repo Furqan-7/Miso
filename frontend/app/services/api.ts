@@ -10,6 +10,8 @@ export const API_BASE = "/backend";
 
 /** Fired on `window` after every request that changed something, so counts in the menu stay right. */
 export const CHANGED = "miso:changed";
+/** These end the session. Loading anything again after them would only ask the user to sign in. */
+const LEAVING = ["/auth/logout", "/account/delete"];
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public details?: unknown) {
@@ -49,7 +51,7 @@ function parse(text: string): unknown {
 /** Calls the API on this same site, so the session cookie goes along. */
 export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const data = parse(await (await request(path, init)).text());
-  if (init.method && init.method !== "GET" && typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED));
+  if (init.method && init.method !== "GET" && !LEAVING.includes(path) && typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED));
   return data as T;
 }
 

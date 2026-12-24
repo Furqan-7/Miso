@@ -1,5 +1,5 @@
 import { PLAN_LIMITS, PLANS } from "shared";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { me } from "../lib/auth";
@@ -40,7 +40,13 @@ notificationsRouter.post("/push-subscribe", async (req, res) => {
   const sub = z.object({ endpoint: z.url({ protocol: /^https$/ }).max(2000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }) }).parse(req.body);
   if (!isPushService(sub.endpoint)) throw badRequest("That isn't a browser's push service");
   const others = user.pushSubscriptions.filter((s) => (s as { endpoint: string }).endpoint !== sub.endpoint);
-  await db.update(schema.users).set({ pushSubscriptions: [...others, sub].slice(-10) }).where(eq(schema.users.id, user.id));
+  // A browser shows one account's notifications: those of whoever turned them on last
+  const { users } = schema;
+  await db
+    .update(users)
+    .set({ pushSubscriptions: sql`coalesce((select jsonb_agg(s) from jsonb_array_elements(${users.pushSubscriptions}) s where s ->> 'endpoint' <> ${sub.endpoint}), '[]'::jsonb)` })
+    .where(sql`${users.pushSubscriptions} @> ${JSON.stringify([{ endpoint: sub.endpoint }])}::jsonb`);
+  await db.update(users).set({ pushSubscriptions: [...others, sub].slice(-10) }).where(eq(users.id, user.id));
   res.status(201).json({ ok: true });
 });
 notificationsRouter.put("/prefs", async (req, res) => {

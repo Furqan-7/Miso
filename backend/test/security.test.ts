@@ -581,6 +581,21 @@ describe("nobody gets at somebody else's things", () => {
     expect(await names(u)).toContain("Private Person");
     expect(await names(stranger)).not.toContain("Private Person");
   });
+
+  it("a shared browser shows the notifications of whoever turned them on last", async () => {
+    const [first, second] = [await newUser(app), await newUser(app)];
+    const browser = (id: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${id}-${first.id}`, keys: { p256dh: "key", auth: "auth" } });
+    const on = async (u: TestUser) => (await userRow(u.id)).pushSubscriptions.map((s) => (s as { endpoint: string }).endpoint);
+    const [shared, phone] = [browser("shared"), browser("phone")];
+    for (const b of [shared, phone, shared]) expect((await first.agent.post("/api/notifications/push-subscribe").send(b)).status).toBe(201);
+    expect(await on(first)).toEqual([phone.endpoint, shared.endpoint]);
+
+    expect((await second.agent.post("/api/notifications/push-subscribe").send(shared)).status).toBe(201);
+    expect(await on(second)).toEqual([shared.endpoint]);
+    expect(await on(first)).toEqual([phone.endpoint]);
+    // Only a browser maker's push service can be written to
+    expect((await second.agent.post("/api/notifications/push-subscribe").send({ ...shared, endpoint: "https://example.com/push" })).status).toBe(400);
+  });
 });
 
 describe("colleges", () => {
