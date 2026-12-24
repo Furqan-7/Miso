@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { config } from "./config";
 import { hashPassword } from "./lib/auth";
 import { ingestJobs, scoreJobsForUser } from "./ingest";
 import { randomToken } from "./lib/crypto";
@@ -8,13 +9,14 @@ import { runMigrations } from "db/migrate";
 
 /** Creates a demo account (demo@jobpilot.dev / demo12345) with a filled profile, jobs, contacts and a dev mailbox. */
 export async function seed() {
+  if (config.NODE_ENV === "production") throw new Error("The demo account has a public password. Don't seed it in production.");
   await runMigrations();
   const email = "demo@jobpilot.dev";
   let [user] = await db.select().from(schema.users).where(eq(schema.users.email, email));
   if (!user) {
     [user] = await db
       .insert(schema.users)
-      .values({ email, name: "Asha Verma", passwordHash: await hashPassword("demo12345"), publicSlug: "asha-verma", onboardedAt: new Date() })
+      .values({ email, name: "Asha Verma", passwordHash: await hashPassword("demo12345"), publicSlug: "asha-verma", onboardedAt: new Date(), emailVerifiedAt: new Date() })
       .returning();
     await db.insert(schema.profiles).values({
       userId: user.id,

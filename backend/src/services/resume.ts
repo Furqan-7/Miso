@@ -1,8 +1,10 @@
 import "../lib/polyfills"; // must load before pdf.js (see file)
 import { normalizeSkills, parseResumeText, type ParsedResume } from "shared";
 import { z } from "zod";
+import { webAddress } from "../lib/http";
 import { aiStructured, pdfBlock } from "../lib/llm";
 import { logger } from "../lib/logger";
+import { mentions } from "./enrich";
 
 const ResumeSchema = z.object({
   name: z.string().optional(),
@@ -56,9 +58,27 @@ const SYSTEM = `You extract structured data from resumes for a job-search assist
 Rules:
 - Only include facts present in the resume. Never invent employers, dates, or links.
 - skills: concrete technologies, languages, frameworks and tools (e.g. "Next.js", "PostgreSQL"), canonical capitalisation, no soft skills.
-- projects: each with a one-sentence description and the technologies it used.
+- projects: each with a one-sentence description, its bullet points as highlights in the resume's own words, and the technologies it used.
+- experience: the description is the bullet points in the resume's own words, each ending with a full stop.
 - yearsExperience: total full-time professional experience in years (internships count as 0), as a number.
 - links: full URLs when present.`;
+
+/**
+ * Everything the emails say about someone starts here, so what the AI read has to be in the resume: an
+ * employer, school, project or skill that isn't there is left out. A scan has no text to compare with.
+ */
+export function onlyWhatItSays(r: ParsedResume, text: string): ParsedResume {
+  if (text.replace(/\s/g, "").length < 200) return r;
+  const says = mentions(text);
+  const tech = (list?: string[]) => list?.filter(says);
+  return {
+    ...r,
+    skills: r.skills.filter(says),
+    projects: r.projects.filter((p) => says(p.name)).map((p) => ({ ...p, technologies: tech(p.technologies) ?? [] })),
+    experience: r.experience.filter((e) => says(e.company)).map((e) => ({ ...e, ...(e.technologies ? { technologies: tech(e.technologies) } : {}) })),
+    education: r.education.filter((e) => says(e.institution)),
+  };
+}
 
 export async function parseResume(input: { pdf?: Buffer; text?: string }): Promise<{ resume: ParsedResume; text: string; source: "ai" | "fallback" }> {
   let text = input.text ?? "";
@@ -81,10 +101,13 @@ export async function parseResume(input: { pdf?: Buffer; text?: string }): Promi
     effort: "low",
     fallback: () => heuristic,
   });
+  const found = source === "ai" ? onlyWhatItSays(data, text) : data;
+  const links = Object.entries({ ...heuristic.links, ...Object.fromEntries(Object.entries(data.links).filter(([, v]) => v)) }).flatMap(([k, v]) => (webAddress(v) ? [[k, webAddress(v)]] : []));
   const resume: ParsedResume = {
-    ...data,
-    skills: normalizeSkills(data.skills),
-    links: { ...heuristic.links, ...Object.fromEntries(Object.entries(data.links).filter(([, v]) => v)) },
+    ...found,
+    skills: normalizeSkills(found.skills),
+    projects: found.projects.map((p) => ({ ...p, url: webAddress(p.url) })),
+    links: Object.fromEntries(links),
   };
   return { resume, text, source };
 }

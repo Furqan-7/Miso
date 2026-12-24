@@ -1,0 +1,135 @@
+import { contactPriority } from "shared";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import type { SessionUser } from "../lib/auth";
+import { db, schema } from "db";
+import { notFound } from "../lib/errors";
+import { readResume } from "../lib/storage";
+import { atsRef } from "../ingest/jobCheck";
+import { logEvent, upsertApplication } from "./applications";
+import { contactsFor, isVerified, type Contact } from "./contacts";
+import { introsFor } from "./intros";
+import { ghostCheck } from "./jobCard";
+import { tailoredFor, tailoredPdf } from "./tailor";
+import { generateCoverLetter, loadEmailContext } from "./writer";
+
+type Profile = typeof schema.profiles.$inferSelect;
+
+/** What an application form asks for, from the profile. Only what we know: a blank is better than a guess. */
+export function formFields(user: Pick<SessionUser, "name" | "email" | "phone">, p: Pick<Profile, "links" | "experience" | "education" | "college" | "yearsExperience" | "headline">) {
+  const [firstName, ...rest] = user.name.trim().split(/\s+/);
+  const now = p.experience.find((e) => !e.end || /present|current|now/i.test(e.end));
+  const study = p.education[0];
+  return {
+    fullName: user.name.trim(),
+    firstName,
+    lastName: rest.join(" "),
+    email: user.email,
+    phone: user.phone ?? "",
+    linkedin: p.links.linkedin ?? "",
+    github: p.links.github ?? "",
+    portfolio: p.links.portfolio ?? "",
+    currentCompany: now?.company ?? "",
+    currentTitle: now?.title ?? "",
+    school: study?.institution ?? p.college ?? "",
+    degree: [study?.degree, study?.field].filter(Boolean).join(" in "),
+    yearsExperience: String(Math.floor(p.yearsExperience)),
+  };
+}
+
+/** Who to write to about this job: closest to hiring first, and a confirmed address before a guess. */
+export function bestContact(contacts: Contact[], size: "startup" | "scaleup" | "mnc" | null | undefined): Contact | null {
+  const usable = contacts.filter((c) => c.email && c.emailStatus !== "invalid" && !c.leftAt);
+  return usable.sort((a, b) => Number(isVerified(b)) - Number(isVerified(a)) || contactPriority(a.role, size) - contactPriority(b.role, size) || b.emailConfidence - a.emailConfidence)[0] ?? null;
+}
+
+async function loadJob(jobId: string) {
+  const [row] = await db.select({ job: schema.jobs, company: schema.companies }).from(schema.jobs).leftJoin(schema.companies, eq(schema.jobs.companyId, schema.companies.id)).where(eq(schema.jobs.id, jobId));
+  if (!row) throw notFound("Job not found");
+  return row;
+}
+
+/** Everything for applying and writing to the hiring manager on the same day, in one place. */
+export async function applyKit(user: SessionUser, jobId: string) {
+  const { job, company } = await loadJob(jobId);
+  const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, user.id));
+  if (!profile) throw notFound("Profile not found");
+  const { applications: a, outreachDrafts: d, messages: m } = schema;
+  const [application] = await db.select().from(a).where(and(eq(a.userId, user.id), eq(a.jobId, job.id)));
+  const [letter] = application ? await db.select().from(d).where(and(eq(d.applicationId, application.id), eq(d.kind, "cover_letter"))).orderBy(desc(d.createdAt)).limit(1) : [];
+  const [message] = application
+    ? await db.select({ id: m.id, status: m.status, toEmail: m.toEmail, subject: m.subject, sentAt: m.sentAt, scheduledAt: m.scheduledAt }).from(m).where(and(eq(m.applicationId, application.id), eq(m.kind, "cold"), eq(m.step, 0), inArray(m.status, ["draft", "pending_approval", "held", "scheduled", "sending", "sent"]))).orderBy(desc(m.createdAt)).limit(1)
+    : [];
+  const tailored = await tailoredFor(user, job.id);
+  const contact = company ? bestContact(await contactsFor(user.id, company.id), company.size) : null;
+  return {
+    job: { id: job.id, title: job.title, company: job.companyName, companyId: job.companyId, url: job.url, closedAt: job.closedAt },
+    ghost: ghostCheck(job, company),
+    onCompanyBoard: atsRef(job) !== null,
+    application: application ? { id: application.id, stage: application.stage, appliedAt: application.appliedAt } : null,
+    tailored: tailored ? { source: tailored.source, stale: tailored.stale, changes: tailored.content.changes.length, updatedAt: tailored.updatedAt } : null,
+    resumeFile: profile.resumeFileName,
+    coverLetter: letter ? { id: letter.id, text: letter.content } : null,
+    contact,
+    message: message ?? null,
+    connections: company ? (await introsFor(user, company)).connections.slice(0, 5) : [],
+    fields: formFields(user, profile),
+  };
+}
+
+export async function writeCoverLetter(user: SessionUser, jobId: string) {
+  const { job, company } = await loadJob(jobId);
+  if (!company) throw notFound("We don't know which company this job is at");
+  const ctx = await loadEmailContext(user.id, { companyId: company.id }, { jobId: job.id, tone: "formal" });
+  const content = await generateCoverLetter(user, ctx);
+  const app = await upsertApplication({ userId: user.id, companyId: company.id, jobId: job.id, roleTitle: job.title });
+  const [draft] = await db.insert(schema.outreachDrafts).values({ userId: user.id, applicationId: app.id, kind: "cover_letter", content }).returning();
+  await logEvent(app.id, "cover_letter_generated", { draftId: draft.id });
+  return { id: draft.id, text: draft.content };
+}
+
+/**
+ * The user says they pressed submit. From now on an email about this job may mention the application,
+ * which it never does on a guess.
+ */
+export async function markApplied(user: { id: string }, jobId: string, applied = true) {
+  const { job, company } = await loadJob(jobId);
+  if (!company) throw notFound("We don't know which company this job is at");
+  const app = await upsertApplication({ userId: user.id, companyId: company.id, jobId: job.id, roleTitle: job.title, source: "manual", appliedVia: job.url, ...(applied ? { appliedAt: new Date() } : {}) });
+  if (applied && app.appliedAt && Date.now() - app.appliedAt.getTime() < 5000) await logEvent(app.id, "manual_apply", { url: job.url });
+  if (!applied) await db.update(schema.applications).set({ appliedAt: null, updatedAt: new Date() }).where(eq(schema.applications.id, app.id));
+  await db
+    .insert(schema.jobMatches)
+    .values({ userId: user.id, jobId: job.id, score: 0, status: applied ? "applied" : "saved" })
+    .onConflictDoUpdate({ target: [schema.jobMatches.userId, schema.jobMatches.jobId], set: { status: applied ? "applied" : "saved" } });
+  return { ...app, appliedAt: applied ? app.appliedAt : null };
+}
+
+/** The right file for this job: the tailored resume when there's a current one, otherwise the user's own. */
+export async function resumeFileFor(user: SessionUser, jobId?: string | null): Promise<{ file: Buffer; name: string; tailored: boolean } | null> {
+  const plain = user.name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ]+/g, "").trim().replace(/\s+/g, "_");
+  const name = plain ? `${plain}_Resume.pdf` : "Resume.pdf";
+  const tailored = jobId ? await tailoredFor(user, jobId) : null;
+  if (jobId && tailored && !tailored.stale) return { file: await tailoredPdf(user, jobId), name, tailored: true };
+  const file = await readResume(user.id);
+  return file ? { file, name, tailored: false } : null;
+}
+
+/** Which job is this page? By its number on the hiring system, else by the address we saved. */
+export async function jobAt(url: string): Promise<typeof schema.jobs.$inferSelect | null> {
+  const ref = atsRef({ externalId: null, url, sources: [] });
+  if (ref) {
+    const prefix = ref.type === "greenhouse" ? "gh" : ref.type;
+    const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.externalId, `${prefix}:${ref.token}:${ref.id}`)).limit(1);
+    if (job) return job;
+  }
+  const page = new URL(url);
+  page.hash = "";
+  const bare = `${page.origin}${page.pathname.replace(/\/(?:apply|application)\/?$/, "")}`.replace(/\/$/, "");
+  const [job] = await db
+    .select()
+    .from(schema.jobs)
+    .where(sql`exists (select 1 from jsonb_array_elements(${schema.jobs.sources}) s where rtrim(split_part(s->>'url', '?', 1), '/') = ${bare} or s->>'url' = ${page.toString()})`)
+    .orderBy(desc(schema.jobs.createdAt))
+    .limit(1);
+  return job ?? null;
+}

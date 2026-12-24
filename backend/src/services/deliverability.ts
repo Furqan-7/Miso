@@ -1,10 +1,12 @@
 import { promises as dns } from "node:dns";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { config } from "../config";
 import { db, schema } from "db";
 import { randomToken } from "../lib/crypto";
+import { badRequest, conflict } from "../lib/errors";
 import { gmailFindPlacement, sendEmail, type EmailAccount } from "./mail/providers";
-import { lookupMx } from "./emailVerify";
+import { mailHosts } from "./emailVerify";
+import { sendingSwitch } from "./platform";
 import { recomputeHealth } from "./replies";
 
 const HOSTED = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com"]);
@@ -104,8 +106,7 @@ export async function checkDomain(domain: string): Promise<DnsCheck> {
       guides: [{ title: "Personal mailbox", steps: ["SPF, DKIM and DMARC are handled by your provider. Keep daily volume low (warm-up is on) and personalise every email."] }],
     };
   }
-  const mxRecords = await lookupMx(d);
-  const hosts = mxRecords.map((m) => m.exchange.toLowerCase());
+  const { hosts } = await mailHosts(d);
   const provider = hosts.some((h) => h.includes("google")) ? "google" : hosts.some((h) => h.includes("outlook") || h.includes("protection.outlook")) ? "microsoft" : hosts.length ? "other" : null;
   const spf = analyzeSpf(await txt(d), provider);
   const dmarc = analyzeDmarc(await txt(`_dmarc.${d}`));
@@ -135,28 +136,43 @@ export async function runDeliverabilityCheck(account: EmailAccount) {
   return { dns: result, health };
 }
 
-/** Inbox-placement test: send to a seed mailbox the user owns and later check which folder it landed in. */
-export async function startPlacementTest(account: EmailAccount, seedEmail: string) {
+/**
+ * Inbox-placement test: write to another mailbox the user has connected, then look which folder it landed
+ * in. Only to a connected mailbox: a free-form address would let anyone send test mail to strangers.
+ */
+export async function startPlacementTest(account: EmailAccount, seed: EmailAccount) {
+  if (seed.id === account.id) throw badRequest("Pick a different mailbox than the one you're testing.");
+  if (seed.provider !== "gmail" && config.NODE_ENV === "production") throw badRequest("Pick a connected Gmail mailbox: that's the only kind whose folders Miso can look into.");
+  if (account.status !== "active") throw conflict(account.status === "paused" ? "This mailbox is paused. Resume it first." : "Reconnect this mailbox first.");
+  if ((await sendingSwitch()).off) throw conflict("Sending is switched off for everyone right now. Try again later.");
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.placementTests)
+    .where(and(eq(schema.placementTests.emailAccountId, account.id), gt(schema.placementTests.createdAt, new Date(Date.now() - 24 * 3_600_000))));
+  if (n >= 3) throw conflict("Three tests a day are enough to know. Try again tomorrow.");
   const token = `JP-${randomToken(6)}`;
   await sendEmail(account, {
     from: account.email,
-    to: seedEmail,
+    to: seed.email,
     subject: `Quick question about your team (${token})`,
     text: `Hi,\n\nThis is a deliverability test from Miso (${token}). You can delete it.\n\nThanks`,
   });
-  const [row] = await db.insert(schema.placementTests).values({ emailAccountId: account.id, seedEmail, token }).returning();
+  const [row] = await db.insert(schema.placementTests).values({ emailAccountId: account.id, seedEmail: seed.email, token }).returning();
   return row;
 }
 
-export async function checkPlacementTests(account: EmailAccount, seedAccount?: EmailAccount | null) {
+export async function checkPlacementTests(account: EmailAccount, seeds: EmailAccount[]) {
   const pending = await db.select().from(schema.placementTests).where(and(eq(schema.placementTests.emailAccountId, account.id), eq(schema.placementTests.result, "pending"))).orderBy(desc(schema.placementTests.createdAt));
   const results = [];
   for (const t of pending) {
-    if (!seedAccount || seedAccount.provider !== "gmail") break;
-    const placement = await gmailFindPlacement(seedAccount, t.token);
+    // Each test is looked up in the mailbox it was sent to, not in whichever one was picked last
+    const seed = seeds.find((s) => s.provider === "gmail" && s.status !== "error" && s.email === t.seedEmail);
+    if (!seed) continue;
+    const placement = await gmailFindPlacement(seed, t.token);
+    if (placement === "missing" && Date.now() - t.createdAt.getTime() < 10 * 60_000) continue; // still on its way
     const [u] = await db.update(schema.placementTests).set({ result: placement, checkedAt: new Date() }).where(eq(schema.placementTests.id, t.id)).returning();
     results.push(u);
   }
   if (results.length) await recomputeHealth(account.id);
-  return results;
+  return { results, waiting: pending.length - results.length };
 }

@@ -1,5 +1,7 @@
+import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
+import { Agent, fetch as undiciFetch, type RequestInit as UndiciInit } from "undici";
 import { config } from "../config";
 
 export class OfflineError extends Error {
@@ -8,19 +10,59 @@ export class OfflineError extends Error {
   }
 }
 
-const UA = "MisoBot/0.1 (+job-search assistant; respects robots.txt)";
+const UA = "MisoBot/0.1 (+job-search assistant)";
+const MB = 1024 * 1024;
 
 export class BlockedUrlError extends Error {}
+export class TooLargeError extends Error {}
 
-/** True for loopback, private, link-local, CGNAT, multicast and other non-public addresses. */
+function privateV4(ip: string): boolean {
+  const [a, b, c] = ip.split(".").map(Number);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+}
+
+/** The eight 16-bit groups of an IPv6 address in any spelling, or null. */
+function v6Groups(ip: string): number[] | null {
+  let s = ip.toLowerCase().split("%")[0];
+  const v4 = s.match(/^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) s = `${v4[1]}${((+v4[2] << 8) | +v4[3]).toString(16)}:${((+v4[4] << 8) | +v4[5]).toString(16)}`;
+  const [head, tail] = s.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  if (tail === undefined && h.length !== 8) return null;
+  const fill = tail === undefined ? 0 : 8 - h.length - t.length;
+  if (fill < 0) return null;
+  const g = [...h, ...Array<string>(fill).fill("0"), ...t].map((x) => parseInt(x, 16));
+  return g.length === 8 && g.every((n) => n >= 0 && n <= 0xffff) ? g : null;
+}
+const v4From = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
+/** True for every address that isn't a normal public one, including IPv4 addresses written inside IPv6. */
 export function isPrivateAddress(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
-  }
-  const v6 = ip.toLowerCase();
-  if (v6.startsWith("::ffff:")) return isPrivateAddress(v6.slice(7));
-  return v6 === "::1" || v6 === "::" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe8") || v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb") || v6.startsWith("ff");
+  if (net.isIPv4(ip)) return privateV4(ip);
+  if (!net.isIPv6(ip)) return true;
+  const g = v6Groups(ip);
+  if (!g) return true;
+  const zeros = (n: number) => g.slice(0, n).every((x) => x === 0);
+  if (zeros(6)) return g[6] === 0 ? true : privateV4(v4From(g[6], g[7])); // ::, ::1, ::a.b.c.d
+  if (zeros(5) && g[5] === 0xffff) return privateV4(v4From(g[6], g[7])); // ::ffff:a.b.c.d
+  if (zeros(4) && g[4] === 0xffff && g[5] === 0) return privateV4(v4From(g[6], g[7])); // ::ffff:0:a.b.c.d
+  if (g[0] === 0x64 && g[1] === 0xff9b) return g.slice(2, 6).every((x) => x === 0) ? privateV4(v4From(g[6], g[7])) : true; // NAT64
+  if (g[0] === 0x2002) return privateV4(v4From(g[1], g[2])); // 6to4
+  if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) return true; // Teredo, documentation
+  // Only 2000::/3 is handed out as public space; that leaves out fc00::/7, fe80::/10 and ff00::/8
+  return (g[0] & 0xe000) !== 0x2000;
 }
 
 /** Refuse non-http(s) URLs and hosts that resolve to internal addresses (SSRF protection). */
@@ -32,37 +74,85 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
     throw new BlockedUrlError(`Invalid URL: ${raw}`);
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new BlockedUrlError(`Blocked protocol: ${u.protocol}`);
-  const host = u.hostname.replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) throw new BlockedUrlError(`Blocked host: ${host}`);
+  const host = u.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();
+  if (!host || host === "localhost" || /\.(localhost|internal|local|lan|home|corp)$/.test(host)) throw new BlockedUrlError(`Blocked host: ${host}`);
   const addrs = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
   if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) throw new BlockedUrlError(`Blocked internal address for ${host}`);
   return u;
 }
 
+/** DNS lookup used for the connection itself, so the address we checked is the address we talk to. */
+export const publicLookup: net.LookupFunction = (hostname, options, callback) => {
+  dnsLookup(hostname, { ...options, all: true }, (err, found) => {
+    const addrs = found as LookupAddress[] | undefined;
+    if (err || !addrs?.length) return callback(err ?? new Error(`No address for ${hostname}`), "", 0);
+    if (addrs.some((a) => isPrivateAddress(a.address))) return callback(new BlockedUrlError(`Blocked internal address for ${hostname}`), "", 0);
+    if (options.all) return callback(null, addrs);
+    callback(null, addrs[0].address, addrs[0].family);
+  });
+};
+
+const agent = new Agent({ connect: { lookup: publicLookup, timeout: 10_000 } });
+
+/** Read a body, giving up once it's bigger than we're willing to hold in memory. */
+export async function readLimited(body: AsyncIterable<Uint8Array> | null, maxBytes: number): Promise<Buffer> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of body ?? []) {
+    size += part.byteLength;
+    if (size > maxBytes) throw new TooLargeError(`Response is bigger than ${Math.round(maxBytes / MB)} MB`);
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
+
+/** Headers that must not follow a redirect to another site. */
+const SECRET_HEADER = /^(authorization|cookie|proxy-authorization|x-api-key|api-key)$/i;
+
+export type FetchInit = RequestInit & { timeoutMs?: number; maxBytes?: number };
+
 /**
- * fetch with timeout, a polite user agent, SSRF protection on every redirect hop, and an
- * OFFLINE kill-switch for tests.
+ * fetch with a timeout that covers the whole answer, a size limit, a polite user agent, SSRF protection
+ * on every redirect hop and on the connection itself, and an OFFLINE kill-switch for tests.
  */
-export async function httpFetch(url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
+export async function httpFetch(url: string, init: FetchInit = {}): Promise<Response> {
   if (config.OFFLINE) throw new OfflineError(url);
+  const { timeoutMs = 15_000, maxBytes = 30 * MB, ...rest } = init;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? 15000);
+  const timer = setTimeout(() => ctrl.abort(new Error(`No answer from ${new URL(url).host} in ${Math.round(timeoutMs / 1000)} seconds`)), timeoutMs);
   try {
     let current = url;
+    let method = (rest.method ?? "GET").toUpperCase();
+    let body = rest.body;
+    let headers = new Headers({ "user-agent": UA, accept: "application/json, text/html;q=0.9, */*;q=0.8" });
+    new Headers(rest.headers).forEach((v, k) => headers.set(k, v));
     for (let hop = 0; hop < 5; hop++) {
       await assertPublicUrl(current);
-      const res = await fetch(current, {
-        ...init,
+      const res = await undiciFetch(current, {
+        ...rest,
+        method,
+        body: body ?? undefined,
+        headers: Object.fromEntries(headers),
         redirect: "manual",
         signal: ctrl.signal,
-        headers: { "user-agent": UA, accept: "application/json, text/html;q=0.9, */*;q=0.8", ...(init.headers ?? {}) },
-      });
+        dispatcher: agent,
+      } as UndiciInit);
       const location = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && location) {
-        current = new URL(location, current).toString();
+        await res.body?.cancel();
+        const next = new URL(location, current);
+        if (next.origin !== new URL(current).origin) headers = new Headers([...headers].filter(([k]) => !SECRET_HEADER.test(k)));
+        if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST")) {
+          method = "GET";
+          body = undefined;
+          headers.delete("content-type");
+        }
+        current = next.toString();
         continue;
       }
-      return res;
+      const data = await readLimited(res.body as AsyncIterable<Uint8Array> | null, maxBytes);
+      const empty = res.status === 204 || res.status === 205 || res.status === 304;
+      return new Response(empty ? null : new Uint8Array(data), { status: res.status, statusText: res.statusText, headers: [...res.headers] });
     }
     throw new Error(`Too many redirects: ${url}`);
   } finally {
@@ -70,15 +160,22 @@ export async function httpFetch(url: string, init: RequestInit & { timeoutMs?: n
   }
 }
 
-export async function getJson<T = unknown>(url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+/** The other side answered, but not with what we asked for. */
+export class HttpStatusError extends Error {
+  constructor(url: string, public status: number) {
+    super(`GET ${url} → ${status}`);
+  }
+}
+
+export async function getJson<T = unknown>(url: string, init: FetchInit = {}): Promise<T> {
   const res = await httpFetch(url, init);
-  if (!res.ok) throw new Error(`GET ${url} → ${res.status}`);
+  if (!res.ok) throw new HttpStatusError(url, res.status);
   return (await res.json()) as T;
 }
 
-export async function getText(url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<string> {
-  const res = await httpFetch(url, init);
-  if (!res.ok) throw new Error(`GET ${url} → ${res.status}`);
+export async function getText(url: string, init: FetchInit = {}): Promise<string> {
+  const res = await httpFetch(url, { maxBytes: 5 * MB, ...init });
+  if (!res.ok) throw new HttpStatusError(url, res.status);
   return res.text();
 }
 
@@ -91,12 +188,12 @@ export function stripHtml(html: string): string {
     .replace(/<li[^>]*>/gi, "• ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#x27;|&#39;/g, "'")
     .replace(/&#x2F;/g, "/")
+    .replace(/&amp;/g, "&")
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n+/g, "\n\n")
     .trim();
@@ -110,6 +207,25 @@ export function domainFromUrl(url?: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+/** A normal web address, or undefined. Anything else (javascript:, data:, file:…) must never become a link. */
+export function httpUrl(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What people type in a "website" box: "asha.dev" means https://asha.dev. */
+export function webAddress(raw?: string | null): string | undefined {
+  const s = raw?.trim();
+  if (!s) return undefined;
+  const url = httpUrl(/^[a-z][a-z\d+.-]*:/i.test(s) ? s : `https://${s}`);
+  return url && new URL(url).hostname.includes(".") ? url : undefined;
 }
 
 /** Pause between requests to the same host. */

@@ -1,0 +1,149 @@
+import { cleanPersonName, singleLine } from "shared";
+import { and, eq } from "drizzle-orm";
+import { Router } from "express";
+import { z } from "zod";
+import { config } from "../config";
+import { db, schema } from "db";
+import { me } from "../lib/auth";
+import { badRequest, HttpError, notFound } from "../lib/errors";
+import { stripHtml } from "../lib/http";
+import { addUserJobs } from "../ingest";
+import { detectAts } from "../ingest/sources";
+import { applyKit, bestContact, formFields, jobAt, markApplied, resumeFileFor } from "../services/applyKit";
+import { companyDomain, findOrCreateCompany, nameFromDomain, type Company } from "../services/companies";
+import { contactsFor, type Contact } from "../services/contacts";
+import { addContact, findPeople } from "../services/people";
+import { draftEmail, type Message } from "../services/sequencer";
+import { spendQuota } from "../services/usage";
+
+/** All the Chrome extension can do. Its sign-in opens nothing else. */
+export const extensionRouter = Router();
+
+const PageUrl = z.url({ protocol: /^https?$/ }).max(2000);
+const Capture = z.object({
+  url: PageUrl,
+  title: z.string().max(1000).default(""),
+  text: z.string().max(200_000).default(""),
+  kind: z.enum(["auto", "job", "profile", "company"]).default("auto"),
+  person: z.object({ name: z.string().max(300), title: z.string().max(500).optional(), company: z.string().max(300).optional() }).optional(),
+  job: z.object({ title: z.string().max(500), company: z.string().max(300), location: z.string().max(500).optional(), description: z.string().max(100_000).optional() }).optional(),
+  companyWebsite: z.string().max(500).optional(),
+  draft: z.boolean().default(true),
+});
+
+const isOn = (host: string, ...sites: string[]) => sites.some((s) => host === s || host.endsWith(`.${s}`));
+
+/** Whose page is this? The hiring system's own link to a company comes first, then the name on the page, then the site. */
+async function companyOf(page: z.output<typeof Capture>): Promise<Company> {
+  const { companies: c } = schema;
+  const ats = detectAts(page.url);
+  const [linked] = ats ? await db.select().from(c).where(and(eq(c.atsType, ats.type), eq(c.atsToken, ats.token))).limit(1) : [];
+  if (linked && !page.person) return linked;
+  const named = singleLine(page.job?.company || page.person?.company || "", 120);
+  const domain = companyDomain(page.companyWebsite, named) ?? companyDomain(page.url, named);
+  const name = named || (ats ? nameFromDomain(ats.token) : domain ? nameFromDomain(domain) : "");
+  if (!name) throw badRequest("We can't tell which company this page is about. Add it in Miso by hand.");
+  return findOrCreateCompany({ name, domain, byUser: true });
+}
+
+/**
+ * One click on any careers page or profile: identify the company, save the job if it's a posting, find the
+ * right person and draft an email. The extension sends the page text it can already see.
+ */
+extensionRouter.post("/capture", async (req, res) => {
+  const user = me(req);
+  const page = Capture.parse(req.body);
+  const { hostname, pathname } = new URL(page.url);
+  const linkedin = isOn(hostname, "linkedin.com");
+  let job = page.person ? null : await jobAt(page.url);
+  const [known] = job?.companyId ? await db.select().from(schema.companies).where(eq(schema.companies.id, job.companyId)) : [];
+  const company = known ?? (await companyOf(page));
+
+  const boardFrontPage = detectAts(page.url) !== null && pathname.split("/").filter(Boolean).length < 2;
+  if (!job && !page.person && !boardFrontPage && (page.job || page.kind === "job")) {
+    const source = linkedin ? "linkedin" : isOn(hostname, "wellfound.com", "angel.co") ? "wellfound" : "extension";
+    const { jobs } = await addUserJobs(user.id, [
+      {
+        source,
+        externalId: `${source}:${page.url}`,
+        url: page.url,
+        title: page.job?.title || page.title.split(/[|–-]/)[0].trim(),
+        company: company.name,
+        companyDomain: company.domain,
+        location: page.job?.location,
+        description: page.job?.description ?? stripHtml(page.text).slice(0, 20_000),
+      },
+    ]);
+    job = jobs[0] ? ((await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobs[0].id)))[0] ?? null) : null;
+  }
+
+  let contacts = await contactsFor(user.id, company.id);
+  let target: Contact | null = null;
+  let note: string | null = null;
+  if (page.person) {
+    const name = cleanPersonName(page.person.name);
+    if (!name) throw badRequest("We couldn't read this person's name");
+    const saved = await addContact(company, { name, title: singleLine(page.person.title ?? "", 200) || undefined, linkedinUrl: linkedin ? `https://www.linkedin.com${pathname}` : undefined }, user);
+    contacts = [saved, ...contacts.filter((c) => c.id !== saved.id && c.name !== saved.name)];
+    target = saved;
+  } else {
+    if (!contacts.length && company.domain && !config.OFFLINE) {
+      await spendQuota(user, "ai_actions");
+      ({ contacts, note } = await findPeople(company, user));
+    }
+    target = bestContact(contacts, company.size);
+  }
+
+  // Saved like any other draft, so it can be checked and sent in Miso and isn't written twice
+  let draft: Message | null = null;
+  if (page.draft && target?.email && target.emailStatus !== "invalid") {
+    try {
+      draft = await draftEmail(user, { contactId: target.id, jobId: job?.id });
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      note = e.message;
+    }
+  }
+  res.json({
+    company: { id: company.id, name: company.name, domain: company.domain, product: company.product },
+    jobId: job?.id ?? null,
+    contacts: contacts.slice(0, 20),
+    target,
+    draft: draft && { id: draft.id, subject: draft.subject, body: draft.body, status: draft.status },
+    note,
+    appUrl: draft ? `${config.APP_URL}/outreach?message=${draft.id}` : `${config.APP_URL}/${job ? `jobs/${job.id}` : `companies/${company.id}`}`,
+  });
+});
+
+/** What goes into the application form on this page. The user looks it over and presses submit. */
+extensionRouter.get("/kit", async (req, res) => {
+  const user = me(req);
+  const { url } = z.object({ url: PageUrl }).parse(req.query);
+  const job = await jobAt(url);
+  const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, user.id));
+  if (!profile) throw notFound("Profile not found");
+  const kit = job ? await applyKit(user, job.id) : null;
+  const resume = await resumeFileFor(user, job?.id);
+  res.json({
+    fields: kit?.fields ?? formFields(user, profile),
+    job: kit?.job ?? null,
+    appliedAt: kit?.application?.appliedAt ?? null,
+    coverLetter: kit?.coverLetter?.text ?? null,
+    resume: resume && { name: resume.name, tailored: resume.tailored },
+    message: kit?.message ?? null,
+    appUrl: job ? `${config.APP_URL}/jobs/${job.id}` : null,
+  });
+});
+
+extensionRouter.get("/resume.pdf", async (req, res) => {
+  const { jobId } = z.object({ jobId: z.uuid().optional() }).parse(req.query);
+  const resume = await resumeFileFor(me(req), jobId);
+  if (!resume) throw notFound("No resume uploaded");
+  res.set({ "content-type": "application/pdf", "content-disposition": `attachment; filename="${resume.name}"` }).send(resume.file);
+});
+
+/** The user pressed submit on the company's form and said so. */
+extensionRouter.post("/applied", async (req, res) => {
+  const { jobId, applied } = z.object({ jobId: z.uuid(), applied: z.boolean().default(true) }).parse(req.body);
+  res.json({ application: await markApplied(me(req), jobId, applied) });
+});

@@ -2,43 +2,59 @@ import "./lib/polyfills"; // must load before pdf.js (see file)
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { type Request, type Response } from "express";
-import { requireAuth } from "./lib/auth";
-import { config } from "./config";
+import { requireAuth, requireExtension } from "./lib/auth";
+import { aiEnabled, config, isExtensionId } from "./config";
 import { pool } from "db";
 import { errorHandler } from "./lib/errors";
+import { accountRouter } from "./routes/account";
+import { adminRouter } from "./routes/admin";
 import { authRouter } from "./routes/auth";
 import { companiesRouter, contactsRouter } from "./routes/companies";
 import { crmRouter } from "./routes/crm";
 import { dashboardRouter } from "./routes/dashboard";
+import { extensionRouter } from "./routes/extension";
 import { gmailWebhook, inboxRouter, openPixel, outlookWebhook, unsubscribe, unsubscribePage } from "./routes/inbox";
 import { jobsRouter } from "./routes/jobs";
+import { kitRouter, networkRouter, proofRouter } from "./routes/kit";
 import { mailboxesRouter, oauthCallback } from "./routes/mailboxes";
-import { analyticsRouter, billingRouter, extensionRouter, notificationsRouter, orgRouter, publicProfile, publicResume } from "./routes/misc";
+import { analyticsRouter, billingRouter, notificationsRouter } from "./routes/misc";
+import { orgRouter } from "./routes/org";
 import { campaignsRouter, outreachRouter, sendingRouter } from "./routes/outreach";
 import { profileRouter } from "./routes/profile";
+import { publicRouter } from "./routes/public";
+import { workerState } from "./services/platform";
+
+/** This API answers with data and two tiny pages of its own, so nothing in an answer may run or be framed. */
+const HEADERS = {
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  ...(config.NODE_ENV === "production" ? { "strict-transport-security": "max-age=31536000" } : {}),
+};
+
+const allowed = (origin: string) => origin === new URL(config.APP_URL).origin || (origin.startsWith("chrome-extension://") && isExtensionId(origin.slice("chrome-extension://".length)));
 
 export function createApp() {
   const app = express();
-  app.set("trust proxy", 1);
+  app.set("trust proxy", config.TRUST_PROXY);
   app.disable("x-powered-by");
-  app.use(
-    cors({
-      origin: (origin, cb) => {
-        // the web app, plus the Chrome extension (chrome-extension://<id>)
-        if (!origin || origin === config.APP_URL || origin.startsWith("chrome-extension://")) return cb(null, true);
-        cb(null, false);
-      },
-      credentials: true,
-    }),
-  );
+  app.use((_req, res, next) => {
+    res.set(HEADERS);
+    next();
+  });
+  app.use(cors({ origin: (origin, cb) => cb(null, !origin || allowed(origin)), credentials: true }));
   app.use(express.json({ limit: "2mb" }));
-  app.use(express.urlencoded({ extended: false, limit: "100kb" })); // one-click unsubscribe posts a form
   app.use(cookieParser());
 
   const api = express.Router();
   api.get("/health", async (_req: Request, res: Response) => {
     await pool.query("select 1");
-    res.json({ ok: true, ai: Boolean(config.ANTHROPIC_API_KEY) && !config.AI_DISABLED });
+    res.json({ ok: true, ai: aiEnabled(), worker: await workerState() });
+  });
+  /** For an uptime monitor: fails when emails have stopped going out because the worker is down. */
+  api.get("/health/worker", async (_req: Request, res: Response) => {
+    const worker = await workerState();
+    res.status(worker.ok ? 200 : 503).json(worker);
   });
 
   // Public / webhook endpoints
@@ -49,16 +65,24 @@ export function createApp() {
   api.get("/t/o/:id", openPixel);
   api.get("/t/u/:id", unsubscribePage);
   api.post("/t/u/:id", unsubscribe); // RFC 8058 one-click
-  api.get("/public/resume/:slug", publicResume);
-  api.get("/public/:slug", publicProfile);
+  api.use("/public", publicRouter);
 
-  // Authenticated
+  // Everything from here on is somebody's own data
+  api.use((_req, res, next) => {
+    res.set("cache-control", "no-store");
+    next();
+  });
+  api.use("/extension", requireExtension, extensionRouter);
   api.use(requireAuth);
   api.use(dashboardRouter);
+  api.use("/account", accountRouter);
   api.use("/profile", profileRouter);
+  api.use("/jobs", kitRouter);
   api.use("/jobs", jobsRouter);
   api.use("/companies", companiesRouter);
   api.use("/contacts", contactsRouter);
+  api.use("/network", networkRouter);
+  api.use("/proof", proofRouter);
   api.use("/outreach", outreachRouter);
   api.use("/campaigns", campaignsRouter);
   api.use("/sending", sendingRouter);
@@ -69,7 +93,7 @@ export function createApp() {
   api.use("/notifications", notificationsRouter);
   api.use("/billing", billingRouter);
   api.use("/org", orgRouter);
-  api.use("/extension", extensionRouter);
+  api.use("/admin", adminRouter);
 
   app.use("/api", api);
   app.use((_req, res) => res.status(404).json({ error: "Not found" }));

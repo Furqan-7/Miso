@@ -6,15 +6,19 @@ import { db, pool, schema } from "db";
 import { SAMPLE_CONTACTS, SAMPLE_JOBS } from "../src/fixtures";
 import { ingestJobs } from "../src/ingest";
 import { devOutbox } from "../src/services/mail/providers";
-import { dispatchDue } from "../src/services/sequencer";
+import { dispatchDue } from "../src/services/dispatch";
+import { writeDueFollowups } from "../src/services/followups";
 import { tasks } from "../src/tasks";
+import { after, DAY, earnAutopilot, MINUTE, NO_GAP, until, workday } from "./helpers";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resumePath, UPLOAD_DIR } from "../src/lib/storage";
 import { makePdf } from "./pdf";
 
 const app = createApp();
 const agent = request.agent(app); // keeps the session cookie
-const FUTURE = () => new Date(Date.now() + 20 * 86400000);
+/** Eleven o'clock on a weekday where the sample companies are. Every later step takes a later day. */
+const FUTURE = workday(20);
+const SOON = () => new Date(Date.now() + 6 * MINUTE); // the five minutes to undo are over
 
 const RESUME = `Asha Verma
 Full Stack Developer
@@ -140,8 +144,13 @@ describe("job discovery", () => {
     expect(items[0].match.score).toBeGreaterThanOrEqual(70);
     expect(items[0].match.reasons.join(" ")).toMatch(/Next\.js|TypeScript/);
     expect(items.find((i) => i.companyName === "Global Opportunities")).toBeUndefined();
-    const go = items.find((i) => i.companyName === "Streamline Logistics");
+    // A US-only job for somebody in India: left out, but counted and there when asked for
+    expect(items.find((i) => i.companyName === "Streamline Logistics")).toBeUndefined();
+    expect(res.body.hidden).toMatchObject({ ineligible: 1, scams: 1 });
+    const all = (await agent.get("/api/jobs/feed?includeIneligible=true")).body.items as { companyName: string; match: { score: number; eligible: boolean; ineligibleReason: string } }[];
+    const go = all.find((i) => i.companyName === "Streamline Logistics");
     expect(go!.match.score).toBeLessThan(40);
+    expect(go!.match).toMatchObject({ eligible: false, ineligibleReason: expect.stringMatching(/United States|US/) });
     ids.paynest = (await db.select().from(schema.companies).where(eq(schema.companies.domain, "paynest.io")))[0].id;
     ids.tallyhouse = (await db.select().from(schema.companies).where(eq(schema.companies.domain, "tallyhouse.app")))[0].id;
   });
@@ -228,11 +237,14 @@ describe("sending, approval and tracking", () => {
     const res = await agent.post(`/api/outreach/messages/${ids.message}/approve`).send({ subject: "Built a checkout like yours", sendNow: true });
     expect(res.status).toBe(200);
     const before = devOutbox.length;
-    const report = await dispatchDue(new Date(Date.now() + 1000));
+    expect(new Date(res.body.undoUntil).getTime()).toBeGreaterThan(Date.now() + 4 * MINUTE);
+    expect((await dispatchDue(new Date(Date.now() + 1000))).sent).toBe(0); // still time to undo
+    const report = await dispatchDue(SOON());
     expect(report.sent).toBe(1);
     const sent = devOutbox[before];
     expect(sent.subject).toBe("Built a checkout like yours");
-    expect(sent.to).toContain("riya@paynest.io");
+    expect(sent.to).toBe("riya@paynest.io");
+    expect(sent.toName).toBe("Riya Kapoor");
     expect(sent.html).toContain("/api/t/o/");
     expect(sent.headers?.["List-Unsubscribe"]).toBeTruthy();
     const [msg] = await db.select().from(schema.messages).where(eq(schema.messages.id, ids.message));
@@ -265,29 +277,45 @@ describe("campaigns and sequences", () => {
 
   it("launches an autopilot bulk campaign on Pro, one email per company, skipping already-contacted ones", async () => {
     expect((await agent.post("/api/billing/plan").send({ plan: "pro" })).body.plan).toBe("pro");
-    const c = await agent.post("/api/campaigns").send({ name: "All startups hiring frontend", mode: "autopilot", tone: "casual", filters: { minScore: 40 }, abTest: true });
+    const wish = { name: "All startups hiring frontend", mode: "autopilot", tone: "casual", filters: { minScore: 40 }, abTest: true };
+    const early = await agent.post("/api/campaigns").send(wish);
+    expect(early.status).toBe(403); // the plan isn't enough: autopilot has to be earned
+    expect(early.body.error).toMatch(/approve/i);
+    await earnAutopilot(ids.userId);
+    const c = await agent.post("/api/campaigns").send(wish);
     expect(c.status).toBe(201);
     ids.campaign = c.body.campaign.id;
     const preview = await agent.get(`/api/campaigns/${ids.campaign}/preview`);
     expect(preview.body.count).toBeGreaterThan(1);
     const launch = await agent.post(`/api/campaigns/${ids.campaign}/launch`).send({});
-    expect(launch.status).toBe(200);
-    expect(launch.body.created).toBeGreaterThanOrEqual(1);
-    expect(launch.body.skipped.some((s: { company: string; reason: string }) => s.company === "PayNest" && s.reason === "already contacted")).toBe(true);
-    const msgs = launch.body.messages as { status: string; scheduledAt: string; variant: string | null }[];
-    expect(msgs.every((m) => m.status === "scheduled")).toBe(true);
-    // Scheduled for 10 AM recipient time (+ jitter) on a weekday
-    expect(new Date(msgs[0].scheduledAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
-    expect(msgs[0].variant).toBe("A");
+    expect(launch.status).toBe(202);
+    expect((await agent.post(`/api/campaigns/${ids.campaign}/launch`).send({})).status).toBe(409); // a double click
+    const { campaign, messages } = await until(async () => {
+      const r = await agent.get(`/api/campaigns/${ids.campaign}`);
+      return r.body.campaign.launchStatus === "done" && r.body;
+    });
+    const p = campaign.launchProgress as { done: number; total: number; created: number; skipped: { company: string; reason: string }[] };
+    expect(p.created).toBeGreaterThanOrEqual(1);
+    expect(p.done).toBe(p.total);
+    expect(p.skipped.some((s) => s.company === "PayNest" && s.reason === "already contacted")).toBe(true);
+    // No AI in these tests, so this is backup text. Autopilot never sends that by itself
+    const msgs = messages as { status: string; variant: string | null; createdAt: string; holdReasons: { code: string }[] }[];
+    expect(msgs).toHaveLength(p.created);
+    expect(msgs.every((m) => m.status === "pending_approval")).toBe(true);
+    expect(msgs.some((m) => m.holdReasons.some((h) => h.code === "template_text"))).toBe(true);
+    expect(msgs.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))[0].variant).toBe("A");
+    const ok = await agent.post("/api/outreach/messages/approve-all").send({});
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ approved: p.created, needsLook: [] });
   });
 
   it("sends due emails respecting the random gap, then queues a day-3 follow-up", async () => {
-    const r1 = await dispatchDue(FUTURE(), { minGapSeconds: 0, maxGapSeconds: 0 });
+    const r1 = await dispatchDue(FUTURE, NO_GAP);
     expect(r1.sent).toBeGreaterThanOrEqual(1);
     const [th] = await db.select().from(schema.messages).where(and(eq(schema.messages.campaignId, ids.campaign), eq(schema.messages.toEmail, "sam@tallyhouse.app"), eq(schema.messages.step, 0)));
     expect(th.status).toBe("sent");
     const [fu] = await db.select().from(schema.messages).where(and(eq(schema.messages.applicationId, th.applicationId!), eq(schema.messages.step, 1)));
-    expect(fu.status).toBe("scheduled");
+    expect(fu.status).toBe("planned"); // on the calendar; written when its day is close
     expect(fu.subject.startsWith("Re: ")).toBe(true);
     const gapDays = (fu.scheduledAt!.getTime() - th.sentAt!.getTime()) / 86400000;
     expect(gapDays).toBeGreaterThanOrEqual(2.5);
@@ -297,26 +325,31 @@ describe("campaigns and sequences", () => {
 
   it("approving a follow-up keeps its day-3 slot instead of sending it now", async () => {
     const [fu] = await db.select().from(schema.messages).where(and(eq(schema.messages.applicationId, ids.app), eq(schema.messages.step, 1)));
-    const slot = new Date(Date.now() + 3 * 86400000);
-    await db.update(schema.messages).set({ status: "pending_approval", scheduledAt: slot }).where(eq(schema.messages.id, fu.id));
+    const slot = fu.scheduledAt!;
+    expect((await agent.post(`/api/outreach/messages/${fu.id}/approve`).send({})).status).toBe(400); // nothing to approve yet
+    // On autopilot it's written just before. Without AI it's backup text, so it waits for a yes
+    await writeDueFollowups(after(slot, -20 * MINUTE));
     const res = await agent.post(`/api/outreach/messages/${fu.id}/approve`).send({});
     expect(res.status).toBe(200);
+    expect(res.body.message.body.length).toBeGreaterThan(20);
     expect(new Date(res.body.message.scheduledAt).getTime()).toBeGreaterThanOrEqual(slot.getTime() - 60_000);
-    await db.update(schema.messages).set({ status: "scheduled" }).where(eq(schema.messages.id, fu.id));
   });
 
   it("enforces a minimum gap between sends from one mailbox", async () => {
-    // make two messages due at once
-    const due = await db.select().from(schema.messages).where(and(eq(schema.messages.userId, ids.userId), eq(schema.messages.status, "scheduled")));
-    for (const m of due) await db.update(schema.messages).set({ scheduledAt: new Date(Date.now() - 1000) }).where(eq(schema.messages.id, m.id));
-    const r = await dispatchDue(new Date(), { minGapSeconds: 3600, maxGapSeconds: 3600 });
-    expect(r.sent).toBe(0); // last send from this mailbox was moments ago
-    expect(r.deferred).toBeGreaterThan(0);
+    const [box] = await db.select().from(schema.emailAccounts).where(eq(schema.emailAccounts.id, ids.account));
+    const [fu] = await db.select().from(schema.messages).where(and(eq(schema.messages.applicationId, ids.app), eq(schema.messages.step, 1)));
+    const at = after(fu.scheduledAt!, MINUTE);
+    // The last email from this mailbox was moments ago
+    await db.update(schema.emailAccounts).set({ nextSendAt: after(at, 60 * MINUTE) }).where(eq(schema.emailAccounts.id, box.id));
+    expect((await dispatchDue(at, NO_GAP)).sent).toBe(0);
+    const [still] = await db.select().from(schema.messages).where(eq(schema.messages.id, fu.id));
+    expect(still.status).toBe("scheduled"); // it keeps its place in the queue
+    await db.update(schema.emailAccounts).set({ nextSendAt: null }).where(eq(schema.emailAccounts.id, box.id));
   });
 
   it("one-click pause stops all sending", async () => {
     await agent.post("/api/sending/pause");
-    const r = await dispatchDue(FUTURE(), { minGapSeconds: 0, maxGapSeconds: 0 });
+    const r = await dispatchDue(after(FUTURE, 10 * DAY), NO_GAP);
     expect(r.sent).toBe(0);
     await agent.post("/api/sending/resume");
   });
@@ -325,6 +358,8 @@ describe("campaigns and sequences", () => {
 describe("replies, bounces and the inbox", () => {
   it("classifies an interested reply, stops the sequence, moves the card and notifies", async () => {
     const [th] = await db.select().from(schema.messages).where(and(eq(schema.messages.applicationId, ids.app), eq(schema.messages.step, 0)));
+    await db.update(schema.messages).set({ sentAt: new Date(Date.now() - 60 * MINUTE) }).where(eq(schema.messages.id, th.id));
+    await agent.put("/api/profile").send({ availability: "Tuesday or Thursday after 4 PM IST" });
     const res = await agent.post("/api/inbox/simulate").send({ messageId: th.id, body: "Hi Asha, thanks for reaching out! Would love to chat. What's your availability next week?" });
     expect(res.status).toBe(200);
     expect(res.body.category).toBe("interested");
@@ -347,8 +382,8 @@ describe("replies, bounces and the inbox", () => {
     const res = await agent.post(`/api/inbox/${r.id}/respond`).send({ body: r.suggestedReply });
     expect(res.status).toBe(201);
     expect(res.body.message.subject).toMatch(/^Re:/);
-    const report = await dispatchDue(FUTURE(), { minGapSeconds: 0, maxGapSeconds: 0 });
-    expect(report.sent).toBeGreaterThanOrEqual(1);
+    const report = await dispatchDue(SOON(), NO_GAP);
+    expect(report.sent).toBe(1);
     const [m] = await db.select().from(schema.messages).where(eq(schema.messages.id, res.body.message.id));
     expect(m.status).toBe("sent"); // used to be cancelled by the "reply received" check
   });
@@ -359,14 +394,16 @@ describe("replies, bounces and the inbox", () => {
     const [company] = await db.select().from(schema.companies).where(eq(schema.companies.domain, "paynest.io"));
     const [dev] = await db.select().from(schema.contacts).where(and(eq(schema.contacts.companyId, company.id), eq(schema.contacts.name, "Dev Malhotra")));
     const d = await agent.post("/api/outreach/drafts").send({ contactId: dev.id });
-    await agent.post(`/api/outreach/messages/${d.body.message.id}/approve`).send({ sendNow: true });
-    await dispatchDue(FUTURE(), { minGapSeconds: 0, maxGapSeconds: 0 });
+    await agent.post(`/api/outreach/messages/${d.body.message.id}/approve`).send({ sendNow: true }).expect(200);
+    await db.update(schema.emailAccounts).set({ nextSendAt: null }).where(eq(schema.emailAccounts.id, ids.account));
+    await dispatchDue(SOON(), NO_GAP);
+    await db.update(schema.messages).set({ sentAt: new Date() }).where(eq(schema.messages.id, d.body.message.id));
     const sim = await agent.post("/api/inbox/simulate").send({ messageId: d.body.message.id, body: "Thanks! Could you send over your resume?" });
     expect(sim.body.category).toBe("asked_for_resume");
     const resp = await agent.post(`/api/inbox/${sim.body.reply.id}/respond`).send({ body: "Here it is!" });
     expect(resp.body.message.attachResume).toBe(true);
     const before = devOutbox.length;
-    await dispatchDue(FUTURE(), { minGapSeconds: 0, maxGapSeconds: 0 });
+    await dispatchDue(SOON(), NO_GAP);
     const sent = devOutbox.slice(before).find((e) => e.text === "Here it is!");
     expect(sent?.attachments?.[0]).toMatchObject({ filename: "Asha_Verma_Resume.pdf", contentType: "application/pdf" });
   });
@@ -376,8 +413,12 @@ describe("replies, bounces and the inbox", () => {
     const [company] = await db.select().from(schema.companies).where(eq(schema.companies.domain, "lumenai.dev"));
     const [contact] = await db.select().from(schema.contacts).where(eq(schema.contacts.companyId, company.id));
     const d = await agent.post("/api/outreach/drafts").send({ contactId: contact.id });
-    await agent.post(`/api/outreach/messages/${d.body.message.id}/approve`).send({ sendNow: true });
-    await dispatchDue(FUTURE(), { minGapSeconds: 0, maxGapSeconds: 0 });
+    // The campaign already wrote to them, so a second first email needs a clear yes
+    const ask = await agent.post(`/api/outreach/messages/${d.body.message.id}/approve`).send({ sendNow: true });
+    expect(ask.status).toBe(409);
+    expect(ask.body.details.needsConfirmation.map((c: { code: string }) => c.code)).toEqual(["already_emailed"]);
+    await agent.post(`/api/outreach/messages/${d.body.message.id}/approve`).send({ sendNow: true, confirm: ["already_emailed"] }).expect(200);
+    await dispatchDue(SOON(), NO_GAP);
     const res = await agent.post("/api/inbox/simulate").send({ messageId: d.body.message.id, body: "Address not found", bounce: true });
     expect(res.body.bounced).toBe(true);
     const [c] = await db.select().from(schema.contacts).where(eq(schema.contacts.id, contact.id));
@@ -391,9 +432,9 @@ describe("replies, bounces and the inbox", () => {
     const [company] = await db.select().from(schema.companies).where(eq(schema.companies.domain, "pixelcraft.design"));
     const [contact] = await db.select().from(schema.contacts).where(eq(schema.contacts.companyId, company.id));
     const d = await agent.post("/api/outreach/drafts").send({ contactId: contact.id });
-    await agent.post(`/api/outreach/messages/${d.body.message.id}/approve`).send({ sendNow: true });
-    const r = await dispatchDue(new Date(), { minGapSeconds: 0, maxGapSeconds: 0 });
-    expect(r.sent).toBe(0);
+    await agent.post(`/api/outreach/messages/${d.body.message.id}/approve`).send({ sendNow: true, confirm: ["already_emailed"] }).expect(200);
+    const r = await dispatchDue(SOON(), NO_GAP);
+    expect(r.sent).toBe(0); // others left this mailbox in the last 24 hours
     const [m] = await db.select().from(schema.messages).where(eq(schema.messages.id, d.body.message.id));
     expect(m.status).toBe("scheduled");
     expect(m.scheduledAt!.getTime()).toBeGreaterThan(Date.now() + 3600_000);
@@ -469,7 +510,7 @@ describe("extras", () => {
 
   it("reports plan usage", async () => {
     const res = await agent.get("/api/billing");
-    expect(res.body.plan).toBe("college");
+    expect(res.body.plan).toBe("pro"); // starting a college group doesn't lower the plan they pay for
     expect(res.body.usage.sends.used).toBeGreaterThan(0);
   });
 
@@ -510,16 +551,34 @@ describe("extras", () => {
     expect(await db.select().from(schema.suppressions).where(eq(schema.suppressions.email, m.toEmail))).toHaveLength(1);
   });
 
-  it("only the person who added a contact can edit it", async () => {
-    const [kabir] = await db.select().from(schema.contacts).where(eq(schema.contacts.name, "Kabir Singh"));
+  it("editing somebody else's contact changes only your own copy", async () => {
     const stranger = request.agent(app);
     await stranger.post("/api/auth/signup").send({ name: "Stranger", email: "stranger@example.com", password: "supersecret1" });
-    expect((await stranger.patch(`/api/contacts/${kabir.id}`).send({ title: "CEO" })).status).toBe(403);
+    const [riya] = await db.select().from(schema.contacts).where(eq(schema.contacts.email, "riya@paynest.io"));
+    const copy = await stranger.patch(`/api/contacts/${riya.id}`).send({ title: "Office manager", email: "wrong@paynest.io" });
+    expect(copy.status).toBe(200);
+    expect(copy.body.contact.id).not.toBe(riya.id);
+    const [same] = await db.select().from(schema.contacts).where(eq(schema.contacts.id, riya.id));
+    expect(same).toMatchObject({ title: riya.title, email: riya.email });
+    const seen = async (a: typeof agent, name: string) => (await a.get(`/api/companies/${riya.companyId}`)).body.contacts.filter((c: { name: string }) => c.name === name).map((c: { title: string }) => c.title);
+    expect(await seen(stranger, riya.name)).toEqual(["Office manager"]);
+    expect(await seen(agent, riya.name)).toEqual([riya.title]);
+    // Somebody a user typed in is theirs alone
+    const [kabir] = await db.select().from(schema.contacts).where(eq(schema.contacts.name, "Kabir Singh"));
+    expect(await seen(agent, kabir.name)).toEqual(["Engineering Manager"]);
+    expect(await seen(stranger, kabir.name)).toEqual([]);
+    expect((await stranger.patch(`/api/contacts/${kabir.id}`).send({ title: "CEO" })).status).toBe(404);
     expect((await agent.patch(`/api/contacts/${kabir.id}`).send({ title: "Senior EM" })).status).toBe(200);
+    expect(await seen(agent, kabir.name)).toEqual(["Senior EM"]);
   });
 
   it("sends the daily digest of new matches", async () => {
-    const r = await tasks.dailyDigest();
+    // At eight in the morning where the user lives, and only then
+    const eight = new Date();
+    eight.setUTCHours(2, 45, 0, 0); // 08:15 in India
+    const near = eight.getTime() > Date.now() ? eight : new Date(eight.getTime() + DAY);
+    expect((await tasks.dailyDigest(after(near, 60 * MINUTE))).users).toBe(0);
+    const r = await tasks.dailyDigest(near);
     expect(r.users).toBeGreaterThanOrEqual(1);
     const notes = await agent.get("/api/notifications");
     expect(notes.body.items.some((n: { type: string }) => n.type === "daily_digest")).toBe(true);

@@ -1,488 +1,478 @@
-import {
-  contactPriority,
-  DEFAULT_SEND_WINDOW,
-  effectiveDailyLimit,
-  guessTimezone,
-  nextSendTime,
-  PLAN_LIMITS,
-  planAllows,
-  randomGapSeconds,
-  type SendWindow,
-  type Tone,
-} from "shared";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { config } from "../config";
+import { checkSpam, isReviewSample, nextSendTime, OPEN_MESSAGE_STATUSES, recheckFacts, type GateCode, type GateIssue, type SendWindow, type SentenceCheck, type Tone } from "shared";
+import { and, asc, desc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
 import { randomToken } from "../lib/crypto";
-import { readResume } from "../lib/storage";
-import { badRequest, forbidden, notFound } from "../lib/errors";
-import { logger } from "../lib/logger";
-import { ProviderError, sendEmail, type EmailAccount } from "./mail/providers";
-import { newMessageId, textToHtml } from "./mail/mime";
-import { findPeople } from "./people";
-import { incrementUsage } from "./usage";
-import { generateEmail, loadEmailContext } from "./writer";
+import { badRequest, conflict, HttpError, notFound } from "../lib/errors";
+import { logEvent, upsertApplication, type Conn } from "./applications";
+import { visibleContact } from "./contacts";
+import { answeredSince, contextOf, earlierEmails, factsFor, runGate, sendingHours, toHold, type Message } from "./gate";
+import type { EmailAccount } from "./mail/providers";
+import { suppression } from "./suppression";
+import { type GeneratedEmail, generateEmail, jobAtCompany, loadEmailContext } from "./writer";
 
+export type { Message } from "./gate";
 type User = typeof schema.users.$inferSelect;
-export type Message = typeof schema.messages.$inferSelect;
 type Campaign = typeof schema.campaigns.$inferSelect;
 
-// ------------------------------------------------------------------ applications
-export async function upsertApplication(input: {
-  userId: string;
-  companyId: string;
-  jobId?: string | null;
-  contactId?: string | null;
-  campaignId?: string | null;
-  source?: "auto" | "manual";
-  roleTitle?: string | null;
-  stage?: "found" | "emailed" | "replied" | "interview" | "offer" | "rejected";
-  appliedVia?: string | null;
-}) {
-  const [existing] = await db
-    .select()
-    .from(schema.applications)
-    .where(and(eq(schema.applications.userId, input.userId), eq(schema.applications.companyId, input.companyId), input.jobId ? eq(schema.applications.jobId, input.jobId) : isNull(schema.applications.jobId)));
-  if (existing) {
-    const patch: Partial<typeof schema.applications.$inferInsert> = {};
-    if (input.contactId && !existing.contactId) patch.contactId = input.contactId;
-    if (input.campaignId && !existing.campaignId) patch.campaignId = input.campaignId;
-    if (Object.keys(patch).length) {
-      const [u] = await db.update(schema.applications).set({ ...patch, updatedAt: new Date() }).where(eq(schema.applications.id, existing.id)).returning();
-      return u;
-    }
-    return existing;
-  }
-  const [row] = await db
-    .insert(schema.applications)
-    .values({
-      userId: input.userId,
-      companyId: input.companyId,
-      jobId: input.jobId ?? null,
-      contactId: input.contactId ?? null,
-      campaignId: input.campaignId ?? null,
-      source: input.source ?? "auto",
-      roleTitle: input.roleTitle ?? null,
-      stage: input.stage ?? "found",
-      appliedVia: input.appliedVia ?? null,
-    })
-    .returning();
-  await logEvent(row.id, "created", { source: row.source, stage: row.stage });
-  return row;
-}
+const DAY = 86_400_000;
+/** Every approved email waits this long, so a slip can be taken back. */
+export const UNDO_MS = 5 * 60_000;
+/** Waiting for the user. */
+const WAITING = ["draft", "pending_approval", "held"] as const;
+/** The user can still change these ("failed" never left). */
+const REVIEWABLE = [...WAITING, "failed"] as const;
+const isReviewable = (s: Message["status"]) => (REVIEWABLE as readonly string[]).includes(s);
+/** We lost track of this one while sending. That doubt stays until the user settles it, whatever else changes. */
+const mayHaveLeft = (m: Message) => m.holdReasons.filter((h) => h.code === "unconfirmed_send");
 
-export async function logEvent(applicationId: string, type: string, payload: Record<string, unknown> = {}) {
-  await db.insert(schema.applicationEvents).values({ applicationId, type, payload });
-}
-
-const STAGE_ORDER = ["found", "emailed", "replied", "interview", "offer", "rejected"] as const;
-/** Move forward only (a late "sent" event must not drag an interview back to "emailed"). */
-export async function advanceStage(applicationId: string, stage: (typeof STAGE_ORDER)[number], reason: string) {
-  const [app] = await db.select().from(schema.applications).where(eq(schema.applications.id, applicationId));
-  if (!app) return;
-  if (app.stage === "rejected" || app.stage === "offer") return;
-  if (STAGE_ORDER.indexOf(stage) <= STAGE_ORDER.indexOf(app.stage) && stage !== "rejected") return;
-  await db.update(schema.applications).set({ stage, updatedAt: new Date() }).where(eq(schema.applications.id, applicationId));
-  await logEvent(applicationId, "stage_changed", { from: app.stage, to: stage, reason });
-}
-
-// ------------------------------------------------------------------ drafting
-export async function isSuppressed(userId: string, email: string) {
-  const rows = await db
-    .select({ id: schema.suppressions.id })
-    .from(schema.suppressions)
-    .where(and(eq(schema.suppressions.email, email.toLowerCase()), or(eq(schema.suppressions.userId, userId), isNull(schema.suppressions.userId))));
-  return rows.length > 0;
-}
-
+// ------------------------------------------------------------------ mailboxes
+/** The healthiest mailbox that can send now. If none can, one that's paused or disconnected: the email then waits for it. */
 export async function defaultAccount(userId: string): Promise<EmailAccount | null> {
-  const [acc] = await db
-    .select()
-    .from(schema.emailAccounts)
-    .where(and(eq(schema.emailAccounts.userId, userId), eq(schema.emailAccounts.status, "active")))
-    .orderBy(desc(schema.emailAccounts.healthScore), asc(schema.emailAccounts.createdAt));
-  return acc ?? null;
+  const rows = await db.select().from(schema.emailAccounts).where(eq(schema.emailAccounts.userId, userId)).orderBy(desc(schema.emailAccounts.healthScore), asc(schema.emailAccounts.createdAt));
+  const rank = (a: EmailAccount) => (a.status === "active" ? (a.cooldownUntil && a.cooldownUntil > new Date() ? 1 : 0) : a.status === "paused" ? 2 : 3);
+  return rows.toSorted((a, b) => rank(a) - rank(b))[0] ?? null;
 }
 
-/** Create a draft email for a contact (optionally tied to a job/campaign). */
-export async function draftEmail(
-  user: User,
-  input: { contactId: string; jobId?: string | null; tone?: Tone; campaignId?: string | null; step?: number; status?: "draft" | "pending_approval" | "scheduled"; variant?: "A" | "B" | null; emailAccountId?: string | null },
-): Promise<Message> {
-  const [contact] = await db.select().from(schema.contacts).where(eq(schema.contacts.id, input.contactId));
-  if (!contact) throw notFound("Contact not found");
+/** Only ever hand out a mailbox to the person who connected it. */
+export async function ownAccount(userId: string, accountId: string, q: Conn = db): Promise<EmailAccount> {
+  const [a] = await q.select().from(schema.emailAccounts).where(and(eq(schema.emailAccounts.id, accountId), eq(schema.emailAccounts.userId, userId)));
+  if (!a) throw notFound("Mailbox not found");
+  return a;
+}
+
+// ------------------------------------------------------------------ messages
+export async function ownMessage(userId: string, id: string): Promise<Message> {
+  const [m] = await db.select().from(schema.messages).where(and(eq(schema.messages.id, id), eq(schema.messages.userId, userId)));
+  if (!m) throw notFound("Message not found");
+  return m;
+}
+
+const STATE: Record<Message["status"], string> = {
+  draft: "still a draft",
+  planned: "not written yet",
+  pending_approval: "waiting for your OK",
+  held: "on hold",
+  scheduled: "already queued. Undo it first",
+  sending: "being sent right now",
+  sent: "already sent",
+  bounced: "already sent, and it bounced",
+  failed: "marked as failed",
+  cancelled: "cancelled",
+};
+const tooLate = (m: Pick<Message, "status">) => conflict(`This email is ${STATE[m.status]}.`);
+
+const written = (gen: GeneratedEmail) => ({
+  body: gen.body,
+  subjectVariants: gen.subjects,
+  textBy: gen.source === "ai" ? ("ai" as const) : ("template" as const),
+  evidence: gen.evidence,
+  spamScore: gen.spam.score,
+  spamHits: gen.spam.hits.map((h) => h.phrase),
+});
+
+export interface DraftInput {
+  contactId: string;
+  jobId?: string | null;
+  tone?: Tone;
+  campaignId?: string | null;
+  variant?: "A" | "B" | null;
+  emailAccountId?: string | null;
+}
+
+/** Create a first email for a contact (optionally tied to a job/campaign). It always waits for a yes. */
+export async function draftEmail(user: User, input: DraftInput): Promise<Message> {
+  const contact = await visibleContact(user.id, input.contactId);
   if (!contact.email) throw badRequest("This contact has no email address yet. Run the email finder first.");
   if (contact.emailStatus === "invalid") throw badRequest("This address failed verification, so it would bounce.");
-  if (await isSuppressed(user.id, contact.email)) throw badRequest("This address is on your suppression list (bounced or unsubscribed).");
-  const [job] = input.jobId ? await db.select().from(schema.jobs).where(eq(schema.jobs.id, input.jobId)) : [];
+  if (contact.leftAt) throw badRequest(`${contact.name} doesn't work there anymore. Pick someone else.`);
+  const toEmail = contact.email.trim().toLowerCase();
+  const off = await suppression(user.id, toEmail);
+  if (off) throw badRequest(off.message);
+  if (input.emailAccountId) await ownAccount(user.id, input.emailAccountId);
+  const job = input.jobId ? await jobAtCompany(input.jobId, contact.companyId) : null;
   const app = await upsertApplication({ userId: user.id, companyId: contact.companyId, jobId: input.jobId, contactId: contact.id, campaignId: input.campaignId, roleTitle: job?.title });
   const tone = input.tone ?? "casual";
+  const fits = (m: Message) => !input.tone || m.tone === input.tone;
+
+  // Clicking "Write" twice shouldn't leave two emails to the same person in the queue
+  const waiting = (q: Conn = db) =>
+    q
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.applicationId, app.id), eq(schema.messages.contactId, contact.id), eq(schema.messages.kind, "cold"), inArray(schema.messages.status, [...WAITING])))
+      .orderBy(desc(schema.messages.createdAt))
+      .limit(1);
+  const [open] = await waiting();
+  if (open) return fits(open) ? open : regenerateMessage(user, open.id, tone);
+
   const [campaign] = input.campaignId ? await db.select({ includeResume: schema.campaigns.includeResume }).from(schema.campaigns).where(eq(schema.campaigns.id, input.campaignId)) : [];
-  const ctx = await loadEmailContext(user.id, contact.id, { jobId: input.jobId, tone, step: input.step ?? 0, includeLink: campaign?.includeResume ?? true });
-  const gen = await generateEmail(user, ctx);
-  const subject = input.variant === "B" && gen.subjects[1] ? gen.subjects[1] : gen.subject;
+  const gen = await generateEmail(user, await loadEmailContext(user.id, contact.id, { jobId: input.jobId, tone, includeLink: campaign?.includeResume ?? true }));
   const account = input.emailAccountId ? null : await defaultAccount(user.id);
-  const [msg] = await db
-    .insert(schema.messages)
-    .values({
-      userId: user.id,
-      applicationId: app.id,
-      campaignId: input.campaignId ?? null,
-      contactId: contact.id,
-      emailAccountId: input.emailAccountId ?? account?.id ?? null,
-      toEmail: contact.email,
-      step: input.step ?? 0,
-      subject,
-      body: gen.body,
-      subjectVariants: gen.subjects,
-      variant: input.variant ?? null,
-      tone,
-      templateKey: `${gen.source}:${tone}:step${input.step ?? 0}`,
-      status: input.status ?? "draft",
-      trackingId: randomToken(12),
-      spamScore: gen.spam.score,
-      spamHits: gen.spam.hits.map((h) => h.phrase),
-    })
-    .returning();
-  await logEvent(app.id, "draft_created", { messageId: msg.id, step: msg.step });
-  return msg;
+  return db.transaction(async (tx) => {
+    await lockUser(tx, user.id);
+    const [already] = await waiting(tx);
+    if (already) return already;
+    const [msg] = await tx
+      .insert(schema.messages)
+      .values({
+        userId: user.id,
+        applicationId: app.id,
+        campaignId: input.campaignId ?? null,
+        contactId: contact.id,
+        emailAccountId: input.emailAccountId ?? account?.id ?? null,
+        toEmail,
+        subject: input.variant === "B" && gen.subjects[1] ? gen.subjects[1] : gen.subject,
+        ...written(gen),
+        variant: input.variant ?? null,
+        tone,
+        templateKey: `${gen.source}:${tone}:step0`,
+        status: "pending_approval",
+        trackingId: randomToken(12),
+      })
+      .returning();
+    await logEvent(app.id, "draft_created", { messageId: msg.id, step: 0 }, tx);
+    return msg;
+  });
 }
 
-/** Schedule a message for the next good slot in the recipient's time zone. */
-export async function scheduleMessage(messageId: string, opts: { notBefore?: Date; window?: SendWindow; status?: "scheduled" | "pending_approval" } = {}) {
-  const [msg] = await db.select().from(schema.messages).where(eq(schema.messages.id, messageId));
-  if (!msg) throw notFound("Message not found");
-  const [contact] = msg.contactId ? await db.select().from(schema.contacts).where(eq(schema.contacts.id, msg.contactId)) : [];
-  const [company] = contact ? await db.select().from(schema.companies).where(eq(schema.companies.id, contact.companyId)) : [];
-  const tz = contact?.timezone ?? company?.timezone ?? guessTimezone(company?.location, "UTC");
-  const [campaign] = msg.campaignId ? await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, msg.campaignId)) : [];
-  const window = opts.window ?? campaign?.sendWindow ?? DEFAULT_SEND_WINDOW;
-  const when = nextSendTime(tz, opts.notBefore ?? new Date(), window, 25);
-  const [updated] = await db.update(schema.messages).set({ status: opts.status ?? "scheduled", scheduledAt: when }).where(eq(schema.messages.id, messageId)).returning();
-  return updated;
-}
+/** One thing at a time per user: sending, approving and drafting can't trip over each other. */
+export const lockUser = (tx: Conn, userId: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`user:${userId}`}, 0))`);
+export const lockRecipient = (tx: Conn, email: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`to:${email.toLowerCase()}`}, 0))`);
 
-export async function approveMessage(user: User, messageId: string, edits: { subject?: string; body?: string; sendNow?: boolean } = {}) {
-  const [msg] = await db.select().from(schema.messages).where(and(eq(schema.messages.id, messageId), eq(schema.messages.userId, user.id)));
-  if (!msg) throw notFound("Message not found");
-  if (!["draft", "pending_approval"].includes(msg.status)) throw badRequest(`Message is already ${msg.status}`);
-  if (edits.subject || edits.body) await db.update(schema.messages).set({ subject: edits.subject ?? msg.subject, body: edits.body ?? msg.body }).where(eq(schema.messages.id, msg.id));
-  if (!msg.emailAccountId) {
-    const acc = await defaultAccount(user.id);
-    if (!acc) throw badRequest("Connect a Gmail or Outlook account before sending.");
-    await db.update(schema.messages).set({ emailAccountId: acc.id }).where(eq(schema.messages.id, msg.id));
-  }
-  if (edits.sendNow) {
-    const [u] = await db.update(schema.messages).set({ status: "scheduled", scheduledAt: new Date() }).where(eq(schema.messages.id, msg.id)).returning();
-    return u;
-  }
-  // Follow-ups keep their day-3/7/14 slot; approving early must not send them early.
-  const notBefore = msg.scheduledAt && msg.scheduledAt > new Date() ? msg.scheduledAt : new Date();
-  return scheduleMessage(msg.id, { notBefore });
-}
-
-/** Cancel queued follow-ups for an application (used when they reply). */
-export async function stopSequence(applicationId: string, reason: string) {
-  const cancelled = await db
+/** Write it again, for a message the user hasn't approved yet. */
+export async function regenerateMessage(user: User, id: string, tone?: Tone): Promise<Message> {
+  const m = await ownMessage(user.id, id);
+  if (m.kind === "reply") throw badRequest("This is your own answer. Edit it instead.");
+  if (!isReviewable(m.status)) throw tooLate(m);
+  const gen = await generateEmail(user, await contextOf(m, { tone }));
+  const [u] = await db
     .update(schema.messages)
-    .set({ status: "cancelled", error: reason })
-    .where(and(eq(schema.messages.applicationId, applicationId), inArray(schema.messages.status, ["scheduled", "pending_approval", "draft"])))
-    .returning({ id: schema.messages.id });
-  if (cancelled.length) await logEvent(applicationId, "sequence_stopped", { reason, cancelled: cancelled.length });
+    .set({ ...written(gen), subject: m.kind === "followup" ? m.subject : gen.subject, tone: tone ?? m.tone, templateKey: `${gen.source}:${tone ?? m.tone}:step${m.step}`, status: "pending_approval", edited: false, confirmed: [], holdReasons: mayHaveLeft(m), error: null })
+    .where(and(eq(schema.messages.id, m.id), inArray(schema.messages.status, [...REVIEWABLE])))
+    .returning();
+  if (!u) throw tooLate(await ownMessage(user.id, id));
+  return u;
+}
+
+/** What changes with the text: the checks on it, and any "send anyway" the user gave for the old version. */
+async function editsFor(m: Message, edits: { subject?: string; body?: string }) {
+  const subject = edits.subject?.trim() || m.subject;
+  const body = edits.body?.trim() ? edits.body : m.body;
+  if (subject === m.subject && body === m.body) return null;
+  const spam = checkSpam(subject, body);
+  let evidence: SentenceCheck[] = [];
+  if (body === m.body) evidence = m.evidence;
+  else if (m.kind !== "reply") evidence = recheckFacts(body, await contextOf(m), m.evidence);
+  return { subject, body, evidence, spamScore: spam.score, spamHits: spam.hits.map((h) => h.phrase), edited: true, confirmed: [] as GateCode[] };
+}
+
+export async function editMessage(user: User, id: string, edits: { subject?: string; body?: string }): Promise<Message> {
+  const m = await ownMessage(user.id, id);
+  if (!isReviewable(m.status) && m.status !== "scheduled") throw tooLate(m);
+  const patch = await editsFor(m, edits);
+  if (!patch) return m;
+  let next: Partial<typeof schema.messages.$inferInsert> = { holdReasons: mayHaveLeft(m), ...(m.status === "held" ? { status: "pending_approval" } : {}) };
+  if (m.status === "scheduled") {
+    // Already approved: the new text gets the same check, and its own few minutes to change your mind
+    const now = new Date();
+    const issues = (await runGate({ ...m, ...patch }, { approvedBy: "user", now, confirmed: [] })).issues.filter((i) => i.action !== "wait");
+    next = issues.length
+      ? { status: "pending_approval", approvedAt: null, approvedBy: null, holdReasons: issues.map(toHold) }
+      : { approvedAt: now, approvedBy: "user", scheduledAt: new Date(Math.max(m.scheduledAt?.getTime() ?? 0, now.getTime() + UNDO_MS)), holdReasons: [] };
+  }
+  const [u] = await db.update(schema.messages).set({ ...patch, ...next }).where(and(eq(schema.messages.id, m.id), eq(schema.messages.status, m.status))).returning();
+  if (!u) throw tooLate(await ownMessage(user.id, id));
+  return u;
+}
+
+// ------------------------------------------------------------------ scheduling
+/** The next good moment for this email on the recipient's clock. */
+export async function slotFor(m: Pick<Message, "contactId" | "campaignId" | "userId">, notBefore: Date, q: Conn = db): Promise<{ at: Date; tz: string; window: SendWindow }> {
+  const [contact] = m.contactId ? await q.select().from(schema.contacts).where(eq(schema.contacts.id, m.contactId)) : [];
+  const [company] = contact ? await q.select().from(schema.companies).where(eq(schema.companies.id, contact.companyId)) : [];
+  const [campaign] = m.campaignId ? await q.select({ window: schema.campaigns.sendWindow }).from(schema.campaigns).where(eq(schema.campaigns.id, m.campaignId)) : [];
+  const [profile] = await q.select({ tz: schema.profiles.timezone }).from(schema.profiles).where(eq(schema.profiles.userId, m.userId));
+  const hours = sendingHours({ contactTz: contact?.timezone, company, senderTz: profile?.tz }, campaign?.window);
+  return { ...hours, at: nextSendTime(hours.tz, notBefore, hours.window, 25) };
+}
+
+const later = (...dates: (Date | null | undefined)[]) => new Date(Math.max(...dates.map((d) => d?.getTime() ?? 0)));
+
+export interface ApproveInput {
+  subject?: string;
+  body?: string;
+  sendNow?: boolean;
+  /** Doubts the user has read and accepts for this text. */
+  confirm?: ConfirmCode[];
+}
+export type ConfirmCode = GateCode | "unconfirmed_send";
+
+/** Anything that stands between this email and "approved", as an error the app can show. */
+function refuse(issues: GateIssue[], doubts: { code: ConfirmCode; message: string }[]): void {
+  const hard = issues.filter((i) => i.action === "stop" || i.action === "fix");
+  if (hard.length) throw badRequest(hard.map((i) => i.message).join(" "), { issues: hard });
+  const ask = [...doubts, ...issues.filter((i) => i.action === "confirm")].map((i) => ({ code: i.code, message: i.message }));
+  if (ask.length) throw conflict(ask.map((i) => i.message).join(" "), { needsConfirmation: ask });
+}
+
+/**
+ * The user says yes. The email is checked first, then waits at least five minutes (undo) and otherwise
+ * for a good hour on the recipient's clock.
+ */
+export async function approveMessage(user: User, id: string, input: ApproveInput = {}): Promise<Message> {
+  const m = await ownMessage(user.id, id);
+  if (m.status === "planned") throw badRequest("This follow-up isn't written yet. Choose \"Write it now\" to read it first.");
+  if (!isReviewable(m.status)) throw tooLate(m);
+  const own = m.emailAccountId ? await ownAccount(user.id, m.emailAccountId).catch(() => null) : null;
+  // A first email can leave from any mailbox that works. A follow-up stays with its conversation, a campaign with its choice
+  const fixed = m.kind !== "cold" || Boolean(m.campaignId);
+  const mailbox = (fixed || own?.status === "active" ? own : null) ?? (await defaultAccount(user.id));
+  if (!mailbox) throw badRequest("Connect a Gmail or Outlook account before sending.");
+  const edits = await editsFor(m, input);
+  const now = new Date();
+  const next: Message = { ...m, ...(edits ?? {}) };
+  const facts = await factsFor(next);
+  next.evidence = facts.evidence; // what the user says yes to is what's true now
+  const said = input.confirm ?? [];
+  const confirmed = [...new Set([...next.confirmed, ...said.filter((c): c is GateCode => c !== "unconfirmed_send")])];
+  const { issues } = await runGate(next, { approvedBy: "user", now, confirmed, facts });
+  refuse(issues, said.includes("unconfirmed_send") ? [] : mayHaveLeft(m).map((h) => ({ code: "unconfirmed_send", message: h.message })));
+
+  const earliest = later(new Date(now.getTime() + UNDO_MS), issues.find((i) => i.action === "wait")?.until);
+  // Follow-ups keep their day-3/7/14 slot; approving early must not send them early.
+  const planned = m.kind === "followup" && m.scheduledAt && m.scheduledAt > earliest ? m.scheduledAt : null;
+  // Answers go out right away, unless the user asked for a better hour
+  const rush = input.sendNow ?? m.kind === "reply";
+  const scheduledAt = rush ? earliest : (planned ?? (await slotFor(m, earliest)).at);
+  const [u] = await db
+    .update(schema.messages)
+    .set({
+      ...(edits ?? {}),
+      evidence: next.evidence,
+      emailAccountId: mailbox.id,
+      status: "scheduled",
+      scheduledAt,
+      sendNow: rush,
+      approvedAt: now,
+      approvedBy: "user",
+      confirmed,
+      holdReasons: [],
+      attempts: 0,
+      claimedAt: null,
+      providerDraftId: null,
+      error: null,
+    })
+    .where(and(eq(schema.messages.id, m.id), eq(schema.messages.status, m.status)))
+    .returning();
+  if (!u) throw tooLate(await ownMessage(user.id, id));
+  return u;
+}
+
+/** Approve everything that's ready. What needs a closer look stays, with the reason. */
+export async function approveAll(user: User): Promise<{ approved: number; needsLook: { id: string; to: string; reason: string }[] }> {
+  const pending = await db.select().from(schema.messages).where(and(eq(schema.messages.userId, user.id), eq(schema.messages.status, "pending_approval"))).orderBy(asc(schema.messages.createdAt));
+  const out = { approved: 0, needsLook: [] as { id: string; to: string; reason: string }[] };
+  for (const m of pending) {
+    try {
+      await approveMessage(user, m.id);
+      out.approved++;
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      if (e.status === 400 && /^Connect a/.test(e.message)) throw e; // the same for all of them
+      out.needsLook.push({ id: m.id, to: m.toEmail, reason: e.message });
+    }
+  }
+  return out;
+}
+
+/** Take an approval back. Works until the moment the email is handed over. */
+export async function undoApproval(user: User, id: string): Promise<Message> {
+  const m = await ownMessage(user.id, id);
+  if (m.status !== "scheduled") throw tooLate(m);
+  // "Send now" on a follow-up moved it forward; give it its own day back
+  const slot = m.kind === "followup" ? await followupSlot(m) : null;
+  const [u] = await db
+    .update(schema.messages)
+    .set({ status: "pending_approval", approvedAt: null, approvedBy: null, sendNow: false, scheduledAt: slot, claimedAt: null })
+    .where(and(eq(schema.messages.id, m.id), eq(schema.messages.status, "scheduled")))
+    .returning();
+  if (!u) throw tooLate(await ownMessage(user.id, id));
+  return u;
+}
+
+export async function cancelMessage(user: User, id: string): Promise<Message> {
+  const [u] = await db
+    .update(schema.messages)
+    .set({ status: "cancelled", error: "cancelled by you", holdReasons: [] })
+    .where(and(eq(schema.messages.id, id), eq(schema.messages.userId, user.id), inArray(schema.messages.status, [...OPEN_MESSAGE_STATUSES])))
+    .returning();
+  if (!u) throw tooLate(await ownMessage(user.id, id));
+  return u;
+}
+
+/**
+ * Cancel the automatic emails still waiting for an application, or only the ones to one person.
+ * Answers the user wrote themselves are never touched.
+ */
+export async function stopSequence(target: { applicationId?: string | null; userId?: string; toEmail?: string }, reason: string, q: Conn = db): Promise<number> {
+  const where = target.toEmail && target.userId ? and(eq(schema.messages.userId, target.userId), eq(schema.messages.toEmail, target.toEmail.toLowerCase())) : target.applicationId ? eq(schema.messages.applicationId, target.applicationId) : null;
+  if (!where) return 0;
+  const cancelled = await q
+    .update(schema.messages)
+    .set({ status: "cancelled", error: reason, holdReasons: [] })
+    .where(and(where, inArray(schema.messages.kind, ["cold", "followup"]), inArray(schema.messages.status, [...OPEN_MESSAGE_STATUSES])))
+    .returning({ applicationId: schema.messages.applicationId });
+  for (const applicationId of new Set(cancelled.map((c) => c.applicationId))) {
+    if (applicationId) await logEvent(applicationId, "sequence_stopped", { reason, cancelled: cancelled.filter((c) => c.applicationId === applicationId).length }, q);
+  }
   return cancelled.length;
 }
 
-// ------------------------------------------------------------------ campaigns
-export async function campaignTargets(user: User, campaign: Campaign) {
-  const f = campaign.filters;
-  if (f.jobIds?.length) {
-    return db
-      .select({ job: schema.jobs, match: schema.jobMatches, company: schema.companies })
-      .from(schema.jobs)
-      .leftJoin(schema.jobMatches, and(eq(schema.jobMatches.jobId, schema.jobs.id), eq(schema.jobMatches.userId, user.id)))
-      .innerJoin(schema.companies, eq(schema.jobs.companyId, schema.companies.id))
-      .where(inArray(schema.jobs.id, f.jobIds));
+// ------------------------------------------------------------------ autopilot
+/**
+ * Autopilot says yes on the user's behalf, but only when every check passes. Anything in doubt, the
+ * first email and every tenth one wait for the user instead.
+ */
+export async function autopilotApprove(m: Message, now = new Date()): Promise<Message> {
+  if (m.status !== "pending_approval") return m;
+  let sample = m.sample;
+  if (m.kind === "cold" && !sample) {
+    const [n] = await db
+      .select({ c: sql<number>`count(*)::int` })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.userId, m.userId), eq(schema.messages.kind, "cold"), or(eq(schema.messages.approvedBy, "autopilot"), eq(schema.messages.sample, true))));
+    sample = isReviewSample(n.c);
   }
-  const conds = [eq(schema.jobMatches.userId, user.id), gte(schema.jobMatches.score, f.minScore ?? 60), sql`${schema.jobs.scamScore} < 50`, ne(schema.jobMatches.status, "dismissed")];
-  if (f.query) conds.push(or(ilike(schema.jobs.title, `%${f.query}%`), ilike(schema.jobs.description, `%${f.query}%`))!);
-  if (f.remoteOnly) conds.push(eq(schema.jobs.remote, true));
-  if (f.sources?.length) conds.push(inArray(schema.jobs.source, f.sources));
-  if (f.companySizes?.length) conds.push(inArray(schema.companies.size, f.companySizes as ("startup" | "scaleup" | "mnc")[]));
-  return db
-    .select({ job: schema.jobs, match: schema.jobMatches, company: schema.companies })
-    .from(schema.jobMatches)
-    .innerJoin(schema.jobs, eq(schema.jobMatches.jobId, schema.jobs.id))
-    .innerJoin(schema.companies, eq(schema.jobs.companyId, schema.companies.id))
-    .where(and(...conds))
-    .orderBy(desc(schema.jobMatches.score))
-    .limit(200);
+  const issues = (await runGate(m, { approvedBy: "autopilot", now })).issues;
+  const holds = issues.filter((i) => i.action !== "wait").map(toHold);
+  const account = m.emailAccountId ?? (await defaultAccount(m.userId))?.id;
+  if (!account) holds.push({ code: "no_mailbox", message: "Connect a Gmail or Outlook account first.", canConfirm: false });
+  const earliest = later(new Date(now.getTime() + UNDO_MS), issues.find((i) => i.action === "wait")?.until);
+  const patch =
+    sample || holds.length
+      ? { sample, holdReasons: holds }
+      : {
+          status: "scheduled" as const,
+          emailAccountId: account,
+          approvedAt: now,
+          approvedBy: "autopilot" as const,
+          scheduledAt: m.kind === "followup" && m.scheduledAt && m.scheduledAt > earliest ? m.scheduledAt : (await slotFor(m, earliest)).at,
+          sendNow: false,
+          holdReasons: [],
+          attempts: 0,
+          claimedAt: null,
+          error: null,
+        };
+  const [u] = await db.update(schema.messages).set(patch).where(and(eq(schema.messages.id, m.id), eq(schema.messages.status, "pending_approval"))).returning();
+  return u ?? m;
 }
 
-/**
- * Turn a campaign ("all YC startups hiring frontend interns") into drafted emails: one per company,
- * to the best contact we can verify. Autopilot schedules them; approval mode queues them for review.
- */
-export async function launchCampaign(user: User, campaignId: string, opts: { maxCompanies?: number; findMissingContacts?: boolean } = {}) {
-  const [campaign] = await db.select().from(schema.campaigns).where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.userId, user.id)));
-  if (!campaign) throw notFound("Campaign not found");
-  if (campaign.mode === "autopilot" && !planAllows(user.plan, "autopilot")) throw forbidden("Autopilot is a Pro feature. Switch the campaign to approval mode or upgrade.");
-  const targets = await campaignTargets(user, campaign);
-  const isBulk = targets.length > 10 || !campaign.filters.jobIds?.length;
-  if (isBulk && !planAllows(user.plan, "bulkCampaigns")) throw forbidden("Bulk campaigns are a Pro feature. Pick specific jobs or upgrade.");
-  const max = opts.maxCompanies ?? (user.plan === "free" ? 10 : 50);
-  const seenCompanies = new Set<string>();
-  const created: Message[] = [];
-  const skipped: { company: string; reason: string }[] = [];
-  let variantToggle = 0;
-  for (const { job, company } of targets) {
-    if (created.length >= max) break;
-    if (seenCompanies.has(company.id)) continue;
-    seenCompanies.add(company.id);
-    // already contacted this company? don't double-email
-    const prior = await db
-      .select({ id: schema.messages.id })
-      .from(schema.messages)
-      .innerJoin(schema.applications, eq(schema.messages.applicationId, schema.applications.id))
-      .where(and(eq(schema.applications.userId, user.id), eq(schema.applications.companyId, company.id), inArray(schema.messages.status, ["sent", "scheduled", "pending_approval"])));
-    if (prior.length) {
-      skipped.push({ company: company.name, reason: "already contacted" });
-      continue;
-    }
-    let people = await db.select().from(schema.contacts).where(eq(schema.contacts.companyId, company.id));
-    if (!people.some((p) => p.email) && opts.findMissingContacts !== false && company.domain && !config.OFFLINE) {
-      try {
-        people = (await findPeople(company, user)).contacts;
-      } catch (e) {
-        logger.warn("people finder failed during campaign", { company: company.name, error: String(e) });
-      }
-    }
-    const usable = people
-      .filter((p) => p.email && p.emailStatus !== "invalid")
-      .sort((a, b) => contactPriority(a.role, company.size) - contactPriority(b.role, company.size) || b.emailConfidence - a.emailConfidence);
-    const contact = usable[0];
-    if (!contact) {
-      skipped.push({ company: company.name, reason: "no verified contact" });
-      continue;
-    }
-    if (await isSuppressed(user.id, contact.email!)) {
-      skipped.push({ company: company.name, reason: "suppressed" });
-      continue;
-    }
-    const variant = campaign.abTest && planAllows(user.plan, "abTesting") ? (variantToggle++ % 2 === 0 ? "A" : "B") : null;
-    try {
-      const msg = await draftEmail(user, {
-        contactId: contact.id,
-        jobId: job.isHiringPost ? null : job.id,
-        tone: campaign.tone as Tone,
-        campaignId: campaign.id,
-        step: 0,
-        status: "pending_approval",
-        variant,
-        emailAccountId: campaign.emailAccountId,
-      });
-      created.push(campaign.mode === "autopilot" ? await scheduleMessage(msg.id) : msg);
-    } catch (e) {
-      skipped.push({ company: company.name, reason: e instanceof Error ? e.message : String(e) });
-      if (e instanceof Error && /plan allows/.test(e.message)) break; // quota exhausted
-    }
+/** The user switched a campaign between "I approve each one" and autopilot. */
+export async function applyCampaignMode(campaign: Campaign): Promise<void> {
+  if (campaign.mode === "autopilot") {
+    const pending = await db.select().from(schema.messages).where(and(eq(schema.messages.campaignId, campaign.id), eq(schema.messages.status, "pending_approval"))).orderBy(asc(schema.messages.createdAt));
+    for (const m of pending) await autopilotApprove(m);
+  } else {
+    // What autopilot queued hasn't been seen by the user yet
+    await db
+      .update(schema.messages)
+      .set({ status: "pending_approval", approvedAt: null, approvedBy: null })
+      .where(and(eq(schema.messages.campaignId, campaign.id), eq(schema.messages.status, "scheduled"), eq(schema.messages.approvedBy, "autopilot")));
   }
-  await db.update(schema.campaigns).set({ status: "active" }).where(eq(schema.campaigns.id, campaign.id));
-  return { created: created.length, messages: created, skipped };
 }
 
 // ------------------------------------------------------------------ follow-ups
-async function queueNextFollowup(sent: Message) {
-  if (!sent.campaignId || !sent.applicationId || !sent.contactId) return null;
-  const [campaign] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, sent.campaignId));
-  if (!campaign) return null;
-  const nextStep = campaign.sequence[sent.step + 1];
-  if (!nextStep) return null;
-  const replied = await db
-    .select({ id: schema.replies.id })
-    .from(schema.replies)
-    .where(and(eq(schema.replies.applicationId, sent.applicationId), ne(schema.replies.category, "out_of_office")));
-  if (replied.length) return null;
-  const [initial] = await db.select().from(schema.messages).where(and(eq(schema.messages.applicationId, sent.applicationId), eq(schema.messages.step, 0), eq(schema.messages.status, "sent")));
-  const base = initial?.sentAt ?? sent.sentAt ?? new Date();
-  const [user] = await db.select().from(schema.users).where(eq(schema.users.id, sent.userId));
-  const [app] = await db.select().from(schema.applications).where(eq(schema.applications.id, sent.applicationId));
-  const followup = await draftEmail(user, {
-    contactId: sent.contactId,
-    jobId: app?.jobId,
-    tone: campaign.tone as Tone,
-    campaignId: campaign.id,
-    step: sent.step + 1,
-    status: "pending_approval",
-    emailAccountId: sent.emailAccountId,
-  });
-  // Thread it: same subject ("Re: …"), same provider thread.
-  await db
-    .update(schema.messages)
-    .set({ subject: `Re: ${(initial?.subject ?? sent.subject).replace(/^re:\s*/i, "")}`, providerThreadId: sent.providerThreadId })
-    .where(eq(schema.messages.id, followup.id));
-  return scheduleMessage(followup.id, { notBefore: new Date(base.getTime() + nextStep.dayOffset * 86400000), status: campaign.mode === "autopilot" ? "scheduled" : "pending_approval" });
-}
-
-// ------------------------------------------------------------------ dispatch
-export async function sentTodayCount(accountId: string, now = new Date()) {
-  const start = new Date(now);
-  start.setUTCHours(0, 0, 0, 0);
-  const [r] = await db
-    .select({ c: sql<number>`count(*)::int` })
-    .from(schema.messages)
-    .where(and(eq(schema.messages.emailAccountId, accountId), gte(schema.messages.sentAt, start)));
-  return r?.c ?? 0;
-}
-
-/** Resume PDF, only on messages flagged for it (e.g. answering "can you send your resume?"). */
-async function attachmentsFor(msg: Message, userName: string) {
-  if (!msg.attachResume) return undefined;
-  const pdf = await readResume(msg.userId);
-  return pdf ? [{ filename: `${userName.replace(/[^\w ]+/g, "").trim().replace(/\s+/g, "_") || "resume"}_Resume.pdf`, contentType: "application/pdf", content: pdf }] : undefined;
-}
-
-async function lastSentAt(accountId: string): Promise<number | undefined> {
-  const [r] = await db
-    .select({ t: sql<Date | null>`max(${schema.messages.sentAt})` })
-    .from(schema.messages)
-    .where(eq(schema.messages.emailAccountId, accountId));
-  return r?.t ? new Date(r.t).getTime() : undefined;
-}
-
-export interface DispatchReport {
-  sent: number;
-  deferred: number;
-  failed: number;
-  cancelled: number;
+/** The day this follow-up belongs to, counted from the first email. */
+async function followupSlot(m: Message, q: Conn = db): Promise<Date | null> {
+  const [first] = await earlierEmails(m, q);
+  const [campaign] = m.campaignId ? await q.select().from(schema.campaigns).where(eq(schema.campaigns.id, m.campaignId)) : [];
+  const step = campaign?.sequence[m.step];
+  if (!first?.sentAt || !step) return m.scheduledAt;
+  return (await slotFor(m, new Date(first.sentAt.getTime() + step.dayOffset * DAY), q)).at;
 }
 
 /**
- * Send everything that's due, respecting: one-click pause, campaign pause, per-account daily limits
- * (plan × mailbox × warm-up × health), random gaps between sends, suppression list, and replies.
+ * Put the next follow-up on the calendar as soon as an email is out. Only the date is fixed now; the
+ * text is written shortly before, when we know what happened in between. One per email, however often this runs.
  */
-export async function dispatchDue(now = new Date(), opts: { minGapSeconds?: number; maxGapSeconds?: number } = {}): Promise<DispatchReport> {
-  const report: DispatchReport = { sent: 0, deferred: 0, failed: 0, cancelled: 0 };
-  const due = await db
-    .select({ msg: schema.messages, user: schema.users, account: schema.emailAccounts, campaign: schema.campaigns })
-    .from(schema.messages)
-    .innerJoin(schema.users, eq(schema.messages.userId, schema.users.id))
-    .leftJoin(schema.emailAccounts, eq(schema.messages.emailAccountId, schema.emailAccounts.id))
-    .leftJoin(schema.campaigns, eq(schema.messages.campaignId, schema.campaigns.id))
-    .where(and(eq(schema.messages.status, "scheduled"), lte(schema.messages.scheduledAt, now)))
-    .orderBy(asc(schema.messages.scheduledAt))
-    .limit(200);
-
-  const lastSendAt = new Map<string, number>();
-  const sentCount = new Map<string, number>();
-  for (const { msg, user, account, campaign } of due) {
-    if (user.sendingPaused || campaign?.status === "paused") {
-      report.deferred++;
-      continue;
-    }
-    if (!account || account.status !== "active") {
-      await db.update(schema.messages).set({ status: "failed", error: "No active mailbox connected" }).where(eq(schema.messages.id, msg.id));
-      report.failed++;
-      continue;
-    }
-    // A reply arrived after this message was queued → stop the sequence. (Messages written after the
-    // reply, such as your own response from the inbox, are not affected.)
-    if (msg.applicationId) {
-      const [r] = await db
-        .select({ id: schema.replies.id })
-        .from(schema.replies)
-        .where(and(eq(schema.replies.applicationId, msg.applicationId), ne(schema.replies.category, "out_of_office"), gte(schema.replies.receivedAt, msg.createdAt)));
-      if (r) {
-        report.cancelled += await stopSequence(msg.applicationId, "reply received");
-        continue;
-      }
-    }
-    if (await isSuppressed(user.id, msg.toEmail)) {
-      await db.update(schema.messages).set({ status: "cancelled", error: "Recipient suppressed" }).where(eq(schema.messages.id, msg.id));
-      report.cancelled++;
-      continue;
-    }
-    // Daily limit
-    const limit = effectiveDailyLimit({
-      planLimit: PLAN_LIMITS[user.plan].dailySends,
-      accountLimit: account.dailyLimit,
-      warmupEnabled: account.warmupEnabled,
-      warmupStartedAt: account.warmupStartedAt,
-      healthScore: account.healthScore,
-      now,
-    });
-    const already = sentCount.get(account.id) ?? (await sentTodayCount(account.id, now));
-    if (already >= limit) {
-      const tomorrow = new Date(now.getTime() + 86400000);
-      await scheduleMessage(msg.id, { notBefore: tomorrow, window: campaign?.sendWindow });
-      report.deferred++;
-      continue;
-    }
-    // Random gap between sends from the same mailbox
-    const minGap = opts.minGapSeconds ?? 90;
-    const maxGap = opts.maxGapSeconds ?? 420;
-    const last = lastSendAt.get(account.id) ?? (await lastSentAt(account.id));
-    if (last !== undefined && now.getTime() - last < minGap * 1000) {
-      const next = new Date(last + randomGapSeconds(minGap, maxGap) * 1000);
-      await db.update(schema.messages).set({ scheduledAt: next }).where(eq(schema.messages.id, msg.id));
-      report.deferred++;
-      continue;
-    }
-
-    const [contact] = msg.contactId ? await db.select().from(schema.contacts).where(eq(schema.contacts.id, msg.contactId)) : [];
-    const previous = msg.step > 0 && msg.applicationId
-      ? await db.select().from(schema.messages).where(and(eq(schema.messages.applicationId, msg.applicationId), eq(schema.messages.status, "sent"))).orderBy(asc(schema.messages.step))
-      : [];
-    const domain = account.email.split("@")[1] ?? "jobpilot.local";
-    const rfcId = newMessageId(domain);
-    const pixel = `${config.API_URL}/api/t/o/${msg.trackingId}.gif`;
-    try {
-      const result = await sendEmail(
-        account,
-        {
-          from: account.email,
-          fromName: user.name,
-          to: contact?.name ? `${contact.name.replace(/"/g, "")} <${msg.toEmail}>` : msg.toEmail,
-          subject: msg.subject,
-          text: msg.body,
-          html: textToHtml(msg.body, pixel),
-          messageId: rfcId,
-          inReplyTo: previous.at(-1)?.rfcMessageId ?? null,
-          references: previous.map((p) => p.rfcMessageId).filter(Boolean) as string[],
-          headers: { "List-Unsubscribe": `<${config.API_URL}/api/t/u/${msg.trackingId}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click", "X-Miso-Id": msg.trackingId },
-          attachments: await attachmentsFor(msg, user.name),
-        },
-        msg.providerThreadId ?? previous.at(-1)?.providerThreadId,
-        previous.at(-1)?.providerMessageId,
-      );
-      const sentAt = new Date();
-      const [sent] = await db
-        .update(schema.messages)
-        .set({ status: "sent", sentAt, providerMessageId: result.providerMessageId, providerThreadId: result.threadId ?? null, rfcMessageId: rfcId, error: null })
-        .where(eq(schema.messages.id, msg.id))
-        .returning();
-      await incrementUsage(user.id, "sends");
-      lastSendAt.set(account.id, now.getTime());
-      sentCount.set(account.id, already + 1);
-      if (msg.applicationId) {
-        await advanceStage(msg.applicationId, "emailed", msg.step === 0 ? "initial email sent" : `follow-up ${msg.step} sent`);
-        await logEvent(msg.applicationId, "email_sent", { messageId: msg.id, step: msg.step, subject: msg.subject, to: msg.toEmail });
-      }
-      report.sent++;
-      try {
-        await queueNextFollowup(sent);
-      } catch (e) {
-        logger.warn("could not queue follow-up", { error: String(e) });
-      }
-    } catch (e) {
-      const permanent = e instanceof ProviderError && e.permanent;
-      await db.update(schema.messages).set({ status: permanent ? "failed" : "scheduled", error: String(e instanceof Error ? e.message : e), scheduledAt: new Date(now.getTime() + 15 * 60000) }).where(eq(schema.messages.id, msg.id));
-      if (permanent) await db.update(schema.emailAccounts).set({ status: "error", lastError: String(e) }).where(eq(schema.emailAccounts.id, account.id));
-      report.failed++;
-    }
-  }
-  return report;
+export async function reserveFollowup(sent: Message, now = new Date(), q: Conn = db): Promise<Message | null> {
+  if (sent.kind === "reply" || !sent.campaignId || !sent.applicationId || !sent.contactId || !sent.sentAt) return null;
+  const [campaign] = await q.select().from(schema.campaigns).where(eq(schema.campaigns.id, sent.campaignId));
+  const next = campaign?.sequence[sent.step + 1];
+  if (!campaign || !next) return null;
+  const [taken] = await q.select({ id: schema.messages.id }).from(schema.messages).where(and(eq(schema.messages.parentId, sent.id), eq(schema.messages.kind, "followup"))).limit(1);
+  if (taken || (await answeredSince(sent, q)) || (await suppression(sent.userId, sent.toEmail, q))) return null;
+  const [contact] = await q.select().from(schema.contacts).where(eq(schema.contacts.id, sent.contactId));
+  if (!contact || contact.leftAt || contact.emailStatus === "invalid") return null;
+  const first = (await earlierEmails(sent, q))[0] ?? sent;
+  const day = new Date((first.sentAt ?? sent.sentAt).getTime() + next.dayOffset * DAY);
+  if (now.getTime() - day.getTime() > 7 * DAY) return null; // too late to be a follow-up
+  const [row] = await q
+    .insert(schema.messages)
+    .values({
+      userId: sent.userId,
+      applicationId: sent.applicationId,
+      campaignId: campaign.id,
+      contactId: sent.contactId,
+      emailAccountId: sent.emailAccountId,
+      toEmail: sent.toEmail,
+      step: sent.step + 1,
+      kind: "followup",
+      parentId: sent.id,
+      subject: `Re: ${first.subject.replace(/^(?:re:\s*)+/i, "")}`,
+      body: "",
+      tone: campaign.tone,
+      templateKey: `planned:${campaign.tone}:step${sent.step + 1}`,
+      status: "planned",
+      scheduledAt: (await slotFor(sent, later(day, now), q)).at,
+      providerThreadId: sent.providerThreadId,
+      trackingId: randomToken(12),
+    })
+    .onConflictDoNothing()
+    .returning();
+  return row ?? null;
 }
 
+/** Repair: any sent email whose next step never made it onto the calendar. */
+export async function ensureFollowups(now = new Date()): Promise<number> {
+  const child = db.select({ one: sql`1` }).from(sql`${schema.messages} as f`).where(sql`f.parent_id = ${schema.messages.id} and f.kind = 'followup'`);
+  const rows = await db
+    .select({ m: schema.messages })
+    .from(schema.messages)
+    .innerJoin(schema.campaigns, eq(schema.messages.campaignId, schema.campaigns.id))
+    .where(
+      and(
+        eq(schema.messages.status, "sent"),
+        inArray(schema.messages.kind, ["cold", "followup"]),
+        gt(schema.messages.sentAt, new Date(now.getTime() - 60 * DAY)),
+        isNull(schema.messages.repliedAt),
+        sql`jsonb_array_length(${schema.campaigns.sequence}) > ${schema.messages.step} + 1`,
+        notExists(child),
+      ),
+    )
+    .limit(500);
+  let n = 0;
+  for (const { m } of rows) if (await reserveFollowup(m, now)) n++;
+  return n;
+}
+
+/** The user changed the days of a sequence: move what isn't written yet, drop steps that no longer exist. */
+export async function replanFollowups(campaign: Campaign): Promise<void> {
+  const planned = await db.select().from(schema.messages).where(and(eq(schema.messages.campaignId, campaign.id), eq(schema.messages.status, "planned")));
+  for (const m of planned) {
+    const at = campaign.sequence[m.step] ? await followupSlot(m) : null;
+    await db
+      .update(schema.messages)
+      .set(at ? { scheduledAt: later(at, new Date()) } : { status: "cancelled", error: "step removed from the sequence" })
+      .where(and(eq(schema.messages.id, m.id), eq(schema.messages.status, "planned")));
+  }
+  await ensureFollowups();
+}
+
+/** The user's own stop button. Waits its turn, so once it answers, nothing more leaves. */
 export async function setPaused(userId: string, paused: boolean) {
-  await db.update(schema.users).set({ sendingPaused: paused }).where(eq(schema.users.id, userId));
+  await db.transaction(async (tx) => {
+    await lockUser(tx, userId);
+    await tx.update(schema.users).set({ sendingPaused: paused }).where(eq(schema.users.id, userId));
+  });
 }

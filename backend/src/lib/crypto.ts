@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { config } from "../config";
 
 const key = createHash("sha256").update(config.ENCRYPTION_KEY).digest();
@@ -21,3 +21,11 @@ export function decrypt(payload: string): string {
 export function randomToken(bytes = 16): string {
   return randomBytes(bytes).toString("base64url");
 }
+
+/** A secret only this server can work out again, so it doesn't have to be stored or configured. */
+export const derive = (purpose: string, value: string) => createHmac("sha256", key).update(`${purpose}:${value}`).digest("base64url");
+
+/** What we keep of a token we handed out: enough to recognise it, not enough to use it. */
+export const fingerprint = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export const safeEqual = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
