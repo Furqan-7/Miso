@@ -3,7 +3,7 @@ import { ToastProvider } from "@/app/components/common";
 import "@/app/globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Miso: AI job search on autopilot", template: "%s · Miso" },
+  title: { default: "Miso: stop sending forms, start conversations", template: "%s · Miso" },
   description: "Find matching jobs, the right person to email, and send personalised outreach from your own inbox.",
 };
 

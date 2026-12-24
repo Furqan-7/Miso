@@ -14,7 +14,7 @@ const SUMMARY = [
   "Emails go out from your own Gmail or Outlook: the ones you approve, and in campaigns you put on autopilot, the ones Miso drafts for them.",
   "In your inbox we look only for replies and bounces to emails sent through Miso. We store those and nothing else.",
   "We don't sell your data, show you ads, or use anyone's email to train AI models.",
-  "Disconnect a mailbox whenever you like, and ask us to delete your account at any time.",
+  "Disconnect a mailbox, download your data or delete your account whenever you like, in Settings.",
 ];
 
 const SECTIONS: LegalSection[] = [
@@ -39,15 +39,21 @@ const SECTIONS: LegalSection[] = [
     body: (
       <ul>
         <li>
-          <strong>Your account:</strong> your name, email address and password. We keep the password only as a one-way hash, never the password itself.
+          <strong>Your account:</strong> your name, email address and password. We keep the password only as a one-way hash, never the password itself. If you sign in
+          with Google instead, Google tells us your name and email address. If you turn on two-step sign-in, we keep the secret behind your codes, encrypted.
         </li>
         <li>
           <strong>Your profile:</strong> your resume (the PDF and what we read from it: skills, projects, experience and education), your headline, college and links
-          such as GitHub, a portfolio or LinkedIn, the roles and places you want, how many emails to send a day, and a writing sample if you add one, so drafts sound
-          like you.
+          such as GitHub, a portfolio or LinkedIn, the roles and places you want, when you’re free to talk, how many emails to send a day, and a writing sample if you add
+          one, so drafts sound like you.
         </li>
         <li>
-          <strong>Notification settings:</strong> your phone number if you turn on WhatsApp alerts, and your browser’s push subscription if you allow notifications.
+          <strong>People you know:</strong> if you import your LinkedIn connections, their names, companies, positions, profile links and, where the file has them, email
+          addresses. Only you see them, and we use them only to show you who could introduce you.
+        </li>
+        <li>
+          <strong>Notification settings:</strong> your phone number, if you add it for application forms or WhatsApp alerts, and your browser’s push subscription if you
+          allow notifications.
         </li>
         <li>
           <strong>A college invite code,</strong> if your college gave you one.
@@ -71,8 +77,8 @@ const SECTIONS: LegalSection[] = [
             <strong>Gmail:</strong> permission to send email (<code>gmail.send</code>) and to read email (<code>gmail.readonly</code>), and your email address.
           </li>
           <li>
-            <strong>Outlook and Microsoft 365:</strong> <code>Mail.Send</code>, <code>Mail.Read</code> and <code>User.Read</code> (your name and address), with offline
-            access so Miso keeps working while you’re away.
+            <strong>Outlook and Microsoft 365:</strong> <code>Mail.Send</code>, <code>Mail.ReadWrite</code> (Microsoft asks for it to create the draft we then send, and
+            to answer in the same thread) and <code>User.Read</code> (your name and address), with offline access so Miso keeps working while you’re away.
           </li>
         </ul>
         <p>We use that access to:</p>
@@ -82,8 +88,8 @@ const SECTIONS: LegalSection[] = [
             thread.
           </li>
           <li>
-            <strong>Spot replies.</strong> When a new message lands in your inbox, we check whether it answers, or bounced back from, an email sent through Miso. If it
-            does, we store it (sender, subject, text and time), with the category we sort it into and a suggested answer. If it doesn’t, we ignore it and keep
+            <strong>Spot replies.</strong> When a new message lands in your inbox, about once an hour, and before each follow-up, we check whether anything new answers,
+            or bounced back from, an email sent through Miso. If it does, we store it (sender, subject, text and time), with the category we sort it into and a suggested answer. If it doesn’t, we ignore it and keep
             nothing.
           </li>
           <li>
@@ -127,11 +133,21 @@ const SECTIONS: LegalSection[] = [
     id: "extension",
     title: "The Chrome extension",
     body: (
-      <p>
-        When you open the Miso extension on a page, it reads that page’s address, title and visible text in your browser. Nothing leaves your browser until you click to
-        save it; then we send the page to Miso to find the job, company or person on it. The extension doesn’t run on pages you don’t open it on. It keeps your sign-in
-        token, your name and the address of your Miso account in the browser’s extension storage.
-      </p>
+      <>
+        <p>
+          The extension can’t see any page until you click its icon there. Then it reads that page’s address, title and visible text in your browser. If it looks like a job
+          or an application form, it asks Miso, with the page’s address, what you have saved for that job. The text of the page is sent only when you press a button that
+          needs it, such as finding the person to write to or saving the job.
+        </p>
+        <p>
+          When you ask it to fill in an application form, it puts your details (name, email, phone, links, cover letter and resume) into the boxes on that page. The
+          company gets them when you press submit there yourself; Miso never does.
+        </p>
+        <p>
+          You sign in on our website, never in the extension. It keeps a sign-in that lasts a week, your name and the address of our website in the browser’s extension
+          storage.
+        </p>
+      </>
     ),
   },
   {
@@ -149,13 +165,14 @@ const SECTIONS: LegalSection[] = [
           </li>
         </ul>
         <p>
-          This comes from public sources (company websites, job posts, GitHub, X) and from providers that find people and work email addresses (Apollo and Hunter). We
-          use it only to help a Miso user contact that person about a job.
+          This comes from public sources (company websites, job posts, GitHub, X), from providers that find people and work email addresses (Apollo and Hunter), and from
+          Miso users who add somebody themselves. People a user adds are visible only to that user; people found in public can be shown to anyone interested in the same
+          company. We use all of it only to help a Miso user contact that person about a job.
         </p>
         <p>
           Emails sent through Miso contain a small image that tells the sender when the email was opened, and an unsubscribe option that email apps show as a button.
-          If you get an email sent through Miso and want no more from that sender, use it: Miso stops every further email from that sender to you. To have your
-          information removed from Miso, write to <Email address={C.privacyEmail} />.
+          If you get an email sent through Miso and want no more, use it: Miso then stops every email to you, from that sender and from everyone else who uses Miso. To
+          have your information removed, write to <Email address={C.privacyEmail} />.
         </p>
       </>
     ),
@@ -171,7 +188,7 @@ const SECTIONS: LegalSection[] = [
             and show your pipeline and stats.
           </li>
           <li>To protect your mailbox: daily limits, warm-up, spacing between sends, bounce handling, do-not-contact lists and health checks.</li>
-          <li>To notify you in the app and, if you turn them on, by browser push or WhatsApp, including the weekly recap.</li>
+          <li>To notify you in the app and, if you turn them on, by email, browser push or WhatsApp, including the weekly recap.</li>
           <li>To keep Miso secure, prevent abuse and fix problems.</li>
           <li>To answer you when you contact us, and to meet our legal obligations.</li>
         </ul>
@@ -184,8 +201,9 @@ const SECTIONS: LegalSection[] = [
     title: "AI",
     body: (
       <p>
-        Miso uses AI models from Anthropic (Claude) to read your resume, score how well a job fits, write drafts in your voice, sort replies and suggest answers. For
-        each task we send only what it needs: your profile and the job post for a draft, for example, or a reply’s text to sort it. Anthropic processes this for us and
+        Miso uses AI models from Anthropic (Claude) to read your resume, score how well a job fits, write drafts in your voice, check them against your resume, fit your
+        resume to a job, sort replies and suggest answers. For each task we send only what it needs: your profile and the job post for a draft, for example, or a
+        reply’s text to sort it. Anthropic processes this for us and
         doesn’t train its models on it. We don’t use your data, or anyone’s email, to train AI models. AI makes mistakes, so read every draft before you approve it.
       </p>
     ),
@@ -204,7 +222,11 @@ const SECTIONS: LegalSection[] = [
             <strong>Anthropic:</strong> AI processing, as above.
           </li>
           <li>
-            <strong>Google and Microsoft:</strong> deliver the emails you send and tell us when new mail arrives, through your connected account.
+            <strong>Google and Microsoft:</strong> deliver the emails you send and tell us when new mail arrives, through your connected account. Google also signs you in,
+            if you choose that.
+          </li>
+          <li>
+            <strong>Resend:</strong> sends our own emails to you, such as confirming your address, resetting your password and the alerts you turn on.
           </li>
           <li>
             <strong>Apollo and Hunter:</strong> find people at a company and their work email; we send them the company’s name or web address.
@@ -237,12 +259,18 @@ const SECTIONS: LegalSection[] = [
   },
   {
     id: "public-profile",
-    title: "Your public profile",
+    title: "Pages you make public",
     body: (
-      <p>
-        If you turn on your public profile, you get a link to a page with your name, headline, skills, projects, links and resume, and Miso can add that link to your
-        emails. Anyone with the link can see the page. Turn it off in <Link href="/settings">Settings</Link> whenever you like, and the link stops working.
-      </p>
+      <>
+        <p>
+          If you turn on your public profile, you get a link to a page with your name, headline, skills, projects, links and resume, and Miso can add that link to your
+          emails. Anyone with the link can see the page. Turn it off in <Link href="/settings">Settings</Link> whenever you like, and the link stops working.
+        </p>
+        <p>
+          You can also make a page for one company, with an idea or a small piece of work for them. It’s private until you publish it. After that, anyone with the link can
+          see it, with your name, until you take it down. We ask search engines to leave it out.
+        </p>
+      </>
     ),
   },
   {
@@ -250,8 +278,9 @@ const SECTIONS: LegalSection[] = [
     title: "Cookies",
     body: (
       <p>
-        Miso uses one cookie, to keep you signed in. Scripts on the page can’t read it, and it lasts 30 days or until you sign out. We don’t use advertising cookies or
-        third-party analytics.
+        Miso uses one cookie to keep you signed in. Scripts on the page can’t read it, and it lasts 30 days or until you sign out. If you sign in with Google, a second
+        one ties the steps together and is gone within 15 minutes. Your browser also remembers small things for the page itself, such as a tip you closed. We don’t use
+        advertising cookies or third-party analytics.
       </p>
     ),
   },
@@ -259,11 +288,18 @@ const SECTIONS: LegalSection[] = [
     id: "retention",
     title: "How long we keep it",
     body: (
-      <p>
-        We keep your information while your account is open, so your pipeline and history stay complete. When you disconnect a mailbox, we delete its tokens straight
-        away. When you ask us to delete your account, we delete your information within {C.deletionDays} days, except what the law makes us keep, and backups are
-        overwritten within {C.backupDays} days after that. Information about the people you contacted is deleted with your account, or sooner if they ask.
-      </p>
+      <>
+        <p>
+          We keep your information while your account is open, so your pipeline and history stay complete. When you disconnect a mailbox, we delete its tokens straight
+          away. When you delete your account in Settings, your information is removed from our live systems at once: your profile, resume, applications, emails, replies,
+          connections and the people you added. If you ask us by email instead, we do it within {C.deletionDays} days. Backups are overwritten within {C.backupDays} days
+          after that. We keep only what the law makes us keep.
+        </p>
+        <p>
+          Two things stay. The addresses of people who asked not to be emailed again, so that we keep our word to them. And people found in public sources, until they ask
+          us to remove them. To slow down anyone guessing passwords, we count attempts per internet address, scrambled, and delete the counts within a few days.
+        </p>
+      </>
     ),
   },
   {
@@ -282,8 +318,8 @@ const SECTIONS: LegalSection[] = [
             <strong>Turn off</strong> your public profile, push notifications and WhatsApp alerts in Settings.
           </li>
           <li>
-            <strong>Get a copy of your data, or delete your account:</strong> write to <Email address={C.privacyEmail} /> from the address on your account. We reply
-            within 30 days.
+            <strong>Get a copy of your data, or delete your account,</strong> in Settings under Account. If you can’t sign in, write to{" "}
+            <Email address={C.privacyEmail} /> from the address on your account. We reply within 30 days.
           </li>
         </ul>
         <p>
@@ -320,7 +356,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <p>
         Traffic between your browser, Miso and the services we connect to is encrypted with HTTPS. Mailbox tokens are encrypted at rest, passwords are hashed, and only
-        the people who need to can reach production data. No system is perfectly secure; if something happens that affects your information, we’ll tell you and the
+        the people who need to can reach production data. You can turn on two-step sign-in and sign out everywhere at once in Settings. No system is perfectly secure; if something happens that affects your information, we’ll tell you and the
         authorities as the law requires.
       </p>
     ),

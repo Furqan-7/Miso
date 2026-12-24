@@ -46,7 +46,7 @@ export function Sources() {
   return (
     <section className="mx-auto max-w-[1144px] px-6 lg:px-0">
       <p className="mt-[97px] text-center text-[14.5px] leading-5 tracking-[-0.01em]">
-        <span className="font-medium text-white">Ten job sources, one daily feed.</span>{" "}
+        <span className="font-medium text-white">Ten sources, one feed.</span>{" "}
         <span className="text-[#a3a3a3]">Scored against your resume.</span>
       </p>
       <div className="mt-[47px] grid grid-cols-2 border-y border-[#191919] md:grid-cols-4">

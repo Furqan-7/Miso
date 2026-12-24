@@ -4,9 +4,9 @@ export const SAFEGUARDS = [
   { key: "dns", title: "Domain checks", body: "SPF, DKIM and DMARC are checked when you connect, with a guide to fix anything missing." },
   { key: "warmup", title: "Warm-up", body: "A new inbox starts at 5 emails a day and grows about 20% a day up to your limit." },
   { key: "spacing", title: "Human spacing", body: "90 seconds to 7 minutes between sends. Never a burst." },
-  { key: "spam", title: "Spam check", body: "Every draft is scored for spam triggers before it can go out." },
-  { key: "health", title: "Health score", body: "Bounces and spam placement lower your daily limit on their own." },
-  { key: "pause", title: "One-click pause", body: "Stop every send at once. A bounced address is never emailed again." },
+  { key: "spam", title: "A last check", body: "Right person, job still open, address confirmed, no answer yet, nothing that looks like spam. If one fails, the email is held and you see why." },
+  { key: "health", title: "Health score", body: "Bounces and complaints lower your daily limit. If they keep coming, the inbox pauses itself and tells you why." },
+  { key: "pause", title: "Undo and pause", body: "Every approved email waits five minutes, so you can take it back. Or stop every send with one click." },
 ] as const;
 
 export function SafetyHeading() {

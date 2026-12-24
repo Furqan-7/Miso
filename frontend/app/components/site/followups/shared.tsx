@@ -9,7 +9,7 @@ export type Beat = {
 };
 
 export const BEATS: Beat[] = [
-  { key: "d0", day: "Day 0", title: "First email", body: "Opens with something specific to them. Sent at 10:00 in their time zone.", state: "sent" },
+  { key: "d0", day: "Day 0", title: "First email", body: "Opens with something specific to them. Sent around 10 in the morning, their time.", state: "sent" },
   { key: "d3", day: "Day 3", title: "A new detail", body: "Same thread, one new reason to reply. Never a plain “bumping this”.", state: "sent" },
   { key: "d7", day: "Day 7", title: "A short nudge", body: "Two lines, still in the thread, still at a good hour for them.", state: "sent" },
   { key: "d8", day: "Day 8", title: "Maya replied", body: "“Would love to chat next week.” The sequence stops on its own.", state: "reply" },
@@ -24,7 +24,7 @@ export function FollowUpHeading({ center = false }: { center?: boolean }) {
         <span className="block text-[#a9a9a9]">Never after a reply.</span>
       </h2>
       <p className="mt-[24px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc]">
-        Day 3, 7 and 14, at 10:00 in their time zone and in the same thread. The moment they answer, it stops.
+        Day 3, 7 and 14, around 10 in the morning their time, in the same thread. Miso reads your inbox before each one, so it stops once they answer.
       </p>
     </div>
   );

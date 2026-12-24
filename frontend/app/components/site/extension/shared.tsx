@@ -7,8 +7,9 @@ import { Mark } from "../brand/Mark";
 
 export const PAGE_KINDS = [
   { key: "job", title: "Job posts", body: "On a careers page or job board, the role is saved, scored against your resume and drafted for." },
-  { key: "profile", title: "Profiles", body: "On a LinkedIn profile, that person is added to the company with a verified email." },
+  { key: "profile", title: "Profiles", body: "On a LinkedIn profile, that person joins your contacts and Miso looks for their work address." },
   { key: "company", title: "Company sites", body: "On any company site, Miso finds the people worth writing to and picks the best one." },
+  { key: "form", title: "Application forms", body: "Your answers go into the boxes it's sure about and your resume is attached. You press submit." },
 ] as const;
 
 export function ExtensionHeading() {
@@ -20,7 +21,7 @@ export function ExtensionHeading() {
       </h2>
       <p className="mt-[24px] max-w-[520px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc]">
         The Chrome extension reads the job, profile or company in front of you, finds the right person, checks
-        their email and writes the first message.
+        their address and writes the first message. It looks at a page only when you click it.
       </p>
     </div>
   );
@@ -65,7 +66,7 @@ export function PopupMock({ step = 6, className = "" }: { step?: number; classNa
           <span className="font-mono text-[10.5px] text-[#cfcfcf]">maya@paynest.io</span>
           <span className="flex items-center gap-1 text-[10px] text-[#e8e8e8]">
             <Check />
-            Verified · 97%
+            Confirmed
           </span>
         </div>
       </div>
@@ -82,7 +83,7 @@ export function PopupMock({ step = 6, className = "" }: { step?: number; classNa
       </div>
       <div className={`mt-3 flex items-center gap-2 ${row(5)}`}>
         <span className="rounded-[6px] border border-[#333] px-2.5 py-1 text-[11px] text-[#cfcfcf]">Copy</span>
-        <span className="ml-auto text-[11px] text-white">Open in Miso →</span>
+        <span className="ml-auto text-[11px] text-white">Check and send in Miso →</span>
       </div>
     </div>
   );

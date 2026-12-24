@@ -158,9 +158,9 @@ export function DeepDive() {
                 ref={(el) => {
                   panels.current[i] = el;
                 }}
-                className="h-[380px] border border-[#191919] bg-[#0f0f0f]"
+                className="h-[380px] min-w-0 border border-[#191919] bg-[#0f0f0f]"
               >
-                <div className="flex size-full items-center justify-center px-8" style={{ backgroundImage: STAGE_BG, backgroundSize: "100% 100%, 8px 8px" }}>
+                <div className="flex size-full items-center justify-center px-5 sm:px-8" style={{ backgroundImage: STAGE_BG, backgroundSize: "100% 100%, 8px 8px" }}>
                   <div
                     className={`flex w-full justify-center transition-[opacity,scale] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? "scale-100 opacity-100" : "scale-[0.97] opacity-40"}`}
                   >

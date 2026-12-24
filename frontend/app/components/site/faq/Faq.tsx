@@ -50,7 +50,7 @@ export function Faq() {
           return (
             <div
               key={f.q}
-              className="absolute inset-x-0 top-0 h-[300px] transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
+              className={`absolute inset-x-0 top-0 h-[300px] transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] ${isTop ? "" : "pointer-events-none"}`}
               style={place(k, fan)}
             >
               <button
@@ -60,22 +60,22 @@ export function Faq() {
                 className={`relative size-full text-left transition-transform duration-[650ms] ease-[cubic-bezier(.2,.8,.2,1)] [transform-style:preserve-3d] ${isTop ? "cursor-pointer" : "pointer-events-none"}`}
                 style={{ transform: `perspective(1400px) rotateY(${isTop && flipped ? 180 : 0}deg)` }}
               >
-                <div className="absolute inset-0 flex flex-col rounded-[16px] border border-[#303030] bg-[#151515] p-8 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.95)] [backface-visibility:hidden]">
+                <div className="absolute inset-0 flex flex-col rounded-[16px] border border-[#303030] bg-[#151515] p-6 sm:p-8 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.95)] [backface-visibility:hidden]">
                   <div className="flex justify-between font-mono text-[11px] text-[#6b6b6b]">
                     <span>Q{pad(i + 1)}</span>
                     <span>
                       {pad(i + 1)} / {pad(N)}
                     </span>
                   </div>
-                  <p className="mt-auto text-[27px] font-medium leading-[34px] tracking-[-0.035em] text-white">{f.q}</p>
+                  <p className="mt-auto text-[23px] font-medium leading-[30px] tracking-[-0.035em] text-white sm:text-[27px] sm:leading-[34px]">{f.q}</p>
                   <p className="mt-auto font-mono text-[11px] text-[#6b6b6b]">Click to flip →</p>
                 </div>
-                <div className="absolute inset-0 flex flex-col rounded-[16px] border border-[#3a3a3a] bg-[#1a1a1a] p-8 [backface-visibility:hidden] [transform:rotateY(180deg)]">
+                <div className="absolute inset-0 flex flex-col rounded-[16px] border border-[#3a3a3a] bg-[#1a1a1a] p-6 sm:p-8 [backface-visibility:hidden] [transform:rotateY(180deg)]">
                   <div className="flex items-center justify-between">
                     <span className="rounded-full border border-[#444] px-2.5 py-[3px] font-mono text-[10.5px] tracking-[0.1em] text-[#e8e8e8]">{f.short}</span>
                     <span className="font-mono text-[11px] text-[#6b6b6b]">A{pad(i + 1)}</span>
                   </div>
-                  <p className="mt-6 text-[17px] leading-[27px] tracking-[-0.01em] text-[#e0e0e0]">{f.a}</p>
+                  <p className="mt-5 text-[15px] leading-[23px] tracking-[-0.01em] text-[#e0e0e0] sm:mt-6 sm:text-[17px] sm:leading-[27px]">{f.a}</p>
                 </div>
               </button>
             </div>
@@ -87,11 +87,11 @@ export function Faq() {
         <button
           type="button"
           onClick={() => go(top - 1)}
-          className="flex h-[36px] items-center rounded-[7px] border border-[#2b2b2b] bg-[#1d1d1d] px-[14px] text-[11.5px] font-semibold text-[#ededed] hover:bg-[#252525]"
+          className="flex h-[36px] shrink-0 items-center whitespace-nowrap rounded-[7px] border border-[#2b2b2b] bg-[#1d1d1d] px-[14px] text-[11.5px] font-semibold text-[#ededed] hover:bg-[#252525]"
         >
           ← Back
         </button>
-        <div className="flex gap-1.5">
+        <div className="hidden gap-1.5 sm:flex">
           {FAQS.map((f, i) => (
             <button
               key={f.q}
@@ -106,14 +106,14 @@ export function Faq() {
           <button
             type="button"
             onClick={() => setFlipped((v) => !v)}
-            className="flex h-[36px] items-center rounded-[7px] border border-[#2b2b2b] bg-[#1d1d1d] px-[14px] text-[11.5px] font-semibold text-[#ededed] hover:bg-[#252525]"
+            className="flex h-[36px] shrink-0 items-center whitespace-nowrap rounded-[7px] border border-[#2b2b2b] bg-[#1d1d1d] px-[14px] text-[11.5px] font-semibold text-[#ededed] hover:bg-[#252525]"
           >
             {flipped ? "Question" : "Answer"}
           </button>
           <button
             type="button"
             onClick={() => go(top + 1)}
-            className="flex h-[36px] items-center rounded-[7px] border border-white/70 bg-[linear-gradient(180deg,#ffffff_0%,#f1f1f1_40%,#d2d2d2_100%)] px-[16px] text-[11.5px] font-semibold text-[#161616] shadow-[0_2px_10px_rgba(0,0,0,0.55)] hover:brightness-105"
+            className="flex h-[36px] shrink-0 items-center whitespace-nowrap rounded-[7px] border border-white/70 bg-[linear-gradient(180deg,#ffffff_0%,#f1f1f1_40%,#d2d2d2_100%)] px-[16px] text-[11.5px] font-semibold text-[#161616] shadow-[0_2px_10px_rgba(0,0,0,0.55)] hover:brightness-105"
           >
             Next →
           </button>

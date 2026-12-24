@@ -4,6 +4,9 @@
 # Then open http://localhost:3000
 #
 # Only want the databases (and run the apps with `pnpm dev`)? docker compose up -d db redis
+#
+# Everything listens on this computer only (127.0.0.1), because it runs in development mode with default
+# passwords. For a real server, see "What needs your own setup" in the README.
 services:
   db:
     image: postgres:16-alpine
@@ -11,7 +14,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: jobpilot
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -20,7 +23,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
 
   backend:
     build:
@@ -37,7 +40,7 @@ services:
       NODE_ENV: development
     volumes:
       - uploads:/app/backend/uploads
-    ports: ["3001:3001"]
+    ports: ["127.0.0.1:3001:3001"]
     depends_on:
       db:
         condition: service_healthy
@@ -65,7 +68,7 @@ services:
       args:
         # the web app proxies /backend/* to the API over the compose network
         BACKEND_URL: http://backend:3001
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     depends_on:
       - backend
 

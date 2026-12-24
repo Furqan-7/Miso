@@ -14,7 +14,7 @@ function rowsFor(key: "free" | "pro" | "college"): ReceiptRow[] {
   const rows: ReceiptRow[] = [
     ["Sends a day", String(l.dailySends)],
     ["AI drafts a month", n(l.monthlyAiDrafts)],
-    ["Email checks a month", n(l.emailVerificationsPerMonth)],
+    ["Address checks a month", n(l.emailVerificationsPerMonth)],
     ["Inboxes", String(l.mailboxes)],
     ["Autopilot", yes(l.autopilot)],
     ["Bulk + A/B tests", yes(l.bulkCampaigns && l.abTesting)],
