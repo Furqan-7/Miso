@@ -122,7 +122,7 @@ export default function NewCampaign() {
         <div className="space-y-4">
           <Section step={1} title="Who to reach" description="Matching jobs, one decision-maker per company.">
             <Input label="Campaign name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-            <Input label="Keyword in title or description" placeholder="frontend, intern, React…" value={f.query} onChange={(e) => setF({ ...f, query: e.target.value })} />
+            <Input label="Keywords" placeholder="react intern" hint="Every word has to be in the job: its title, company, place or text." value={f.query} onChange={(e) => setF({ ...f, query: e.target.value })} />
             <div className="grid gap-2.5">
               <div className="flex items-center justify-between">
                 <Label id="min-score-label">Minimum match score</Label>

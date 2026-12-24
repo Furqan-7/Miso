@@ -279,7 +279,8 @@ function clause(text: string): string {
 const NO_SPONSOR = /\b(no|not|unable to|cannot|can['’]t|don['’]t|do not|won['’]t|will not|without)\b[^.\n]{0,50}\bsponsor(s|ship|ing)?\b|\bsponsorship\b[^.\n]{0,12}\b(?:is|are|can|will)\s?(?:not|n['’]t)\b(?! guaranteed)|\bsponsorship\s*(?:is\s+)?(?:unavailable|[:=-]\s*no)\b/i;
 const SPONSORS = /\b(visa sponsorship (is )?(available|offered|provided)|we (can |do |will |are able to )?sponsor|(offer|provide)s? (visa )?sponsorship|sponsors? (work )?visas?)\b/i;
 
-const CITY_ALIASES: string[][] = [["bangalore", "bengaluru"], ["gurgaon", "gurugram"], ["mumbai", "bombay"], ["delhi", "new delhi", "ncr"], ["chennai", "madras"], ["kolkata", "calcutta"], ["trivandrum", "thiruvananthapuram"], ["new york", "nyc", "brooklyn", "manhattan"], ["san francisco", "sf", "bay area"], ["munich", "munchen"], ["cologne", "koln"], ["copenhagen", "kobenhavn"], ["warsaw", "warszawa"], ["prague", "praha"], ["vienna", "wien"]];
+/** Names of the same city. */
+export const CITY_ALIASES: string[][] = [["bangalore", "bengaluru"], ["gurgaon", "gurugram"], ["mumbai", "bombay"], ["delhi", "new delhi", "ncr"], ["chennai", "madras"], ["kolkata", "calcutta"], ["trivandrum", "thiruvananthapuram"], ["new york", "nyc", "brooklyn", "manhattan"], ["san francisco", "sf", "bay area"], ["munich", "munchen"], ["cologne", "koln"], ["copenhagen", "kobenhavn"], ["warsaw", "warszawa"], ["prague", "praha"], ["vienna", "wien"]];
 
 /** "Bengaluru, India" is in Bangalore too. */
 export function cityMatches(city: string, location: string): boolean {

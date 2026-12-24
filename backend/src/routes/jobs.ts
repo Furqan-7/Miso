@@ -1,22 +1,21 @@
 import { companyKey } from "shared";
-import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { me } from "../lib/auth";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
 import { WebLink } from "../lib/http";
-import { likeText } from "../lib/sql";
-import { companyDomain, companyForBoard, findOrCreateCompany, nameFromDomain } from "../services/companies";
+import { companyDomain, findOrCreateCompany, nameFromDomain } from "../services/companies";
 import { contactsFor } from "../services/contacts";
-import { addUserJobs, aiMatch, ALL_SOURCES, dailyFeed, ingestJobs, runDiscovery, scoreJobsForUser, searchEverywhere, shownMatch, yearlyPay, type SourceName } from "../ingest";
+import { addUserJobs, aiMatch, ALL_SOURCES, companyForBoard, dailyFeed, ingestJobs, runDiscovery, scoreJobsForUser, searchEverywhere, shownMatch, yearlyPay, type SourceName } from "../ingest";
 import { needsCheck, recheckJob } from "../ingest/jobCheck";
 import { detectAts, fetchAts, type RawJob } from "../ingest/sources";
 import { upsertApplication } from "../services/applications";
 import { markApplied } from "../services/applyKit";
 import { introsFor, knownAt } from "../services/intros";
 import { ghostCheck, replyScoreOf, replyScores } from "../services/jobCard";
-import { foundOn, jobFor, openTo } from "../services/jobs";
+import { foundOn, jobFor, openTo, typedSearch } from "../services/jobs";
 import { heartbeat, heartbeats } from "../services/platform";
 import { proofFor } from "../services/proof";
 import { spendQuota } from "../services/usage";
@@ -47,14 +46,14 @@ jobsRouter.get("/feed", async (req, res) => {
 
 jobsRouter.get("/", async (req, res) => {
   const q = FeedQuery.extend({ q: z.string().trim().max(200).optional(), source: z.string().optional(), remote: z.stringbool().optional(), page: z.coerce.number().int().min(1).max(1000).default(1) }).parse(req.query);
-  const text = q.q ? likeText(q.q) : null;
+  const userId = me(req).id;
+  const search = q.q ? await typedSearch(userId, q.q) : null;
   const where = and(
-    text ? or(ilike(schema.jobs.title, text), ilike(schema.jobs.companyName, text), ilike(schema.jobs.description, text)) : undefined,
+    search?.where,
     q.source ? foundOn([q.source]) : undefined,
     q.remote ? eq(schema.jobs.remote, true) : undefined,
   );
-  const userId = me(req).id;
-  const { rows, hidden } = await dailyFeed(userId, { ...q, where, limit: 50, offset: (q.page - 1) * 50 });
+  const { rows, hidden } = await dailyFeed(userId, { ...q, where, first: search?.rank, limit: 50, offset: (q.page - 1) * 50 });
   res.json({ items: await cards(userId, rows), hidden });
 });
 

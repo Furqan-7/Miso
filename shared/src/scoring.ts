@@ -132,6 +132,8 @@ export function scoreJob(profile: ProfileForMatching, job: JobForMatching, facts
   // Tools we have no entry for still count when the job tags them and the user lists them
   const jobSkills = [...new Set([...facts.skills, ...facts.tags.map((t) => mine.get(t.trim().toLowerCase())).filter((s): s is string => Boolean(s))])];
   const reasons: string[] = [];
+  const concerns: string[] = [];
+  const against = (reason: string) => { concerns.push(reason); return reason; };
   const breakdown: Record<string, number> = {};
 
   // ---- Skills (45)
@@ -227,7 +229,7 @@ export function scoreJob(profile: ProfileForMatching, job: JobForMatching, facts
   const offered = sameCurrency && top ? annualPay(top, job.salaryPeriod, job.currency) : null;
   if (want && offered) {
     comp = offered >= want ? 5 : offered >= want * 0.8 ? 3 : 0;
-    if (comp !== 3) reasons.push(comp ? "Pay meets your expectation" : "Pays less than you're looking for");
+    if (comp !== 3) reasons.push(comp ? "Pay meets your expectation" : against("Pays less than you're looking for"));
   }
   breakdown.compensation = comp;
 
@@ -241,26 +243,27 @@ export function scoreJob(profile: ProfileForMatching, job: JobForMatching, facts
   let total = skillScore + roleScore + seniority + loc + etScore + comp + bonus;
   if (prefs.employmentTypes.length === 1 && prefs.employmentTypes[0] === "internship" && et && et !== "internship") total -= 15;
 
-  if (missing.length && missing.length <= 4) reasons.push(`Gaps: ${humanList(missing.slice(0, 3))}`);
+  if (missing.length && missing.length <= 4) reasons.push(against(`Gaps: ${humanList(missing.slice(0, 3))}`));
 
   if (farAbove) {
     total = Math.min(total, FAR_ABOVE);
-    reasons.push(asked && asked >= implied ? `They ask for ${asked}+ years of experience` : "More senior than your experience so far");
+    reasons.push(against(asked && asked >= implied ? `They ask for ${asked}+ years of experience` : "More senior than your experience so far"));
   }
   if (wanted.length && !roleScore) {
     total = Math.min(total, OUTSIDE_ROLES);
-    reasons.unshift("Not one of the roles you're looking for");
+    reasons.unshift(against("Not one of the roles you're looking for"));
   }
 
   // ---- Hard filter: a job this person isn't allowed to take can't be a good match
   if (!eligible.ok) {
     total = Math.min(total, 25);
-    reasons.unshift(eligible.reason!);
+    reasons.unshift(against(eligible.reason!));
   }
 
   return {
     score: Math.round(clamp(total)),
     reasons,
+    concerns,
     matchedSkills: matched,
     missingSkills: missing,
     breakdown,

@@ -96,6 +96,8 @@ export interface Company {
 export interface Match {
   score: number;
   reasons: string[];
+  /** Those of the reasons that speak against it. */
+  concerns: string[];
   matchedSkills: string[];
   missingSkills: string[];
   /** False when the job is closed to this person (country, visa or citizenship rules). */

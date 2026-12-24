@@ -4,7 +4,7 @@
  * App-level building blocks used by every page, built on the shadcn components in ./ui.
  * Keeps page code short: <PageHeader>, <Stat>, <Score>, <Empty>, labelled form fields, toasts.
  */
-import { AlertCircle, Copy, LoaderCircle } from "lucide-react";
+import { AlertCircle, Check, Copy, LoaderCircle, X } from "lucide-react";
 import Link from "next/link";
 import { Children, isValidElement, useId, useState, type ReactElement, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -368,13 +368,19 @@ export function Stat({ label, value, hint, icon }: { label: string; value: React
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div>
+      <div className="min-w-0">
         <h1 className="text-[22px] font-medium leading-[28px] tracking-[-0.04em] text-foreground">{title}</h1>
         {subtitle && <p className="mt-1 text-[13px] text-muted-foreground">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 sm:max-w-[60%] sm:shrink-0">{actions}</div>}
     </div>
   );
+}
+
+/** A tick for what speaks for something, a cross for what speaks against it. */
+export function Sign({ good }: { good: boolean }) {
+  const Icon = good ? Check : X;
+  return <Icon role="img" aria-label={good ? "Good:" : "Bad:"} className={cn("mt-px size-3.5 shrink-0", good ? "text-success" : "text-warning")} />;
 }
 
 /** Underline tab bar (content is rendered by the page). */

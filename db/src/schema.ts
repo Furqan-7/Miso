@@ -211,6 +211,8 @@ export const jobMatches = pgTable(
     jobId: uuid("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
     score: integer("score").notNull(),
     reasons: jsonb("reasons").$type<string[]>().notNull().default([]),
+    /** Those of the reasons that speak against it. */
+    concerns: jsonb("concerns").$type<string[]>().notNull().default([]),
     matchedSkills: text("matched_skills").array().notNull().default(sql`'{}'::text[]`),
     missingSkills: text("missing_skills").array().notNull().default(sql`'{}'::text[]`),
     /** The AI's own score and reasons, kept apart so asking twice doesn't push the score around. */

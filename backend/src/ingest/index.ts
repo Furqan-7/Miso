@@ -8,7 +8,7 @@ import { db, schema } from "db";
 import { httpUrl } from "../lib/http";
 import { logger } from "../lib/logger";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
-import { findOrCreateCompany, type Company } from "../services/companies";
+import { findOrCreateCompany, learnHomes, nameFromDomain, sameName, type Company } from "../services/companies";
 import { jobFor, openTo, type Job } from "../services/jobs";
 import { notifyOnce } from "../services/notify";
 import { lastRead, noteRead } from "../services/platform";
@@ -17,6 +17,7 @@ import { fetchHnWhosHiring } from "./hackerNews";
 import { closeMissing } from "./jobCheck";
 import { store, type IngestResult } from "./store";
 import {
+  boardOwner,
   configuredBoards,
   fetchAts,
   fetchFundingNews,
@@ -54,6 +55,25 @@ export async function addUserJobs(userId: string, raw: RawJob[]) {
       .where(and(eq(m.userId, userId), eq(m.jobId, id), sql`${url} <> all(${m.ownUrls}) and cardinality(${m.ownUrls}) < 20`));
   }
   return { ...result, jobs: jobs.map(({ id, title }) => ({ id, title })) };
+}
+
+/**
+ * Which company does this hiring board belong to? What a user typed only counts when the board agrees, and
+ * then only for how it's written: "acme labs" doesn't replace the name the company gives itself.
+ */
+export async function companyForBoard(ats: { type: string; token: string }, jobs: RawJob[], typed?: string): Promise<Company> {
+  const { companies: c } = schema;
+  const [linked] = await db.select().from(c).where(and(eq(c.atsType, ats.type), eq(c.atsToken, ats.token))).limit(1);
+  if (linked) return linked;
+  const listed = jobs[0]?.company;
+  const owner = await boardOwner(ats.type, ats.token, listed);
+  const own = owner.name ?? listed ?? nameFromDomain(ats.token);
+  const name = !owner.name && typed && sameName(typed, own) ? typed : own;
+  const { id } = await findOrCreateCompany({ name, domain: jobs.find((j) => j.companyDomain)?.companyDomain ?? owner.domain, atsType: ats.type, atsToken: ats.token, byUser: true });
+  await learnHomes(new Map([[id, jobs.map((j) => j.location)]]));
+  await db.update(c).set({ atsType: ats.type, atsToken: ats.token }).where(and(eq(c.id, id), isNull(c.atsToken)));
+  // As it is now: whoever we find there next gets the time zone we just learned
+  return (await db.select().from(c).where(eq(c.id, id)))[0];
 }
 
 /** Read a company's own hiring board now: new jobs in, the ones that are gone closed. */
@@ -123,7 +143,7 @@ export async function scoreJobsForUser(userId: string, jobIds?: string[]): Promi
       const m = scoreJob(mp, posting, factsOf(job.id, posting));
       // Likely scams are pushed down hard.
       const score = job.scamScore >= 50 ? Math.min(m.score, 10) : job.scamScore >= 25 ? Math.round(m.score * 0.7) : m.score;
-      return { userId, jobId: job.id, score, reasons: m.reasons, matchedSkills: m.matchedSkills, missingSkills: m.missingSkills, eligible: m.eligible, ineligibleReason: m.ineligibleReason ?? null, headsUp: m.headsUp ?? null };
+      return { userId, jobId: job.id, score, reasons: m.reasons, concerns: m.concerns, matchedSkills: m.matchedSkills, missingSkills: m.missingSkills, eligible: m.eligible, ineligibleReason: m.ineligibleReason ?? null, headsUp: m.headsUp ?? null };
     });
     const fresh = (c: string) => sql.raw(`excluded.${c}`);
     await db
@@ -134,6 +154,7 @@ export async function scoreJobsForUser(userId: string, jobIds?: string[]): Promi
         set: {
           score: fresh("score"),
           reasons: fresh("reasons"),
+          concerns: fresh("concerns"),
           matchedSkills: fresh("matched_skills"),
           missingSkills: fresh("missing_skills"),
           eligible: fresh("eligible"),
@@ -168,10 +189,10 @@ export async function scoreJobsForAllUsers(jobIds: string[], updatedIds: string[
 
 const AiMatchSchema = z.object({ score: z.number().min(0).max(100), reasons: z.array(z.string()), concerns: z.array(z.string()) });
 
-/** Our own score, averaged with the AI's when the user asked for a second opinion. */
+/** Our own score, averaged with the AI's when the user asked for a second opinion. The AI's reasons take the place of ours, what speaks against the job stays. */
 export const shownScore = sql<number>`(case when ${schema.jobMatches.aiScore} is null or not ${schema.jobMatches.eligible} then ${schema.jobMatches.score} else round((${schema.jobMatches.score} + ${schema.jobMatches.aiScore}) / 2.0) end)::int`;
 type Match = typeof schema.jobMatches.$inferSelect;
-export const shownMatch = (m: Match): Match => ({ ...m, score: m.aiScore == null || !m.eligible ? m.score : Math.round((m.score + m.aiScore) / 2), reasons: m.aiScore != null && m.aiReasons.length ? m.aiReasons : m.reasons });
+export const shownMatch = (m: Match): Match => ({ ...m, score: m.aiScore == null || !m.eligible ? m.score : Math.round((m.score + m.aiScore) / 2), reasons: m.aiScore != null && m.aiReasons.length ? [...m.aiReasons, ...m.concerns] : m.reasons });
 
 /** On-demand AI second opinion for one job. Kept next to our own score, so asking again can't push it up. */
 export async function aiMatch(user: PlanUser, jobId: string) {
@@ -192,10 +213,15 @@ export async function aiMatch(user: PlanUser, jobId: string) {
     system: `You assess how well a candidate fits a job. Score 0-100. Reasons must cite specific overlaps (skills, projects, seniority, location). Concerns list real gaps. Be calibrated, not flattering. ${UNTRUSTED_RULE}`,
     prompt: `<candidate>\n${JSON.stringify({ level: profile.experienceLevel, years: profile.yearsExperience, roles: profile.targetRoles, skills: profile.skills, projects: profile.projects.map((p) => ({ name: p.name, tech: p.technologies, desc: p.description })), preferences: profile.preferences })}\n</candidate>\n${untrusted("job post", `${job.title} at ${job.companyName} (${job.location ?? "n/a"})\n${job.description.slice(0, 8000)}`)}`,
     effort: "low",
-    fallback: () => ({ score: base.score, reasons: base.reasons, concerns: base.missingSkills.map((s) => `No ${s} experience listed`) }),
+    fallback: () => ({
+      score: base.score,
+      reasons: base.reasons.filter((r) => !base.concerns.includes(r)),
+      concerns: [...base.concerns.filter((c) => !c.startsWith("Gaps: ")), ...base.missingSkills.map((s) => `No ${s} experience listed`)],
+    }),
   });
   if (source === "ai") [base] = await db.update(schema.jobMatches).set({ aiScore: Math.round(data.score), aiReasons: data.reasons.slice(0, 8) }).where(mine).returning();
-  return { score: shownMatch(base).score, reasons: data.reasons, concerns: [base.ineligibleReason, base.headsUp, ...data.concerns].filter((c): c is string => Boolean(c)), source };
+  const concerns = [base.ineligibleReason, base.headsUp, ...data.concerns].filter((c): c is string => Boolean(c));
+  return { score: shownMatch(base).score, reasons: data.reasons, concerns: [...new Set(concerns)], source };
 }
 
 /** "AI startup Lumen" → "Lumen" */
@@ -264,9 +290,12 @@ export async function runDiscovery(sources: SourceName[] = ALL_SOURCES) {
     for (const b of [...configuredBoards(), ...(tracked as Board[])]) if (!boards.has(`${b.type}:${b.token}`)) boards.set(`${b.type}:${b.token}`, b);
     await mapLimit([...boards], 5, ([name, board]) =>
       run(name, async () => {
-        const jobs = (await fetchAts(board.type, board.token)).map((j) => ({ ...j, company: board.company ?? j.company, companyDomain: board.domain ?? j.companyDomain }));
+        const jobs = await fetchAts(board.type, board.token);
         whole.push({ board, ids: jobs.map((j) => j.externalId) });
-        return jobs;
+        if (!jobs.length) return [];
+        // The settings only have its address
+        const { name, domain } = board.company ? { name: board.company, domain: board.domain } : await companyForBoard(board, jobs);
+        return jobs.map((j) => ({ ...j, company: name, companyDomain: domain ?? j.companyDomain }));
       }).then((jobs) => all.push(...jobs)),
     );
   }
@@ -305,6 +334,8 @@ export interface FeedOptions {
   includeIneligible?: boolean;
   includeClosed?: boolean;
   where?: SQL;
+  /** The ones to put before all others. */
+  first?: SQL;
 }
 
 /** Matches, best first. Scams, closed jobs and jobs the user can't get are left out and counted. */
@@ -313,16 +344,16 @@ export async function dailyFeed(userId: string, o: FeedOptions = {}) {
   const base = and(eq(jobMatches.userId, userId), o.sinceHours ? gte(jobMatches.createdAt, new Date(Date.now() - o.sinceHours * 3_600_000)) : undefined, ne(jobMatches.status, "dismissed"), o.where);
   const open = o.includeClosed ? undefined : isNull(jobs.closedAt);
   const safe = o.includeScams ? undefined : lt(jobs.scamScore, 50);
-  const rows = await db
+  const list = db
     .select({ match: jobMatches, job: jobs, company: companies })
     .from(jobMatches)
     .innerJoin(jobs, eq(jobMatches.jobId, jobs.id))
     .leftJoin(companies, eq(jobs.companyId, companies.id))
     .where(and(base, open, safe, o.minScore ? sql`${shownScore} >= ${o.minScore}` : undefined, o.includeIneligible ? undefined : eq(jobMatches.eligible, true)))
-    .orderBy(desc(shownScore), desc(jobs.createdAt), jobs.id)
+    .orderBy(...(o.first ? [desc(o.first)] : []), desc(shownScore), desc(jobs.createdAt), jobs.id)
     .limit(o.limit ?? 50)
     .offset(o.offset ?? 0);
-  const [hidden] = await db
+  const count = db
     .select({
       ineligible: sql<number>`(count(*) filter (where not ${jobMatches.eligible} and ${jobs.closedAt} is null and ${jobs.scamScore} < 50))::int`,
       scams: sql<number>`(count(*) filter (where ${jobs.scamScore} >= 50 and ${jobs.closedAt} is null))::int`,
@@ -331,6 +362,7 @@ export async function dailyFeed(userId: string, o: FeedOptions = {}) {
     .from(jobMatches)
     .innerJoin(jobs, eq(jobMatches.jobId, jobs.id))
     .where(base);
+  const [rows, [hidden]] = await Promise.all([list, count]);
   return { rows: rows.map((r) => ({ ...r, match: shownMatch(r.match) })), hidden: { ineligible: o.includeIneligible ? 0 : hidden.ineligible, scams: o.includeScams ? 0 : hidden.scams, closed: o.includeClosed ? 0 : hidden.closed } };
 }
 

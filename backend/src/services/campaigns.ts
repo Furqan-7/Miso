@@ -1,5 +1,5 @@
 import { contactPriority, OPEN_MESSAGE_STATUSES, planAllows, type Tone } from "shared";
-import { and, desc, eq, gte, ilike, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
 import type { LaunchProgress } from "db/schema";
 import { config } from "../config";
@@ -10,7 +10,7 @@ import { logger } from "../lib/logger";
 import type { Company } from "./companies";
 import { contactsFor, isVerified, type Contact } from "./contacts";
 import { autopilotOf, recipientBusy } from "./gate";
-import { foundOn, openTo } from "./jobs";
+import { foundOn, jobSearch, openTo } from "./jobs";
 import { notify } from "./notify";
 import { findPeople } from "./people";
 import { applyCampaignMode, autopilotApprove, draftEmail, ownAccount, replanFollowups } from "./sequencer";
@@ -92,10 +92,7 @@ export async function campaignTargets(user: User, campaign: Pick<Campaign, "filt
     sql`${schema.jobs.scamScore} < 50`,
     isNull(schema.jobs.closedAt),
   ];
-  if (f.query) {
-    const like = `%${f.query.replace(/[\\%_]/g, "\\$&")}%`;
-    conds.push(or(ilike(schema.jobs.title, like), ilike(schema.jobs.description, like))!);
-  }
+  if (f.query) conds.push(jobSearch(f.query).where);
   if (f.remoteOnly) conds.push(eq(schema.jobs.remote, true));
   if (f.sources?.length) conds.push(foundOn(f.sources));
   if (f.companySizes?.length) conds.push(inArray(schema.companies.size, f.companySizes as ("startup" | "scaleup" | "mnc")[]));

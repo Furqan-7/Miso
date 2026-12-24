@@ -364,6 +364,16 @@ describe("who can take a job", () => {
     expect(r.reasons[0]).toMatch(/Only open to people in the US/);
   });
 
+  it("knows which reasons speak against a job", () => {
+    const me: ProfileForMatching = { skills: ["Go", "Kafka"], targetRoles: ["backend"], experienceLevel: "experienced", yearsExperience: 2, preferences: { ...prefs, workModes: ["remote"], expectedComp: { min: 80_000, currency: "INR", period: "month" } }, projects: [] };
+    const good = scoreJob(me, job("Remote", "Go and Kafka. 2+ years of experience.", { title: "Backend Engineer", remote: true, salaryMax: 100_000, salaryPeriod: "month", currency: "INR" }));
+    expect(good.reasons).toEqual(["Matches your Go and Kafka", "Title fits your target role (backend)", "You meet the 2+ years requirement", "Remote, as you prefer", "Pay meets your expectation"]);
+    expect(good.concerns).toEqual([]);
+    const bad = scoreJob(me, job("Remote (USA)", "Go and Rust. 9+ years of experience.", { title: "Head of Sales", remote: true, salaryMax: 30_000, salaryPeriod: "month", currency: "INR" }));
+    expect(bad.reasons).toEqual(["Only open to people in the US", "Not one of the roles you're looking for", "Matches your Go", "Remote, as you prefer", "Pays less than you're looking for", "Gaps: Rust", "They ask for 9+ years of experience"]);
+    expect(bad.reasons.filter((r) => !bad.concerns.includes(r))).toEqual(["Matches your Go", "Remote, as you prefer"]);
+  });
+
   it("knows both names of a city", () => {
     expect(cityMatches("Bangalore", "Bengaluru, India")).toBe(true);
     expect(cityMatches("Pune", "Puneet Labs")).toBe(false);

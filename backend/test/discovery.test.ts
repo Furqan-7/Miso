@@ -1,8 +1,9 @@
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db, pool, schema } from "db";
 import { after, approved, campaign, connect, DAY, HOUR, job, message, newUser, notices, person, quiet, type TestUser } from "./helpers";
 import { web } from "./web";
+import { config } from "../src/config";
 import type { RawJob } from "../src/ingest/sources";
 
 vi.mock("../src/lib/http", async (original) => (await import("./web")).pretend(await original()));
@@ -20,6 +21,7 @@ vi.mock("../src/lib/llm", async (original) => {
 const { createApp } = await import("../src/app");
 const { addUserJobs, dailyFeed, ingestFunding, ingestJobs, pullBoard, runDiscovery, scoreJobsForUser, searchEverywhere } = await import("../src/ingest");
 const { checkJob, closeMissing, recheckJob, recheckStaleJobs } = await import("../src/ingest/jobCheck");
+const { boardOwner } = await import("../src/ingest/sources");
 const { companyDomain, findOrCreateCompany } = await import("../src/services/companies");
 const { researchCompany } = await import("../src/services/research");
 const { loadEmailContext } = await import("../src/services/writer");
@@ -517,6 +519,115 @@ describe("every posting on a company's own page", () => {
   });
 });
 
+describe("searching the list", () => {
+  it("finds every word as a word, the best place first, and campaigns pick their jobs the same way", async () => {
+    const user = await seeker();
+    const { jobIds } = await ingestJobs([
+      posting("findly", { title: "Frontend Intern", description: `${WORK} Six months, with a stipend.` }),
+      posting("findly", { title: "Internal Tools Engineer", description: `${WORK} You build internal tools.` }),
+      posting("findly", { title: "Backend Engineer", location: "Bangalore", description: `${WORK} Our interns learn from you.` }),
+      posting("findly", { title: "Engineer, Go-To-Market", description: "You sell with us. JavaScript helps." }),
+    ]);
+    await scoreJobsForUser(user.id, jobIds);
+    await only(user, jobIds);
+    const titles = async (q: string) => ((await user.agent.get(`/api/jobs?q=${encodeURIComponent(q)}`).expect(200)).body.items as { title: string }[]).map((j) => j.title);
+    expect(await titles("react intern")).toEqual(["Frontend Intern", "Backend Engineer"]);
+    expect(await titles("internship")).toEqual(["Frontend Intern", "Backend Engineer"]);
+    // No job says "inter", but whoever types may not be done
+    expect((await titles("inter")).sort()).toEqual(["Frontend Intern", "Internal Tools Engineer"]);
+    expect(await titles("react inter")).toHaveLength(2);
+    expect(await titles("findly internal")).toEqual(["Internal Tools Engineer"]);
+    const engineers = await titles("engineer bengaluru react"); // one of them is in "Bangalore"
+    expect([...engineers].sort()).toEqual(["Backend Engineer", "Frontend Intern", "Internal Tools Engineer"]);
+    expect(engineers[2]).toBe("Frontend Intern"); // only its text speaks of engineers
+    expect(await titles("java")).toEqual([]);
+    expect(await titles("100% _")).toEqual([]);
+    expect(await titles("(((")).toEqual([]);
+    const picked = async (query: string) => ((await user.agent.post("/api/campaigns/preview").send({ filters: { query, minScore: 0 } }).expect(200)).body.items as { job: { title: string } }[]).map((t) => t.job.title).sort();
+    expect(await picked("intern")).toEqual(["Backend Engineer", "Frontend Intern"]);
+    expect(await picked("intern, frontend")).toEqual(["Frontend Intern"]);
+    expect(await picked("go")).toEqual([]);
+    expect(await picked("%")).toEqual([]);
+  });
+
+  it("the company with exactly that name comes first", async () => {
+    const user = await seeker();
+    await ingestJobs([posting("arcq"), posting("arcquest", { company: "Arcq Uest" }), posting("search-arcq", { company: "Search Arcq" })]);
+    const { items } = (await user.agent.get("/api/companies?q=arcq").expect(200)).body as { items: { name: string }[] };
+    expect(items.map((c) => c.name)).toEqual(["Arcq", "Arcq Uest", "Search Arcq"]);
+  });
+});
+
+describe("whose hiring page is it?", () => {
+  /** The parts of the real pages that say so. */
+  const ashby = (slug: string, name: string, site: string | null) =>
+    web.page(`https://jobs.ashbyhq.com/${slug}`, `<title>Jobs</title><script>window.__appData = {"environment":"production","organization":{"organizationId":"0c0ad039","name":${JSON.stringify(name)},"publicWebsite":${JSON.stringify(site)},"customJobsPageUrl":null}};</script>`);
+  const lever = (at: string, name: string, site: string) =>
+    web.page(`https://${at}`, `<title>${name}</title><a class="posting-title" href="https://${at}/1"><h5>Home Page Designer</h5></a><div class="main-footer-text"><p><a href="${site}">${name} Home Page</a></p><a href="https://www.lever.co/job-seeker-support/">Job seeker support</a></div>`);
+  const greenhouse = (slug: string, logo: string) =>
+    web.page(`https://job-boards.greenhouse.io/${slug}`, `<a href="${logo}" target="_blank" rel="noreferrer" class="logo"><img src="logo.png"></a><a class="footer-logo-link" target="_blank" href="https://www.greenhouse.com" rel="noreferrer">Greenhouse</a>`);
+  const JOB = "7c1d2e3f-2222-4333-8444-666666666666";
+  const postings = (slug: string) => web.page(`https://api.lever.co/v0/postings/${slug}?mode=json`, [{ id: JOB, text: "Backend Engineer", hostedUrl: `https://jobs.lever.co/${slug}/${JOB}`, categories: { location: "Bengaluru" }, descriptionPlain: WORK }]);
+
+  it("the page says how the company writes its name and where its website is", async () => {
+    ashby("openqi", "OpenQI", "https://openqi.com/");
+    ashby("wandy", 'Weights & "Biases"', "https://wandy.ai"); // the address on the board fits, the name doesn't
+    ashby("quietco", "Quiet Co", null);
+    ashby("shady", "Shady", "https://google.com");
+    lever("jobs.lever.co/kredi", "KREDI", "https://www.kredi.club/");
+    lever("jobs.eu.lever.co/nordlicht", "Nordlicht &amp; Co", "https://nordlicht.example.org/start");
+    greenhouse("finch", "https://www.finch.dev/careers/");
+    greenhouse("wren", "https://boards.greenhouse.io/wren");
+    expect(await boardOwner("ashby", "openqi")).toEqual({ name: "OpenQI", domain: "openqi.com" });
+    expect(await boardOwner("ashby", "wandy")).toEqual({ name: 'Weights & "Biases"', domain: "wandy.ai" });
+    expect(await boardOwner("ashby", "quietco")).toEqual({ name: "Quiet Co", domain: null });
+    expect(await boardOwner("ashby", "shady")).toEqual({ name: "Shady", domain: null }); // that's somebody else's
+    expect(await boardOwner("lever", "kredi")).toEqual({ name: "KREDI", domain: "kredi.club" });
+    expect(await boardOwner("lever", "nordlicht@eu")).toEqual({ name: "Nordlicht & Co", domain: null });
+    expect(await boardOwner("greenhouse", "finch", "Finch")).toEqual({ name: null, domain: "finch.dev" });
+    expect(await boardOwner("greenhouse", "wren", "Wren")).toEqual({ name: null, domain: null });
+    expect(await boardOwner("lever", "nobody")).toEqual({ name: null, domain: null });
+    expect(await boardOwner("workable", "wren")).toEqual({ name: null, domain: null });
+  });
+
+  it("a page that a user adds gets the company's own name, and people can be looked up there", async () => {
+    const user = await seeker();
+    lever("jobs.lever.co/kreditly", "KREDitly", "https://www.kreditly.club/");
+    postings("kreditly");
+    const add = async () => (await user.agent.post("/api/jobs/track-careers-page").send({ url: `https://jobs.lever.co/kreditly/${JOB}`, companyName: "kreditly" }).expect(200)).body;
+    const { company } = await add();
+    expect(company).toMatchObject({ name: "KREDitly", domain: "kreditly.club", website: "https://kreditly.club", timezone: "Asia/Kolkata", atsType: "lever", atsToken: "kreditly" });
+    expect((await jobsAt("KREDitly")).map((j) => j.companyId)).toEqual([company.id]);
+    web.asked = [];
+    expect((await add()).company.id).toBe(company.id);
+    expect(web.asked).toEqual(["https://api.lever.co/v0/postings/kreditly?mode=json"]); // it knows whose page it is
+  });
+
+  it("companies from the settings are found out about once", async () => {
+    config.DISCOVERY_COMPANIES = "lever:setly";
+    onTestFinished(() => void (config.DISCOVERY_COMPANIES = undefined));
+    lever("jobs.lever.co/setly", "SETly", "https://setly.io");
+    postings("setly");
+    expect((await runDiscovery(["ats"])).report["lever:setly"]).toEqual({ ok: true, count: 1 });
+    const [found] = await jobsAt("SETly");
+    expect(await companyRow(found.companyId)).toMatchObject({ name: "SETly", domain: "setly.io", atsToken: "setly" });
+    web.asked = [];
+    await runDiscovery(["ats"]);
+    expect(web.asked.filter((url) => url.includes("setly"))).toEqual(["https://api.lever.co/v0/postings/setly?mode=json"]);
+  });
+
+  it("refreshing the research finds the website later, unless it's another company's", async () => {
+    const add = async (name: string, atsToken: string) => (await db.insert(schema.companies).values({ name, atsType: "ashby", atsToken }).returning())[0];
+    const [late, taken] = [await add("Lately", "lately"), await add("Takenly", "takenly")];
+    await db.insert(schema.companies).values({ name: "Takenly Group", domain: "takenly.com" });
+    ashby("lately", "Lately", "https://lately.dev/");
+    ashby("takenly", "Takenly", "https://takenly.com/");
+    expect(await researchCompany(late.id)).toMatchObject({ domain: "lately.dev", website: "https://lately.dev" });
+    expect(web.asked).toContain("https://lately.dev/"); // and reads it right away
+    expect(await researchCompany(taken.id)).toMatchObject({ domain: null, website: null });
+  });
+});
+
 describe("is it still open?", () => {
   it("whatever left the company's page is closed, and an empty or broken page closes nothing", async () => {
     const [stays, goes] = [posting("pagebot", { title: "Backend Engineer" }), posting("pagebot", { title: "Data Engineer" })];
@@ -830,6 +941,28 @@ describe("a second opinion from the AI", () => {
     await scoreJobsForUser(user.id, jobIds);
     const [row] = await db.select().from(schema.jobMatches).where(and(eq(schema.jobMatches.jobId, jobIds[0]), eq(schema.jobMatches.userId, user.id)));
     expect(row.aiScore).toBeNull();
+  });
+
+  it("what speaks against a job is never shown as a plus, with or without the AI", async () => {
+    const user = await seeker();
+    const { jobIds } = await ingestJobs([posting("proscons", { title: "Head of Tax", location: "Remote (USA)", description: `${WORK} You know Rust. 12+ years of experience.` })]);
+    await scoreJobsForUser(user.id, jobIds);
+    const against = ["Only open to people in the US", "Not one of the roles you're looking for", "They ask for 12+ years of experience"];
+    const { match } = (await user.agent.get(`/api/jobs/${jobIds[0]}`)).body;
+    expect(match.reasons).toEqual(expect.arrayContaining(match.concerns));
+    expect(match.concerns).toEqual(expect.arrayContaining(against));
+    const ask = async () => (await user.agent.post(`/api/jobs/${jobIds[0]}/ai-match`)).body as { source: string; reasons: string[]; concerns: string[] };
+    ai.answer = () => null;
+    const ours = await ask();
+    expect(ours).toMatchObject({ source: "fallback", concerns: expect.arrayContaining([...against, "No Rust experience listed"]) });
+    expect(ours.reasons).toEqual([expect.stringMatching(/^Matches your /)]);
+    expect(new Set(ours.concerns).size).toBe(ours.concerns.length);
+    // The AI's reasons take the place of ours, but its praise doesn't hide what we know
+    ai.answer = (task) => (task === "match" ? { score: 40, reasons: ["Your React work fits"], concerns: ["No tax work"] } : null);
+    expect(await ask()).toMatchObject({ source: "ai", concerns: ["Only open to people in the US", "No tax work"] });
+    const after = (await user.agent.get(`/api/jobs/${jobIds[0]}`)).body.match;
+    expect(after.reasons).toEqual(["Your React work fits", ...after.concerns]);
+    expect(after.concerns).toEqual(match.concerns);
   });
 });
 

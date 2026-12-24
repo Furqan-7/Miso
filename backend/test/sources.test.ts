@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { config } from "../src/config";
 import { parseHnComment } from "../src/ingest/hackerNews";
 import { parsePayPeriod, parseSalary } from "../src/ingest/pay";
-import { configuredBoards, detectAts, parseAshby, parseFundingRss, parseFundingTitle, parseGreenhouse, parseLever, parseRemoteOk, parseRemotive, parseWorkable, parseXPosts, parseYc } from "../src/ingest/sources";
+import { configuredBoards, detectAts, fetchAts, parseAshby, parseFundingRss, parseFundingTitle, parseGreenhouse, parseLever, parseRemoteOk, parseRemotive, parseWorkable, parseXPosts, parseYc } from "../src/ingest/sources";
 import { stripHtml } from "../src/lib/http";
 
 describe("pay as postings write it", () => {
@@ -141,6 +142,14 @@ describe("company boards", () => {
   it("reads each default board once", () => {
     const boards = configuredBoards().map((b) => `${b.type}:${b.token}`);
     expect(new Set(boards).size).toBe(boards.length);
+  });
+  it("reads the companies in the settings the way their pages are read", async () => {
+    config.DISCOVERY_COMPANIES = "Greenhouse:Stripe, lever:AcmeFund,lever: acme@eu , hirewell:acme";
+    onTestFinished(() => void (config.DISCOVERY_COMPANIES = undefined));
+    const boards = configuredBoards();
+    expect(boards).toEqual([{ type: "greenhouse", token: "stripe" }, { type: "lever", token: "AcmeFund" }, { type: "lever", token: "acme@eu" }, { type: "hirewell", token: "acme" }]);
+    // A typo isn't a company without openings
+    await expect(fetchAts(boards[3].type, boards[3].token)).rejects.toThrow('"hirewell" is no hiring system we can read');
   });
 });
 

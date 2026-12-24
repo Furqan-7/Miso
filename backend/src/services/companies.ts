@@ -148,14 +148,13 @@ export async function learnHomes(places: Map<string, (string | null | undefined)
   }
 }
 
-/** Which company does this hiring board belong to? What a user typed only counts when the board agrees. */
-export async function companyForBoard(ats: { type: string; token: string }, jobs: { company: string; companyDomain?: string | null; location?: string | null }[], typed?: string): Promise<Company> {
-  const [linked] = await db.select().from(schema.companies).where(and(eq(schema.companies.atsType, ats.type), eq(schema.companies.atsToken, ats.token))).limit(1);
-  if (linked) return linked;
-  const own = jobs[0]?.company ?? nameFromDomain(ats.token);
-  const name = typed && sameName(typed, own) ? typed : own;
-  const company = await findOrCreateCompany({ name, domain: jobs.find((j) => j.companyDomain)?.companyDomain, atsType: ats.type, atsToken: ats.token, byUser: true });
-  await learnHomes(new Map([[company.id, jobs.map((j) => j.location)]]));
-  const [linkedNow] = await db.update(schema.companies).set({ atsType: ats.type, atsToken: ats.token }).where(and(eq(schema.companies.id, company.id), isNull(schema.companies.atsToken))).returning();
-  return linkedNow ?? company;
+/** Fills in a website we didn't know. If another company has it already, that one keeps it. */
+export async function learnDomain(company: Company, domain: string): Promise<Company> {
+  const c = schema.companies;
+  const [updated] = await db
+    .update(c)
+    .set({ domain, website: company.website ?? `https://${domain}` })
+    .where(and(eq(c.id, company.id), isNull(c.domain), sql`not exists (select 1 from ${c} other where other.domain = ${domain})`))
+    .returning();
+  return updated ?? company;
 }

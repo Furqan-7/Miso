@@ -17,7 +17,7 @@ import type { HiddenJobs, Job, Match } from "@/app/types/api";
 const PAGE = 50;
 const HIDDEN: { key: keyof HiddenJobs; param: string; text: (n: number) => string }[] = [
   { key: "ineligible", param: "includeIneligible", text: (n) => `${n.toLocaleString("en-US")} you can't apply for` },
-  { key: "scams", param: "includeScams", text: (n) => `${n.toLocaleString("en-US")} that look like scams` },
+  { key: "scams", param: "includeScams", text: (n) => (n === 1 ? "1 that looks like a scam" : `${n.toLocaleString("en-US")} that look like scams`) },
   { key: "closed", param: "includeClosed", text: (n) => `${n.toLocaleString("en-US")} already closed` },
 ];
 const EMPTY_JOB = { title: "", company: "", url: "", description: "", location: "" };
@@ -93,7 +93,7 @@ export default function JobsPage() {
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle-foreground" />
             <UIInput
-              placeholder="Search title, company, stack…"
+              placeholder="Search title, company, place, skill…"
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);

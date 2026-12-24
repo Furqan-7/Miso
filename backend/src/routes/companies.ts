@@ -55,7 +55,7 @@ companiesRouter.get("/", async (req, res) => {
         ),
       ),
     )
-    .orderBy(desc(companies.createdAt))
+    .orderBy(...(q ? [desc(sql`lower(${companies.name}) = ${q.toLowerCase()}`), desc(ilike(companies.name, likeText(q).slice(1)))] : []), desc(companies.createdAt))
     .limit(100);
   res.json({ items: rows.map((r) => ({ ...r.company, jobCount: r.jobs })) });
 });

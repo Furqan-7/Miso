@@ -25,3 +25,4 @@ export * from "./autopilot";
 export * from "./connections";
 export * from "./sendGate";
 export * from "./replyScore";
+export * from "./search";

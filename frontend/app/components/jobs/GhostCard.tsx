@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, Ghost, RefreshCw, X } from "lucide-react";
+import { Ghost, RefreshCw } from "lucide-react";
 import type { GhostCheck, ReplyScore } from "shared";
-import { Badge, Button, Card } from "@/app/components/common";
+import { Badge, Button, Card, Sign } from "@/app/components/common";
 import { useAction } from "@/app/hooks/useAction";
 import { post } from "@/app/services/api";
 
@@ -31,7 +31,7 @@ export function GhostCard({ jobId, ghost, replyScore, onChecked }: { jobId: stri
       <ul className="mt-3 space-y-1.5 text-xs text-secondary-foreground">
         {ghost.signals.map((s) => (
           <li key={s.label} className="flex gap-2">
-            {s.good ? <Check className="mt-px size-3.5 shrink-0 text-success" /> : <X className="mt-px size-3.5 shrink-0 text-warning" />} {s.label}
+            <Sign good={s.good} /> {s.label}
           </li>
         ))}
       </ul>

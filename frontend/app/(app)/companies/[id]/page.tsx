@@ -75,6 +75,12 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
     ["Team", company.teamSize ? `${company.teamSize} people` : null],
     ["Location", company.location],
   ].filter((f): f is [string, string] => Boolean(f[1]));
+  const site = company.website && (
+    <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground">
+      {company.domain} <ExternalLink className="size-3" />
+    </a>
+  );
+  const intro = [site || company.domain, company.location, company.size && SIZE[company.size]].filter(Boolean);
 
   return (
     <>
@@ -84,15 +90,12 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
           <div className="min-w-0">
             <h1 className="display text-[22px] text-foreground">{company.name}</h1>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
-              {company.website ? (
-                <a href={company.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground">
-                  {company.domain} <ExternalLink className="size-3" />
-                </a>
-              ) : (
-                company.domain
-              )}
-              {company.location && <span>· {company.location}</span>}
-              {company.size && <span>· {SIZE[company.size]}</span>}
+              {intro.map((part, i) => (
+                <span key={i}>
+                  {i > 0 && "· "}
+                  {part}
+                </span>
+              ))}
             </p>
           </div>
         </div>

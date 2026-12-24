@@ -143,18 +143,23 @@ interface Doubt {
   /** Counts only with this close by. */
   near?: RegExp;
 }
+/** What follows when the word isn't the skill: "go to market", "spring semester". */
+export const NOT_A_SKILL_BEFORE: Record<string, string> = {
+  go: "[- ](?:to|live|getters?|forward|beyond|above|deep(?:er)?|further|ahead|fast|far|big|home|back|out|through|after|long|global|the)",
+  spring: " (?:['’]?\\d{2,4}|semester|intern\\w*|co-?op|batch|cohort|break|season|class|term|quarter)",
+};
 /** "github.com/acme" is a link, not a skill. */
 const LINK = /^\.(?:com|io|org|dev|ai|net|co|app)\b/i;
 const LLM_WORK = /\b(?:apis?|sdks?|models?|llms?|gpt|prompt\w*|agents?|chat ?bots?|embeddings?|fine[- ]?tun\w*|langchain|integrat\w+)\b/i;
 const DOUBTS: Record<string, Doubt> = {
-  go: { after: /^[- ](?:to|live|getters?|forward|beyond|above|deep(?:er)?|further|ahead|fast|far|big|home|back|out|through|after|long|global|the)\b/i },
+  go: { after: new RegExp(`^${NOT_A_SKILL_BEFORE.go}\\b`, "i") },
   react: {
     before: /\b(?:to|you|we|they|can|will|must|should|would|how|quickly) $/,
     after: /^ (?:to|quickly|fast|swiftly|rapidly|accordingly|appropriately|when|as|well|calmly|proactively|immediately|in real|under)\b/,
   },
   rails: { before: /\b(?:payments?|fiat|crypto|card|fx|banking|money|financial|settlement|stablecoins?|guard)[ -]$/i },
   express: { before: /\bamerican $/i },
-  spring: { after: /^ (?:['’]?\d{2,4}|semester|intern\w*|co-?op|batch|cohort|break|season|class|term|quarter)\b/i },
+  spring: { after: new RegExp(`^${NOT_A_SKILL_BEFORE.spring}\\b`, "i") },
   spark: { after: /^ (?:hire|joy|interest|curiosity|ideas|conversations?)\b/i },
   rag: { after: /^ (?:status|ratings?|reports?)\b/i },
   dsa: { elsewhere: /digital services act|online safety|\bgdpr\b|\bai act\b/i },

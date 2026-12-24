@@ -180,7 +180,10 @@ export interface JobForMatching {
 
 export interface MatchResult {
   score: number;
+  /** For and against, the most important first. */
   reasons: string[];
+  /** Those of the reasons that speak against it. */
+  concerns: string[];
   missingSkills: string[];
   matchedSkills: string[];
   breakdown: Record<string, number>;

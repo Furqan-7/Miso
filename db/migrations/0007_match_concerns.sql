@@ -1,0 +1,1 @@
+ALTER TABLE "job_matches" ADD COLUMN "concerns" jsonb DEFAULT '[]'::jsonb NOT NULL;

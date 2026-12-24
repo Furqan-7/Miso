@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowLeft, Bookmark, BookmarkCheck, Check, ExternalLink, Info, OctagonAlert, Sparkles, Users } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkCheck, ExternalLink, Info, OctagonAlert, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { payText } from "shared";
 import { PeopleYouKnow } from "@/app/components/companies/PeopleYouKnow";
 import { ProofCard } from "@/app/components/companies/ProofCard";
-import { Badge, Button, Card, CardHeader, Empty, ErrorNote, LinkButton, Loading, Note, PageHeader, Score } from "@/app/components/common";
+import { Badge, Button, Card, CardHeader, Empty, ErrorNote, LinkButton, Loading, Note, PageHeader, Score, Sign } from "@/app/components/common";
 import { ApplyCard } from "@/app/components/jobs/ApplyCard";
 import { GhostCard } from "@/app/components/jobs/GhostCard";
 import { SOURCE_LABEL } from "@/app/components/jobs/JobCard";
@@ -91,7 +91,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
         )}
         {match && !match.eligible && (
           <Note tone="warn" title="You probably can't apply for this one">
-            {match.ineligibleReason ?? "It's closed to people in your country."} If that&apos;s wrong, set the countries where you can work in{" "}
+            {match.ineligibleReason ?? "It's closed to people in your country"}. If that&apos;s wrong, set the countries where you can work in{" "}
             <Link href="/settings?tab=search" className="underline underline-offset-2">
               Settings
             </Link>
@@ -163,7 +163,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
                 <ul className="mt-4 space-y-2 text-xs text-secondary-foreground">
                   {match.reasons.filter((r) => !r.startsWith("Gaps: ")).map((r) => (
                     <li key={r} className="flex gap-2">
-                      <Check className="mt-px size-3.5 shrink-0 text-success" /> {r}
+                      <Sign good={!match.concerns.includes(r)} /> {r}
                     </li>
                   ))}
                 </ul>

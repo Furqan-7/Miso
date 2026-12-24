@@ -413,14 +413,14 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
       <button onClick={onMenu} aria-label="Open menu" className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground lg:hidden">
         <Menu className="size-4" />
       </button>
-      <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-[13px] sm:flex">
+      <nav aria-label="Breadcrumb" className="hidden shrink-0 items-center gap-1.5 text-[13px] sm:flex">
         <span className="text-muted-foreground">Miso</span>
         <span className="text-subtle-foreground">/</span>
-        <span className="truncate font-medium text-foreground">{section}</span>
+        <span className="font-medium text-foreground">{section}</span>
       </nav>
       <button onClick={onSearch} className="mx-auto flex h-8 w-full min-w-0 max-w-[380px] items-center gap-2 rounded-lg border bg-card px-2.5 text-[13px] text-subtle-foreground transition hover:border-border-strong hover:text-muted-foreground">
         <Search className="size-3.5 shrink-0" />
-        <span className="truncate">Search jobs, companies, people</span>
+        <span className="truncate">Search jobs, companies, pages</span>
         <Kbd className="ml-auto hidden sm:inline-flex">⌘K</Kbd>
       </button>
       <div className="flex shrink-0 items-center gap-1.5">

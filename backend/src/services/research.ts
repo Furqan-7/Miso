@@ -7,8 +7,8 @@ import { db, schema } from "db";
 import { getText, httpUrl, stripHtml } from "../lib/http";
 import { logger } from "../lib/logger";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
-import { detectAts, fetchAts } from "../ingest/sources";
-import { companyDomain, sameName, sizeFromTeam, type Company } from "./companies";
+import { boardOwner, detectAts, fetchAts } from "../ingest/sources";
+import { companyDomain, learnDomain, sameName, sizeFromTeam, type Company } from "./companies";
 
 /** What a page loads or how it's built. A technology that is only mentioned in the text doesn't count. */
 const HTML_TECH: [RegExp, string][] = [
@@ -109,8 +109,12 @@ async function findBoard(company: Company, html: string, site: string) {
 
 /** Builds the company research card: product, tech stack, news, team size, hiring board. Safe to call repeatedly. */
 export async function researchCompany(companyId: string): Promise<Company> {
-  const [company] = await db.select().from(schema.companies).where(eq(schema.companies.id, companyId));
+  let [company] = await db.select().from(schema.companies).where(eq(schema.companies.id, companyId));
   if (!company) throw new Error("company not found");
+  if (!company.domain && company.atsType && company.atsToken) {
+    const { domain } = await boardOwner(company.atsType, company.atsToken, company.name);
+    if (domain) company = await learnDomain(company, domain);
+  }
   const site = httpUrl(company.website) ?? (company.domain ? `https://${company.domain}` : null);
   const html = await read(site);
   const meta: Partial<ReturnType<typeof extractMeta>> = html ? extractMeta(html) : {};

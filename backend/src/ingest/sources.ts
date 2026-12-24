@@ -167,7 +167,7 @@ export function parseAshby(org: string, data: AshbyResp): RawJob[] {
     };
   });
 }
-const readAshby = (org: string) => getJson<AshbyResp>(`https://api.ashbyhq.com/posting-api/job-board/${org}?includeCompensation=true`);
+const readAshby = (org: string) => getJson<AshbyResp>(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(org)}?includeCompensation=true`);
 export async function fetchAshby(org: string): Promise<RawJob[]> {
   return parseAshby(org, await readAshby(org));
 }
@@ -414,8 +414,33 @@ export async function fetchAts(type: string, token: string): Promise<RawJob[]> {
     case "lever": return fetchLever(token);
     case "ashby": return fetchAshby(token);
     case "workable": return fetchWorkable(token);
-    default: return [];
+    default: throw new Error(`"${type}" is no hiring system we can read`);
   }
+}
+
+/**
+ * Whose board is this? The lists of jobs from Lever and Ashby only know the company as its address does
+ * ("openai"), and none of them says where its website is, so this asks the page that applicants see.
+ */
+export async function boardOwner(type: string, token: string, company?: string): Promise<{ name: string | null; domain: string | null }> {
+  const id = token.split("@")[0];
+  const at = type === "lever" ? `https://jobs${server(token)}.lever.co/${id}` : type === "ashby" ? `https://jobs.ashbyhq.com/${encodeURIComponent(id)}` : type === "greenhouse" ? `https://job-boards${server(token)}.greenhouse.io/${id}` : null;
+  const page = at ? await getText(at).catch(() => "") : "";
+  let name: string | null = null;
+  let site: string | null = null;
+  if (type === "ashby") {
+    const [, who, where] = page.match(/"organization":\{"organizationId":"[^"]*","name":("(?:[^"\\]|\\.)*"),"publicWebsite":(null|"(?:[^"\\]|\\.)*")/) ?? [];
+    if (who) [name, site] = JSON.parse(`[${who},${where}]`) as [string, string | null];
+  } else if (type === "lever") {
+    const [, where, who] = page.match(/<a\b[^>]*\bhref="([^"]+)"[^>]*>([^<]+?)\s+Home Page\s*<\/a>/) ?? [];
+    if (who) [name, site] = [decodeEntities(who), decodeEntities(where)];
+  } else {
+    site = decodeEntities(page.match(/<a\b(?=[^>]*\bclass="logo")[^>]*\bhref="([^"]+)"/)?.[1] ?? "");
+  }
+  name = name?.trim() || null;
+  const called = name ?? company ?? nameFromToken(token);
+  const domain = companyDomain(site, called);
+  return { name, domain: domain && (domainFitsName(domain, called) || domainFitsName(domain, id)) ? domain : null };
 }
 
 /** The numbers of all postings that can be opened there, also the ones a company only hands out a link to. */
@@ -448,8 +473,8 @@ export const DEFAULT_BOARDS: Board[] = [
 export function configuredBoards(): Board[] {
   if (!config.DISCOVERY_COMPANIES) return DEFAULT_BOARDS;
   return config.DISCOVERY_COMPANIES.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
-    const [type, token] = s.split(":");
-    return { type, token };
+    const [type, token = ""] = s.split(":").map((part) => part.trim());
+    return { type: type.toLowerCase(), token: /^lever$/i.test(type) ? token : token.toLowerCase() }; // the same way as detectAts
   });
 }
 
