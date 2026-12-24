@@ -5,7 +5,7 @@
  * Why: Node 22 doesn't ship these yet. pdf.js (used to read resume PDFs) installs its own versions
  * that ignore the `alphabet: "base64url"` option. jose (our JWT library) feature-detects these
  * methods, so after the first PDF upload every session token failed to sign/verify and all users
- * were logged out. Defining correct versions first makes pdf.js keep ours. PDFs are read in a thread of
+ * were logged out. Defining correct versions first makes pdf.js keep ours. PDFs are read in a process of
  * their own by now (pdf.ts), so this only matters if pdf.js ever loads next to the rest again.
  */
 type B64Opts = { alphabet?: "base64" | "base64url"; omitPadding?: boolean };

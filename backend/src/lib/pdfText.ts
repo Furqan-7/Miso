@@ -180,7 +180,7 @@ function setLevels(lines: Line[]): void {
   for (const l of lines) if (l.sign && !l.level) l.level = 1;
 }
 
-/** Only for the thread that reads PDFs: everybody else calls `readPdf` in pdf.ts. */
+/** Only for the process that reads PDFs: everybody else calls `readPdf` in pdf.ts. */
 export async function textOf(file: Uint8Array): Promise<PdfText> {
   const { getDocumentProxy } = await import("unpdf");
   const pdf = await getDocumentProxy(new Uint8Array(file));
