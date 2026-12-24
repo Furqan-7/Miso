@@ -72,13 +72,12 @@ export function extractPeopleFromText(text: string): PersonLead[] {
   return out;
 }
 
+/** "at Stripe", "@Stripe" and "CEO of Stripe" name an employer. "Head of Recruiting" names a team. */
+const EMPLOYER = /(?:\s[Aa]t\s+|\s*@\s*|\b(?:[Ff]ounder|CEO|CTO|COO|CFO|CPO|(?<![Vv]ice )[Pp]resident|[Oo]wner)\s+of\s+)(\p{Lu}[\p{L}\d&.' -]{1,60})$/u;
 /** "CTO at Other Corp" on a page of customer quotes is not somebody who works here. */
 export function worksElsewhere(title: string | undefined, company: string): boolean {
-  const m = title?.match(/(?:\s(?:at|of)\s+|\s*@\s*)([A-Z][\w&.' -]{1,60})$/);
-  if (!m) return false;
-  const other = m[1].trim();
-  if (/^(?:engineering|product|design|growth|sales|marketing|people|talent|operations|staff|data|ai|ml|security|platform|infrastructure|research|finance|legal|hr|technology|software)\b/i.test(other)) return false;
-  return !sameCompany(other, company) && !company.toLowerCase().includes(other.toLowerCase());
+  const other = title?.trim().match(EMPLOYER)?.[1].trim();
+  return Boolean(other) && !sameCompany(other!, company) && !company.toLowerCase().includes(other!.toLowerCase());
 }
 
 const NOT_A_PERSON =

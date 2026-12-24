@@ -556,6 +556,26 @@ describe("when Google or Microsoft says no", () => {
     await go(after(at, 20 * MINUTE));
     expect(mail.sentTo(to.email!)).toHaveLength(1);
   });
+
+  it.each([
+    ["the text", /PATCH .*\/messages\//],
+    ["the attachment", /POST .*\/attachments$/],
+  ])("an Outlook draft that couldn't take %s doesn't stay behind", async (_, step) => {
+    const { user, to, account: a, box, email } = await setup("outlook");
+    await approved(user, to);
+    await go(soon());
+    const [sent] = mail.sentTo(to.email!);
+    const asked = mail.reply(email, sent, "Can you send me your resume?", { at: after(soon(), MINUTE) });
+    const { reply } = (await ingestInbound(a, { providerMessageId: asked.id, threadId: asked.threadId, from: to.email!, subject: asked.headers.Subject, body: asked.text, receivedAt: asked.at, isBounce: false })) as { reply: { id: string } };
+    await saveResume(user.id, makePdf(["Asha Verma"]));
+    await user.agent.post(`/api/inbox/${reply.id}/respond`).send({ body: "Here it is!", attachResume: true }).expect(201);
+    mail.trouble(step, { status: 503 });
+    expect((await go(after(soon(), MINUTE))).sent).toBe(0);
+    expect(box.drafts).toHaveLength(0);
+    expect((await go(after(soon(), HOUR))).sent).toBe(1);
+    expect(mail.sentTo(to.email!)).toHaveLength(2);
+    expect(box.drafts).toHaveLength(0);
+  });
 });
 
 describe("what the other side receives", () => {

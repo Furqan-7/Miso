@@ -12,6 +12,7 @@ import {
   checkSend,
   cityMatches,
   classifyReplyHeuristic,
+  SURE_ENOUGH,
   cleanPersonName,
   detectScam,
   effectiveDailyLimit,
@@ -195,6 +196,56 @@ describe("replies", () => {
     ["Great email! We aren't looking for interns, but our head of eng is. Email Priya at priya@acme.io", "referral"],
   ];
   it.each(cases)("%s → %s", (body, category) => expect(classifyReplyHeuristic("Re: Intern", body).category).toBe(category));
+
+  it.each([
+    "I went through your resume and would love to talk.", // "went", "want" and "recent" aren't "won't"
+    "We want to schedule a call with you.",
+    "Your recent project sounds great.",
+    "We don't usually take interns but I'd love to make an exception.",
+    "We haven't filled the role yet. Can you talk on Monday?",
+    "Unfortunately I'm travelling this week, but let's talk next Tuesday.",
+    "Yes please!\n\nSam",
+  ])("a yes: %s", (body) => expect(classifyReplyHeuristic("Re: Intern", body).category).toBe("interested"));
+
+  it.each([
+    "Thanks, but we aren't hiring right now.",
+    "We don't have any open roles at the moment.",
+    "We've already filled this position.",
+    "We have decided to move forward with other candidates.",
+    "I don't think it's a fit.",
+    "We won't be proceeding.",
+    "Sorry, no.",
+  ])("a clear no: %s", (body) => {
+    const r = classifyReplyHeuristic("Re: Intern", body);
+    expect(r.category).toBe("rejected");
+    expect(r.confidence).toBeGreaterThanOrEqual(SURE_ENOUGH);
+  });
+
+  it.each([
+    "I'm not looking at email much this week.",
+    "I'm not available for a call before Friday.",
+    "Unfortunately I'm travelling this week.",
+    "We don't have a formal opening, but I'm curious about your work. Coffee?",
+    "The role isn't filled.",
+  ])("not a clear no, so it closes nothing: %s", (body) => {
+    const r = classifyReplyHeuristic("Re: Intern", body);
+    expect(r.category === "rejected" && r.confidence >= SURE_ENOUGH).toBe(false);
+  });
+
+  it.each([
+    "I do not wish to be contacted.",
+    "I don't want to receive these emails.",
+    "Please refrain from contacting me.",
+    "I never asked for this, unsubscribe",
+    "How did you get this address? Please delete it.",
+  ])("leave me alone: %s", (body) => expect(classifyReplyHeuristic("Re: Intern", body).category).toBe("opted_out"));
+
+  it("somebody who answers while they're away has answered", () => {
+    expect(classifyReplyHeuristic("Re: Intern", "I'm on holiday until Monday but would love to talk after that.").category).toBe("interested");
+    expect(classifyReplyHeuristic("Re: Intern", "I'm on leave, but we aren't hiring anyway.").category).toBe("rejected");
+    expect(classifyReplyHeuristic("Automatic reply: Intern", "I'm on holiday until Monday. Happy to talk after that.").category).toBe("out_of_office");
+    expect(classifyReplyHeuristic("Re: Intern", "Unfortunately I'm out of the office until 5 January.").category).toBe("out_of_office");
+  });
 
   it("tells a complaint from a plain no, and spots people who left", () => {
     expect(classifyReplyHeuristic("Re: x", "Reported as spam").angry).toBe(true);

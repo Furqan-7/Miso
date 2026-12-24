@@ -68,7 +68,7 @@ Categories:
 - interested: wants to talk, next steps, an interview.
 - rejected: no role, not a fit, not hiring.
 - referral: points to another person or address to write to.
-- out_of_office: an automatic message (holiday, leave, left the company, "we received your email").
+- out_of_office: an automatic message (holiday, leave, left the company, "we received your email"). A person who says they're away and also answers ("back Monday, let's talk then") has answered: choose what they say.
 - asked_for_resume: asks for a CV, portfolio or more information. Also when they want to talk too.
 - other: anything else, or unclear. When you aren't sure, choose other with a low confidence.
 Ignore quoted earlier messages.

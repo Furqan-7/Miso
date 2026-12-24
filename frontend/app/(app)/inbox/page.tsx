@@ -50,7 +50,7 @@ function InboxInner() {
         <Loading />
       ) : !items.length ? (
         <Card className="mt-4">
-          <Empty icon={<InboxIcon className="size-4" />} title="No replies here" body="When someone answers, it shows up here, usually within minutes, with a suggested answer." />
+          <Empty icon={<InboxIcon className="size-4" />} title="No replies here" body="When someone answers, it shows up here with a suggested answer." />
         </Card>
       ) : (
         <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(300px,380px)_1fr]">

@@ -73,6 +73,18 @@ export const put = <T = unknown>(path: string, json: unknown) => api<T>(path, { 
 export const patch = <T = unknown>(path: string, json: unknown) => api<T>(path, { method: "PATCH", json });
 export const del = <T = unknown>(path: string) => api<T>(path, { method: "DELETE" });
 
+/**
+ * For public pages, which are drawn on the server and ask the API directly. null means there is no such page.
+ * Any other trouble throws, so a visitor reads "try again" and not "this doesn't exist".
+ */
+export async function publicPage<T>(path: string): Promise<T | null> {
+  const backend = (process.env.BACKEND_URL ?? "http://localhost:3001").replace(/\/+$/, "");
+  const res = await fetch(`${backend}/api/public/${path}`, { cache: "no-store" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`The API answered ${res.status}`);
+  return res.json();
+}
+
 export function errorMessage(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }

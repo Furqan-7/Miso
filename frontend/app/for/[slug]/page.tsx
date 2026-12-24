@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache, type ReactNode } from "react";
 import { LogoMark } from "@/app/components/Logo";
+import { publicPage } from "@/app/services/api";
 import type { ProofContent } from "@/app/types/api";
 
 interface PublicProof {
@@ -14,13 +15,8 @@ interface PublicProof {
   person: { name: string; headline: string | null; links: { github?: string; linkedin?: string; portfolio?: string }; profile: string | null };
 }
 
-const BACKEND_URL = (process.env.BACKEND_URL ?? "http://localhost:3001").replace(/\/+$/, "");
-
 /** Once per visit, though the title and the page both need it: every load counts as an opening. */
-const load = cache(async (slug: string): Promise<PublicProof | null> => {
-  const res = await fetch(`${BACKEND_URL}/api/public/proof/${encodeURIComponent(slug)}`, { cache: "no-store" }).catch(() => null);
-  return res?.ok ? res.json() : null;
-});
+const load = cache((slug: string) => publicPage<PublicProof>(`proof/${encodeURIComponent(slug)}`));
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const p = await load((await params).slug);

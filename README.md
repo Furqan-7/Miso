@@ -35,7 +35,7 @@ extension/               Chrome extension (popup, page reader, form filler) → 
 docker-compose.yml       Postgres + Redis + API + worker + web
 ```
 
-The browser only talks to the Next.js app. Requests to `/backend/*` are proxied to the Express API (`BACKEND_URL`, default `http://localhost:3001`), so the session cookie stays first-party.
+The browser only talks to the Next.js app. Requests to `/backend/*` are proxied to the Express API (`BACKEND_URL`, default `http://localhost:3001`, needed both when you build and when you start), so the session cookie stays first-party.
 
 ## Quick start
 

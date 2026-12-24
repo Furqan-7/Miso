@@ -98,6 +98,16 @@ describe("someone asks to be left alone", () => {
     expect(await blocked(s.to.email!)).toHaveLength(0);
     expect((await s.followup()).status).toBe("cancelled");
   });
+
+  it("what they asked for can't be lifted through the user's own list", async () => {
+    const s = await wrote();
+    mail.reply(s.email, s.sent, "Remove me from your list", { labels: ["SPAM"], at: later() });
+    await s.read();
+    await s.user.agent.post("/api/mailboxes/suppressions").send({ email: s.to.email }).expect(201);
+    const [row] = await blocked(s.to.email!);
+    expect(row).toMatchObject({ reason: "unsubscribe", scope: "user" });
+    await s.user.agent.delete(`/api/mailboxes/suppressions/${row.id}`).expect(409);
+  });
 });
 
 describe("answers of every kind", () => {
@@ -164,6 +174,13 @@ describe("answers of every kind", () => {
     const other = await newUser(app);
     const theirs = (await other.agent.get(`/api/companies/${s.to.companyId}`)).body.contacts as { email: string }[];
     expect(theirs.map((c) => c.email)).not.toContain(`priya@${s.to.company.domain}`);
+
+    // Nobody writes to the old address any more, but Riya at a new one is fine
+    const draft = (contactId: string) => s.user.agent.post("/api/outreach/drafts").send({ contactId });
+    expect((await draft(s.to.id)).status).toBe(400);
+    const moved = await s.user.agent.patch(`/api/contacts/${s.to.id}`).send({ email: `riya.kapoor@new${s.to.company.domain}` }).expect(200);
+    expect(moved.body.contact.leftAt).toBeNull();
+    expect((await draft(moved.body.contact.id)).status).toBe(201);
   });
 
   it("correcting us undoes what followed from the wrong reading", async () => {
@@ -376,6 +393,19 @@ describe("no answer gets lost", () => {
     expect(await blocked(s.to.email!)).toMatchObject([{ scope: "user" }]);
     const other = await newUser(app);
     expect((await other.agent.post("/api/outreach/drafts").send({ contactId: s.to.id })).status).toBe(201);
+  });
+
+  it.each([
+    ["TRASH", "as it comes in"],
+    ["TRASH", "from the list, when Gmail forgot the history"],
+    ["SPAM", "from the list, when Gmail forgot the history"],
+  ])("an answer in %s still stops the follow-ups, read %s", async (label, how) => {
+    const s = await wrote();
+    mail.reply(s.email, s.sent, "Thanks, but we aren't hiring right now.", { labels: [label], at: later() });
+    if (how.startsWith("from the list")) mail.box(s.email).oldestHistory = mail.box(s.email).history + 1;
+    expect((await s.read()).handled).toBe(1);
+    expect((await s.answers()).map((r) => r.category)).toEqual(["rejected"]);
+    expect((await s.followup()).status).toBe("cancelled");
   });
 
   it("leaves out our own mail, read receipts, and mail from before we wrote", async () => {

@@ -51,7 +51,7 @@ export async function editContact(userId: string, contactId: string, edits: Cont
     const set = {
       ...edits,
       ...(edits.title !== undefined ? { role: classifyTitle(edits.title) } : {}),
-      ...(moved ? { email, emailStatus: "unknown", emailConfidence: 50, emailSource: "user" as const, emailCandidates: [], verifiedAt: null } : { email: seen.email }),
+      ...(moved ? { email, emailStatus: "unknown", emailConfidence: 50, emailSource: "user" as const, emailCandidates: [], verifiedAt: null, leftAt: null } : { email: seen.email }),
     };
     let contact: Contact;
     if (seen.ownerUserId) {

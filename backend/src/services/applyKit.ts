@@ -18,7 +18,8 @@ type Profile = typeof schema.profiles.$inferSelect;
 /** What an application form asks for, from the profile. Only what we know: a blank is better than a guess. */
 export function formFields(user: Pick<SessionUser, "name" | "email" | "phone">, p: Pick<Profile, "links" | "experience" | "education" | "college" | "yearsExperience" | "headline">) {
   const [firstName, ...rest] = user.name.trim().split(/\s+/);
-  const now = p.experience.find((e) => !e.end || /present|current|now/i.test(e.end));
+  // No dates at all says nothing about today
+  const now = p.experience.find((e) => (e.end ? /present|current|now|today/i.test(e.end) : Boolean(e.start)));
   const study = p.education[0];
   return {
     fullName: user.name.trim(),

@@ -60,6 +60,7 @@ Rules:
 - skills: concrete technologies, languages, frameworks and tools (e.g. "Next.js", "PostgreSQL"), canonical capitalisation, no soft skills.
 - projects: each with a one-sentence description, its bullet points as highlights in the resume's own words, and the technologies it used.
 - experience: the description is the bullet points in the resume's own words, each ending with a full stop.
+- start and end: as written. A single date such as "Summer 2023" is both. end is "Present" only when the resume says it still goes on.
 - yearsExperience: total full-time professional experience in years (internships count as 0), as a number.
 - links: full URLs when present.`;
 

@@ -28,7 +28,8 @@ export async function isSuppressed(userId: string, email: string, q: Conn = db) 
 
 /**
  * Never write to this address again. "platform" covers every Miso user and is for people who asked to be
- * left alone; bounces and the user's own list stay with that user. A wider block is never narrowed.
+ * left alone; bounces and the user's own list stay with that user. A wider block is never narrowed, and
+ * "they asked" is never replaced by a reason the user could take back.
  */
 export async function suppress(input: { userId: string; email: string; reason: Reason; scope?: "user" | "platform" }, q: Conn = db) {
   const scope = input.scope ?? "user";
@@ -37,6 +38,6 @@ export async function suppress(input: { userId: string; email: string; reason: R
     .values({ userId: input.userId, email: input.email.trim().toLowerCase(), reason: input.reason, scope })
     .onConflictDoUpdate({
       target: [schema.suppressions.email, schema.suppressions.userId],
-      set: { reason: sql`case when ${schema.suppressions.scope} = 'platform' then ${schema.suppressions.reason} else excluded.reason end`, scope: sql`case when ${schema.suppressions.scope} = 'platform' then 'platform' else excluded.scope end` },
+      set: { reason: sql`case when ${schema.suppressions.scope} = 'platform' or ${schema.suppressions.reason} in ('unsubscribe', 'complaint') then ${schema.suppressions.reason} else excluded.reason end`, scope: sql`case when ${schema.suppressions.scope} = 'platform' then 'platform' else excluded.scope end` },
     });
 }

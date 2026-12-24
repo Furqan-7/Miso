@@ -344,29 +344,35 @@ async function outlookSend(account: EmailAccount, email: OutgoingEmail, opts: Se
     // A reply to our own email would go back to us, so the recipient is always set here
     toRecipients: [{ emailAddress: { address: email.to, ...(email.toName ? { name: email.toName } : {}) } }],
   };
+  // Written down before anything else happens to it: a draft we can't finish must not stay in the user's Drafts folder
+  const remember = async (d: GraphMessage) => {
+    await opts.onDraft?.({ providerDraftId: d.id, threadId: d.conversationId, rfcMessageId: d.internetMessageId });
+    return d;
+  };
   let draft: GraphMessage | null = null;
   if (opts.replyToProviderMessageId) {
     try {
-      const reply = await api<GraphMessage>(account, `${GRAPH}/me/messages/${opts.replyToProviderMessageId}/createReply`, { method: "POST", json: {} });
+      const reply = await remember(await api<GraphMessage>(account, `${GRAPH}/me/messages/${opts.replyToProviderMessageId}/createReply`, { method: "POST", json: {} }));
       draft = { ...reply, ...(await api<GraphMessage>(account, `${GRAPH}/me/messages/${reply.id}`, { method: "PATCH", json: content })) };
     } catch (e) {
       if (!(e instanceof ProviderError && e.status === 404)) throw e;
       draft = null; // the original is gone: start a fresh message
     }
   }
-  draft ??= await api<GraphMessage>(account, `${GRAPH}/me/messages`, {
-    method: "POST",
-    json: {
-      ...content,
-      // Graph takes only custom x- headers
-      internetMessageHeaders: Object.entries(email.headers ?? {})
-        .filter(([k]) => k.toLowerCase().startsWith("x-"))
-        .slice(0, 5)
-        .map(([name, value]) => ({ name, value })),
-    },
-  });
+  draft ??= await remember(
+    await api<GraphMessage>(account, `${GRAPH}/me/messages`, {
+      method: "POST",
+      json: {
+        ...content,
+        // Graph takes only custom x- headers
+        internetMessageHeaders: Object.entries(email.headers ?? {})
+          .filter(([k]) => k.toLowerCase().startsWith("x-"))
+          .slice(0, 5)
+          .map(([name, value]) => ({ name, value })),
+      },
+    }),
+  );
   for (const a of email.attachments ?? []) await outlookAttach(account, draft.id, a);
-  await opts.onDraft?.({ providerDraftId: draft.id, threadId: draft.conversationId, rfcMessageId: draft.internetMessageId });
   await api(account, `${GRAPH}/me/messages/${draft.id}/send`, { method: "POST", sends: true, timeoutMs: 60_000 });
   return { providerMessageId: draft.id, threadId: draft.conversationId, rfcMessageId: draft.internetMessageId };
 }
@@ -546,7 +552,8 @@ export interface MailChanges {
   until?: Date;
 }
 
-const OWN = ["SENT", "DRAFT", "TRASH", "CHAT"];
+/** Not in here: spam and the bin. An answer counts wherever it ended up, also when the user threw it away. */
+const OWN = ["SENT", "DRAFT", "CHAT"];
 const notOwn = (labels?: string[]) => !labels?.some((l) => OWN.includes(l));
 const MAX_PAGES = 20;
 
@@ -597,7 +604,7 @@ export async function mailChanges(account: EmailAccount, since: Date): Promise<M
     let pageToken: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
       const q = encodeURIComponent(`-in:sent -in:drafts -in:chats after:${Math.floor(since.getTime() / 1000)}`);
-      const r: { messages?: { id: string }[]; nextPageToken?: string } = await api(account, `${GMAIL}/messages?maxResults=100&q=${q}${pageToken ? `&pageToken=${pageToken}` : ""}`);
+      const r: { messages?: { id: string }[]; nextPageToken?: string } = await api(account, `${GMAIL}/messages?maxResults=100&includeSpamTrash=true&q=${q}${pageToken ? `&pageToken=${pageToken}` : ""}`);
       for (const m of r.messages ?? []) ids.add(m.id);
       pageToken = r.nextPageToken;
       if (!pageToken) break;

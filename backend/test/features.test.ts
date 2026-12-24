@@ -186,6 +186,20 @@ describe("apply and write to the hiring manager together", () => {
     expect(later).toMatchObject({ coverLetter: { text: letter.body.coverLetter.text }, message: { status: "scheduled", toEmail: recruiter.email }, application: { appliedAt: null } });
   });
 
+  it("names today's employer only when the resume says it's today's", async () => {
+    const user = await candidate();
+    const { company } = await person();
+    const opening = await job(company.id, company.name);
+    const currentCompany = async (dates: { start?: string; end?: string }) => {
+      await user.agent.put("/api/profile").send({ experience: [{ ...EXPERIENCE[0], start: undefined, end: undefined, ...dates }] }).expect(200);
+      return (await user.agent.get(`/api/jobs/${opening.id}/kit`)).body.fields.currentCompany;
+    };
+    expect(await currentCompany({})).toBe("");
+    expect(await currentCompany({ start: "Jan 2025", end: "Jun 2025" })).toBe("");
+    expect(await currentCompany({ start: "Jan 2025" })).toBe("Razorpay");
+    expect(await currentCompany({ start: "Jan 2025", end: "Present" })).toBe("Razorpay");
+  });
+
   it("the email mentions the application only after the user says it was sent", async () => {
     const user = await candidate();
     await connect(user);

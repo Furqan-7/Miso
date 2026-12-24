@@ -24,7 +24,8 @@ export function workday(days = 20, hour = 11, tz = "Asia/Kolkata"): Date {
 }
 export const after = (d: Date, ms: number) => new Date(d.getTime() + ms);
 
-let n = 0;
+/** The test files share one database, so each starts counting somewhere else. */
+let n = (Math.floor(Date.now() / 1000) % 1_000_000) * 1000;
 /** A new user, signed in. */
 export async function newUser(app: Express, o: { name?: string; plan?: "free" | "pro"; email?: string } = {}) {
   n++;

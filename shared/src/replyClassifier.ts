@@ -12,6 +12,11 @@ const OPT_OUT: RegExp[] = [
   /\b(?:do not|don['’]?t|never)\s+(?:ever\s+)?(?:e-?mail|contact|message|write(?: to)?|bother)\s+(?:me|us)\b/i,
   /\b(?:do not|don['’]?t|never)\s+(?:ever\s+)?send\s+(?:me|us)\s+(?:any\s+)?(?:more|further|these|such|e-?mails?|messages?|mail)\b/i,
   /\bno (?:more|further) (?:e-?mails?|messages?|contact|mail)\b/i,
+  /[,.;:!?]\s*(?:just |so |then |and )?unsubscribe\b\W*(?:\n|$)/i,
+  /\b(?:do not|don['’]?t|no longer)\s+(?:want|wish|like|care)\s+to\s+(?:be (?:contacted|e-?mailed|messaged|bothered)|hear from you|(?:receive|get)\s+(?:(?:any|these|this|such|your|more|further|kind of)\s+)*(?:e-?mails?|messages?|mail|spam|outreach))\b/i,
+  /\brefrain from (?:e-?mailing|contacting|messaging|writing|sending)\b/i,
+  /\b(?:address|e-?mail|data|details|info(?:rmation)?)\b[^\n]{0,40}\b(?:remove|delete|erase)\s+(?:it|them)\b/i,
+  /\b(?:lose|forget)\s+my\s+(?:e-?mail|address|contact|details|name)\b/i,
   /\bright to (?:erasure|object)\b/i,
 ];
 /** Angry replies count as complaints: they opt the address out and slow the mailbox down. */
@@ -25,22 +30,51 @@ const ANGRY: RegExp[] = [
 
 const POSITIVE: { category: ReplyCategory; re: RegExp; weight: number }[] = [
   { category: "asked_for_resume", re: /\b(?:send|share|attach|forward|email)\b[^.?!\n]{0,30}\b(?:resume|résumé|cv|portfolio)\b|\b(?:resume|résumé|cv)\b[^.?!\n]{0,20}\?/gi, weight: 4 },
-  { category: "interested", re: /\b(?:would love to|happy to (?:chat|talk|connect|meet)|let['’]?s (?:chat|talk|connect|set up|schedule|meet|do)|are you (?:free|available)|what(?:['’]?s| is| are) your (?:availability|timings?)|book a (?:time|call|slot)|schedule a (?:call|chat|time)|calendly|cal\.com|next steps|interview|sounds (?:great|interesting|good)|interested|(?:jump|hop|get) on a (?:quick )?call|time (?:to|for a) (?:chat|call|talk)|available for)\b/gi, weight: 3 },
+  { category: "interested", re: /\b(?:would love to|['’]d love to|call me|when can (?:you|we)|can (?:you|we) (?:chat|talk|meet)|happy to (?:chat|talk|connect|meet)|let['’]?s (?:chat|talk|connect|set up|schedule|meet|do)|are you (?:free|available)|what(?:['’]?s| is| are) your (?:availability|timings?)|book a (?:time|call|slot)|schedule a (?:call|chat|time)|calendly|cal\.com|next steps|interview|sounds (?:great|interesting|good)|interested|(?:jump|hop|get) on a (?:quick )?call|time (?:to|for a) (?:chat|call|talk)|available for)\b/gi, weight: 3 },
 ];
 
-const REJECTED =
-  /\b(?:not (?:currently |actively )?(?:hiring|recruiting|looking)|no (?:open |current |suitable )?(?:roles?|positions?|openings?|vacanc(?:y|ies))|(?:position|role) (?:has been|is|was) (?:already )?(?:filled|closed)|(?:already|just) filled|hiring freeze|not a (?:good |great )?(?:fit|match)|(?:move|moving|go|going) (?:forward|ahead) with (?:other|another|a different)|won['’]?t be (?:moving|able)|(?:are|is) unable to (?:offer|move)|regret to|(?:we|i)['’]?(?:ll| will) (?:have to )?pass\b(?!\s+(?:(?:this|it|that|you|your\s+\w+)\s+)?(?:along|on|over)\b)|pass on this|keep your (?:details|resume|profile|cv) on file|no,? thanks?|no thank you|unfortunately)\b/gi;
+/** "isn't", "dont", "won't"… spelled out, because "want", "went" and "recent" end in "nt" too. */
+const NT = "(?:is|are|was|were|do|does|did|ca|wo|would|could|should|have|has|had)n['’]?t";
+const JOB = "(?:roles?|positions?|openings?|vacanc(?:y|ies)|spots?)";
+/** The many ways to say no to the job. "We aren't just hiring one person" and "not looking at email" aren't among them. */
+const REJECTED = new RegExp(
+  [
+    `\\b(?:not|${NT}|no longer) (?:currently |actively |really )?(?:hiring|recruiting|accepting|looking(?! (?:at|into|forward)))\\b`,
+    `\\b(?:stopped|paused|finished) (?:all )?(?:hiring|recruiting)\\b|\\bhiring (?:freeze|pause|(?:is|has been) (?:paused|frozen|closed|on hold))\\b`,
+    `\\bno (?:open |current |suitable )?${JOB}\\b|\\bno longer (?:open|available)\\b`,
+    `\\b(?:do|does|did)(?: not|n['’]?t) (?:currently |really |actually )?have (?:any|an?) (?:\\w+ )?${JOB}\\b`,
+    `\\b(?:is|are)(?: not|n['’]?t) (?:currently |really )?(?:any|an?) (?:\\w+ )?${JOB}\\b`,
+    `\\b(?:position|role|spot|vacancy|job|opening|internship) (?:has been|is|was) (?:already |now |since )?(?:filled|closed|taken)\\b|\\b(?:already|just) filled\\b`,
+    `(?<!\\b(?:not|never|${NT}) (?:yet )?)\\bfilled (?:the|this|that|our) ${JOB}\\b`,
+    `\\b(?:team|batch|cohort) is (?:already |currently )?full\\b`,
+    `\\b(?:do not|don['’]?t) (?:currently |really |actually )?(?:hire|recruit|take(?: on)?) (?:any |new |more )?(?:interns?|freshers?|juniors?|students?|contractors?|freelancers?|candidates?)\\b`,
+    `\\bnot (?:for us|something we (?:need|want))\\b|\\balready (?:found|hired) (?:someone|somebody)\\b|\\bnot able to (?:offer|hire)\\b`,
+    // "I don't think it's a fit", "isn't the right match"
+    `\\b(?:not|${NT})(?: (?:think|believe|feel|see)(?: that)?(?: (?:it|this|you|we|there)(?:['’]?s|['’]?re|['’]?d be| is| are| would be)?)?)?(?: quite| really)? (?:a|the) (?:right |good |great |best |strong )?(?:fit|match)\\b`,
+    `\\b(?:not|${NT}|cannot|unable) (?:to )?(?:be )?(?:able to )?(?:proceed(?:ing)?|(?:move|moving|go|going) (?:forward|ahead))\\b`,
+    `\\b(?:move|moving|go|going|went|gone) (?:(?:forward|ahead) )?with (?:other|another|a different|someone else)\\b|\\b(?:chosen|selected|hired) (?:someone else|another|a different|other)\\b`,
+    `\\bwon['’]?t be (?:moving|able)\\b|\\b(?:are|is) unable to (?:offer|move)\\b|\\bregret to\\b`,
+    `\\b(?:we|i)['’]?(?:ll| will) (?:have to )?pass\\b(?!\\s+(?:(?:this|it|that|you|your\\s+\\w+)\\s+)?(?:along|on|over)\\b)|\\bpass on this\\b|\\bgoing to (?:have to )?pass\\b(?! (?:this|it|that|you))`,
+    `\\bkeep your (?:details|resume|profile|cv) on file\\b|\\bno,? thanks?\\b|\\bno thank you\\b`,
+  ].join("|"),
+  "gi",
+);
+/** Said before a no, but also before "I'm travelling this week". */
+const UNFORTUNATELY = /\bunfortunately\b/i;
+/** The whole answer is "No" or "Yes please", maybe with a name under it. */
+const JUST_NO = /^(?:sorry\W+)?(?:no|nope|nah)\W*$/i;
+const JUST_YES = /^(?:yes|yep|yeah|sure|absolutely|definitely|of course)(?:[\s,]+(?:please|thanks?|thank you|of course|sure))*\W*$/i;
 
 const OUT_OF_OFFICE = /\b(?:out of (?:the )?office|ooo|on (?:annual |parental |sick |maternity |paternity )?leave|on (?:vacation|holiday)|away (?:until|from)|limited access to (?:my )?e-?mail|auto(?:matic)?[- ]?(?:reply|response)|currently travell?ing)\b/gi;
 
 /** Followed by a name, an address or "our/my …", so a "Contact: +1 555" signature doesn't count. */
-const REFERRAL = /\b(?:[Rr]each out to|[Gg]et in touch with|[Tt]alk to|[Ss]peak (?:to|with)|[Cc]ontact|[Ee]mail|[Ww]rite to|[Cc]onnect (?:you )?with|[Ll]oop(?:ing)? in|[Cc][Cc]['’]?(?:ing|d)?|[Ii]ntroduc(?:e|ing) you to|[Ff]orward(?:ed|ing) (?:this|you|it) to)\s+(?:(?:our|my|the)\s+\w+|[A-Z][\p{L}'’-]+|[\w.+-]+@[\w-]+\.\w+)/gu;
+const REFERRAL = /\b(?:[Rr]each out to|[Gg]et in touch with|[Tt]alk to|[Ss]peak (?:to|with)|[Cc]ontact|[Ee]mail|[Ww]rite to|[Cc]onnect (?:you )?with|[Ll]oop(?:ing)? in|[Cc][Cc]['’]?(?:ing|d)?|[Ii]ntroduc(?:e|ing) you to|[Ff]orward(?:ed|ing) (?:this|you|it) to)\s+(?:(?:our|my|the)\s+\w+|(?:her|him|them)\b[^.?!\n]{0,20}\s[\w.+-]+@[\w-]+\.\w+|[A-Z][\p{L}'’-]+|[\w.+-]+@[\w-]+\.\w+)/gu;
 const WRONG_PERSON = /\b(?:not|n['’]t) the (?:right|best) person\b|\b(?:better|right) person\b|\bwrong person\b/gi;
 
 const LEFT_COMPANY = /\b(?:no longer (?:with|at|works?|working|employed|part of)|(?:has|have) left (?:the )?(?:company|organi[sz]ation|team|[A-Z]\w+)|(?:mailbox|inbox|address|account) is (?:no longer|not) (?:monitored|in use|active))\b/i;
 
 /** Words that flip what follows: "not interested", "don't have time for a call". */
-const NEGATION = /\b(?:not|no|never|cannot|unable|without|nor|neither|nobody|none|hardly|\w+n['’]?t|no longer)\b/i;
+const NEGATION = new RegExp(`\\b(?:not|no|never|cannot|unable|without|nor|neither|nobody|none|hardly|${NT}|no longer)\\b`, "i");
 const NOT_NEGATIVE = /\b(?:can['’]?t|cannot|couldn['’]?t) wait\b|\bno (?:problem|worries|rush|issue)\b|\bwhy (?:not|don['’]?t we)\b|\bnot only\b|\bwouldn['’]?t mind\b/gi;
 
 export interface ClassifiedReply {
@@ -89,15 +123,19 @@ export function classifyReplyHeuristic(subject: string, body: string): Classifie
     let yes = 0;
     let no = 0;
     for (const m of text.matchAll(r.re)) {
-      if (negated(text, m.index, m[0])) no++;
-      else yes++;
+      if (!negated(text, m.index, m[0])) yes++;
+      // "Not interested" and "no time for a call" are an answer; "no need to send your CV" and "not available for a call today" aren't
+      else if (/^(?:interested|time )/i.test(m[0])) no++;
     }
     if (yes) add(r.category, r.weight * Math.min(yes, 3));
-    // "Not interested" is an answer; "no need to send your CV" isn't one on its own
-    if (no && r.category === "interested") add("rejected", 4 * Math.min(no, 2));
+    if (no) add("rejected", 4 * Math.min(no, 2));
   }
-  const rejections = text.match(REJECTED)?.length ?? 0;
-  if (rejections) add("rejected", 4 * Math.min(rejections, 3));
+  const first = own.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  if (JUST_NO.test(first)) add("rejected", 4);
+  if (JUST_YES.test(first)) add("interested", 3);
+  const rejections = [...text.matchAll(REJECTED)];
+  if (rejections.length) add("rejected", 4 * Math.min(rejections.length, 3));
+  if (UNFORTUNATELY.test(text)) add("rejected", 1.5);
   const away = text.match(OUT_OF_OFFICE)?.length ?? 0;
   if (away) add("out_of_office", 5 * Math.min(away, 3));
   if (auto) add("out_of_office", 10);
@@ -110,6 +148,8 @@ export function classifyReplyHeuristic(subject: string, body: string): Classifie
   if (scores.referral && scores.rejected && /\b[\w.+-]+@[\w-]+\.\w+/.test(own)) scores.referral += 4;
   // "interested" + "send your resume" → the resume request is the actionable bit
   if (scores.asked_for_resume && scores.interested) scores.asked_for_resume += 2;
+  // "On holiday until Monday, but let's talk after that" comes from a person. Calling it an automatic message would hide a real answer
+  if (away && !auto && (scores.interested || scores.asked_for_resume || rejections.length)) scores.out_of_office = 1;
 
   const asksForAvailability = /\b(availability|available|free (to|for|on|this|next)|time(s)? (that )?work|when (are|would) you|schedule|book a)\b/i.test(text);
   const base = { asksForAvailability, scores, angry, leftCompany: LEFT_COMPANY.test(own) };
@@ -120,8 +160,11 @@ export function classifyReplyHeuristic(subject: string, body: string): Classifie
   const total = ranked.reduce((s, [, v]) => s + v, 0);
   const [category, top] = ranked[0];
   // One weak phrase is a hint; several, or a clear "no", is an answer
-  const ceiling = top >= 6 ? 0.95 : top >= 4 ? 0.88 : 0.78;
-  const confidence = Number(Math.min(ceiling, 0.45 + (top / total) * 0.5).toFixed(2));
+  const ceiling = top >= 6 ? 0.95 : top >= 4 ? 0.88 : top >= 3 ? 0.78 : 0.6;
+  let confidence = Number(Math.min(ceiling, 0.45 + (top / total) * 0.5).toFixed(2));
+  // "We aren't hiring, but …": whatever comes after the "but" may matter more, so don't close anything over it
+  const last = rejections.at(-1);
+  if (category === "rejected" && last && /\b(?:but|however|although|though|that said)\b/i.test(text.slice(last.index + last[0].length))) confidence = Math.min(confidence, 0.6);
   // A yes and a no in the same reply: say we don't know instead of picking one
   const opposed = scores.interested && scores.rejected && Math.min(scores.interested, scores.rejected) / Math.max(scores.interested, scores.rejected) > 0.6;
   if (opposed && (category === "interested" || category === "rejected")) return { ...base, category: "other", confidence: 0.5 };

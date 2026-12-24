@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { LogoMark } from "@/app/components/Logo";
+import { publicPage } from "@/app/services/api";
 
 interface PublicProfile {
   name: string;
@@ -19,14 +20,7 @@ interface PublicProfile {
   tailoredFor: string | null;
 }
 
-const BACKEND_URL = (process.env.BACKEND_URL ?? "http://localhost:3001").replace(/\/+$/, "");
-
-async function load(slug: string, forJob?: string): Promise<PublicProfile | null> {
-  const qs = forJob ? `?for=${encodeURIComponent(forJob)}` : "";
-  const res = await fetch(`${BACKEND_URL}/api/public/${encodeURIComponent(slug)}${qs}`, { cache: "no-store" }).catch(() => null);
-  if (!res?.ok) return null;
-  return res.json();
-}
+const load = (slug: string, forJob?: string) => publicPage<PublicProfile>(`${encodeURIComponent(slug)}${forJob ? `?for=${encodeURIComponent(forJob)}` : ""}`);
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const p = await load((await params).slug);

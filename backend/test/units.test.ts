@@ -17,7 +17,7 @@ import {
 } from "../src/ingest/sources";
 import { heuristicStyle } from "../src/services/enrich";
 import { buildMime, textToHtml } from "../src/services/mail/mime";
-import { extractPeopleFromText, fromJobText } from "../src/services/people";
+import { extractPeopleFromText, fromJobText, worksElsewhere } from "../src/services/people";
 import { bouncedRecipient } from "../src/services/replies";
 import { detectTechFromHtml, extractMeta } from "../src/services/research";
 import { decrypt, encrypt } from "../src/lib/crypto";
@@ -78,6 +78,13 @@ describe("job source parsers", () => {
 });
 
 describe("people + research helpers", () => {
+  it.each(["Head of Recruiting", "Member of Technical Staff", "Vice President of Engineering", "VP of Customer Success", "Founder of Acme", "Recruiter @ Acme"])("%s works here", (title) => {
+    expect(worksElsewhere(title, "Acme")).toBe(false);
+  });
+  it.each(["CTO at Globex", "Head of People at Globex", "Founder of Globex", "Engineer @Globex"])("%s doesn't work here", (title) => {
+    expect(worksElsewhere(title, "Acme")).toBe(true);
+  });
+
   it("extracts people from team pages and job posts", () => {
     const people = extractPeopleFromText("Our team\nRiya Kapoor\nCo-founder & CEO\nDev Malhotra - CTO\nRandom text");
     expect(people.map((p) => p.name)).toEqual(["Riya Kapoor", "Dev Malhotra"]);
