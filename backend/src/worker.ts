@@ -3,6 +3,7 @@ import { Redis } from "ioredis";
 import { config, isLocal } from "./config";
 import { runMigrations } from "db/migrate";
 import { logger } from "./lib/logger";
+import { checkKey } from "./services/texts";
 import { runTask, SCHEDULE, searchIsDue, tasks, type TaskName } from "./tasks";
 
 /**
@@ -12,6 +13,7 @@ import { runTask, SCHEDULE, searchIsDue, tasks, type TaskName } from "./tasks";
 async function main() {
   if (isLocal()) return logger.info("On a laptop the API does the background work itself, so there's nothing to do here");
   await runMigrations();
+  await checkKey();
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
   const queues = { fast: new Queue("jobpilot", { connection }), slow: new Queue("jobpilot-slow", { connection }) };
   const fast: TaskName[] = ["dispatch", "launches", "reminders"];

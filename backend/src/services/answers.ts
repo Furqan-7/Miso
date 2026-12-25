@@ -54,11 +54,11 @@ export async function answer(user: User, replyId: string, input: AnswerInput): P
     const [waiting] = await tx.select().from(schema.messages).where(and(mine, inArray(schema.messages.status, ["draft", "pending_approval", "held", "failed"]))).orderBy(desc(schema.messages.createdAt)).limit(1);
     if (waiting) return (await tx.update(schema.messages).set({ attachResume, emailAccountId: account.id }).where(eq(schema.messages.id, waiting.id)).returning())[0];
     // A second click on "Send" is the same answer, not another one
-    const [same] = await tx
+    const recent = await tx
       .select()
       .from(schema.messages)
-      .where(and(mine, eq(schema.messages.body, input.body), or(inArray(schema.messages.status, ["scheduled", "sending"]), and(eq(schema.messages.status, "sent"), gt(schema.messages.createdAt, new Date(Date.now() - 10 * 60_000))))))
-      .limit(1);
+      .where(and(mine, or(inArray(schema.messages.status, ["scheduled", "sending"]), and(eq(schema.messages.status, "sent"), gt(schema.messages.createdAt, new Date(Date.now() - 10 * 60_000))))));
+    const same = recent.find((m) => m.body === input.body);
     if (same) return same;
     const [row] = await tx
       .insert(schema.messages)

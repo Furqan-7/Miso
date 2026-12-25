@@ -5,6 +5,7 @@ import { isLocal } from "./config";
 import { recheckStaleJobs } from "./ingest/jobCheck";
 import { mapLimit } from "./lib/async";
 import { logger } from "./lib/logger";
+import { sealOldResumes } from "./lib/storage";
 import { weeklyReport } from "./services/analytics";
 import { searchEverywhere } from "./ingest";
 import { resumeLaunches } from "./services/campaigns";
@@ -17,6 +18,7 @@ import { heartbeat, heartbeats } from "./services/platform";
 import { recomputeHealth } from "./services/replies";
 import { ensureFollowups } from "./services/sequencer";
 import { syncAll } from "./services/sync";
+import { letGo, sealOldTexts } from "./services/texts";
 
 const HOUR = 3_600_000;
 
@@ -126,13 +128,20 @@ export const tasks = {
     });
     return { users: sent };
   },
-  /** Throw away sign-in links, one-time codes and counters nobody can use any more. */
+  /** Online, the text of an email leaves our database a day after it was sent or read. On a laptop it's the user's own. */
+  async texts(now = new Date()) {
+    if (isLocal()) return { skipped: "texts stay on a laptop" };
+    const r = await letGo(now);
+    if (r.emails || r.replies) logger.info("texts removed", { ...r });
+    return r;
+  },
+  /** Throw away sign-in links, one-time codes and counters nobody can use any more, and encrypt what an older version left readable. */
   async tidy(now = new Date()) {
     const dayAgo = new Date(now.getTime() - 24 * HOUR);
     await db.delete(schema.oauthStates).where(lt(schema.oauthStates.createdAt, dayAgo));
     await db.delete(schema.authTokens).where(lt(schema.authTokens.expiresAt, dayAgo));
     await db.delete(schema.rateLimits).where(lt(schema.rateLimits.resetAt, dayAgo));
-    return { ok: true };
+    return { encrypted: (await sealOldTexts()) + (await sealOldResumes()) };
   },
 };
 
@@ -151,6 +160,7 @@ export const SCHEDULE: Record<TaskName, string> = {
   health: "11 3 * * *",
   dailyDigest: "13 * * * *",
   weeklyReports: "7 9 * * 1",
+  texts: "23 * * * *",
   tidy: "52 4 * * *",
 };
 

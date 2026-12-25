@@ -13,6 +13,7 @@ import { undoToast, useSend } from "@/app/hooks/useSend";
 import { API_BASE, patch, post } from "@/app/services/api";
 import type { Approved, Message, MessageDetail } from "@/app/types/api";
 import { CheckList, HoldReasons, Sources } from "./Checks";
+import { EmailText } from "./EmailText";
 
 export const TONE_LABEL: Record<Tone, string> = { formal: "Formal", casual: "Casual", founder: "Founder-to-founder" };
 
@@ -183,7 +184,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
           {editable ? (
             <Textarea label="Email" rows={10} value={body} onChange={(e) => edits.set({ body: e.target.value })} className="leading-relaxed" />
           ) : (
-            <div className="prose-plain rounded-lg border bg-card p-3.5 text-[13px] leading-relaxed text-secondary-foreground">{m.body}</div>
+            <div className="rounded-lg border bg-card p-3.5">{detail.error && !m.body ? <ErrorNote>{detail.error}</ErrorNote> : <EmailText email={detail.data?.message ?? (m.body ? m : null)} className="text-[13px] leading-relaxed text-secondary-foreground" />}</div>
           )}
           {editable && (
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -259,7 +260,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
                     <p className="text-[11px] text-subtle-foreground">
                       {e.subject} · {dateTime(e.sentAt)}
                     </p>
-                    <p className="prose-plain mt-1 text-xs leading-relaxed text-muted-foreground">{e.body}</p>
+                    <EmailText email={e} className="mt-1 text-xs leading-relaxed text-muted-foreground" />
                   </li>
                 ))}
               </ol>
@@ -283,7 +284,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
               <p className="text-xs text-subtle-foreground">{detail.loading ? "Checking…" : (detail.error ?? "Nothing was checked for this one.")}</p>
             )}
           </section>
-          {m.kind !== "reply" && !dirty && (
+          {m.kind !== "reply" && !dirty && !m.textGoneAt && (
             <section className="border-t pt-3">
               <h3 className="mb-2 text-xs font-medium text-foreground">Where each claim comes from</h3>
               <Sources evidence={m.evidence} onRemove={editable ? (s) => edits.set({ body: removeSentences(body, [s]) }) : undefined} />

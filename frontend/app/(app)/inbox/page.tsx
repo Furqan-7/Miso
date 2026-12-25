@@ -78,7 +78,7 @@ function InboxInner() {
                               <CategoryBadge category={r.category} />
                             </span>
                           </span>
-                          <span className="mt-1 line-clamp-2 text-xs text-subtle-foreground">{r.body}</span>
+                          <span className="mt-1 line-clamp-2 text-xs text-subtle-foreground">{r.preview}</span>
                         </span>
                       </button>
                     </li>

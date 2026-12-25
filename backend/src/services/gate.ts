@@ -22,6 +22,7 @@ import { badRequest } from "../lib/errors";
 import type { Conn } from "./applications";
 import { attachedPage } from "./proof";
 import { suppression } from "./suppression";
+import { textsOf } from "./texts";
 import { allowedLinks, badMoment, type LoadedContext, loadEmailContext } from "./writer";
 
 export type Message = typeof schema.messages.$inferSelect;
@@ -108,8 +109,11 @@ export async function recipientBusy(userId: string, email: string, now: Date, q:
   return until && until > now ? { until, message: `Another Miso user wrote to ${email} in the last day. This one waits so they don't get two at once.` } : null;
 }
 
-/** What the writer needs to know about this message: the job, the emails before it, the tone. */
-export async function contextOf(m: Message, o: { tone?: Tone; includeLink?: boolean } = {}): Promise<LoadedContext> {
+/**
+ * What the writer needs to know about this message: the job, the emails before it, the tone. `wait`: when the
+ * mailbox can't tell us right now what the first email said, give up, because there's time to ask again.
+ */
+export async function contextOf(m: Message, o: { tone?: Tone; includeLink?: boolean; wait?: boolean } = {}): Promise<LoadedContext> {
   if (!m.contactId) throw badRequest("This contact was removed, so there's nobody to write to.");
   // We can find out later that a job is at another company with the same name. Then it has no place in here
   const [job] = m.applicationId
@@ -122,12 +126,14 @@ export async function contextOf(m: Message, o: { tone?: Tone; includeLink?: bool
     : [];
   const [campaign] = m.campaignId ? await db.select({ includeResume: schema.campaigns.includeResume }).from(schema.campaigns).where(eq(schema.campaigns.id, m.campaignId)) : [];
   const before = m.kind === "followup" ? await earlierEmails(m) : [];
+  const texts = await textsOf(before);
+  if (o.wait && texts.some((t) => typeof t !== "string" && t.later)) throw new Error("your mailbox didn't answer when we looked up the email before it");
   return loadEmailContext(m.userId, m.contactId, {
     jobId: job?.id,
     tone: o.tone ?? (m.tone as Tone),
     step: m.step,
     includeLink: o.includeLink ?? campaign?.includeResume ?? true,
-    previous: before.length ? { subject: before[0].subject, body: before.map((b) => b.body).join("\n\n---\n\n") } : undefined,
+    previous: before.length ? { subject: before[0].subject, body: texts.filter((t) => typeof t === "string").join("\n\n---\n\n") } : undefined,
   });
 }
 

@@ -23,6 +23,7 @@ const { replyScores } = await import("../src/services/jobCard");
 const { loadEmailContext } = await import("../src/services/writer");
 const { dispatchDue } = await import("../src/services/dispatch");
 const { jobAt } = await import("../src/services/applyKit");
+const { linkedPage } = await import("../src/services/proof");
 const { pdfToText } = await import("../src/services/resume");
 const { resumePdf } = await import("../src/services/resumePdf");
 const { scoreJobsForUser } = await import("../src/ingest");
@@ -527,7 +528,7 @@ describe("a page made for one company", () => {
     // A new draft can't replace a page somebody may be reading
     expect((await user.agent.post("/api/proof").send({ companyId: riya.companyId })).status).toBe(409);
 
-    await db.update(schema.messages).set({ status: "sent", sentAt: new Date() }).where(eq(schema.messages.id, again.body.message.id));
+    await db.update(schema.messages).set({ status: "sent", sentAt: new Date(), proofSlug: linkedPage(again.body.message.body), body: "" }).where(eq(schema.messages.id, again.body.message.id));
     expect((await user.agent.patch(`/api/proof/${page.id}`).send({ published: false })).body.sentWith).toBe(1);
     expect((await visitor()).status).toBe(404);
   });

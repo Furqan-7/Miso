@@ -71,6 +71,13 @@
       "when": 1798189691845,
       "tag": "0009_laptop_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798192176593,
+      "tag": "0010_store_less",
+      "breakpoints": true
     }
   ]
 }

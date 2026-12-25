@@ -13,6 +13,7 @@ import { autopilotOf, earlierEmails, factsFor, runGate } from "../services/gate"
 import { sendingSwitch } from "../services/platform";
 import { attachedPage } from "../services/proof";
 import { approveAll, approveMessage, cancelMessage, draftEmail, editMessage, ownAccount, ownMessage, regenerateMessage, setPaused, undoApproval, UNDO_MS, type ConfirmCode } from "../services/sequencer";
+import { withText } from "../services/texts";
 import { generateCoverLetter, generateEmail, generateLinkedIn, loadEmailContext } from "../services/writer";
 
 export const outreachRouter = Router();
@@ -63,9 +64,10 @@ outreachRouter.get("/messages/:id", async (req, res) => {
   const open = ["draft", "pending_approval", "held", "scheduled"].includes(m.status);
   const facts = open ? await factsFor(m) : null;
   const gate = facts ? await runGate(m, { approvedBy: m.approvedBy ?? "user", facts }) : null;
-  const earlier = (await earlierEmails(m)).map((e) => ({ id: e.id, subject: e.subject, body: e.body, sentAt: e.sentAt, step: e.step, kind: e.kind }));
+  const [message, ...before] = await withText([m, ...(await earlierEmails(m))]);
+  const earlier = before.map((e) => ({ id: e.id, subject: e.subject, body: e.body, textNote: e.textNote, sentAt: e.sentAt, step: e.step, kind: e.kind }));
   const page = await attachedPage(m);
-  res.json({ message: { ...m, evidence: facts?.evidence ?? m.evidence }, page: page && { id: page.id, headline: page.content.headline }, contact: contact ?? null, company: company ?? null, job: job ?? null, mailbox: mailbox ?? null, earlier, checks: gate?.checks ?? m.checks, issues: gate?.issues ?? [] });
+  res.json({ message: { ...message, evidence: facts?.evidence ?? m.evidence }, page: page && { id: page.id, headline: page.content.headline }, contact: contact ?? null, company: company ?? null, job: job ?? null, mailbox: mailbox ?? null, earlier, checks: gate?.checks ?? m.checks, issues: gate?.issues ?? [] });
 });
 
 outreachRouter.patch("/messages/:id", async (req, res) => {

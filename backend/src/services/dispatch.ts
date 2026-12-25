@@ -16,7 +16,7 @@ import { discardDraft, findSent, ProviderError, sendEmail, type EmailAccount, ty
 import { coolDown, fromMailbox, mailboxLimit, markDisconnected } from "./mailboxes";
 import { notifyOnce } from "./notify";
 import { sendingSwitch } from "./platform";
-import { attachedProof } from "./proof";
+import { attachedProof, linkedPage } from "./proof";
 import { lockRecipient, lockUser, reserveFollowup, slotFor, UNDO_MS } from "./sequencer";
 import { caughtUp } from "./sync";
 import { countSend } from "./usage";
@@ -351,7 +351,7 @@ async function markSent(m: Message, r: SendResult, sentAt: Date): Promise<void> 
     [sent] = await retry(() =>
       db
         .update(schema.messages)
-        .set({ ...ids, status: "sent", sentAt, providerDraftId: null, error: null, holdReasons: [] })
+        .set({ ...ids, status: "sent", sentAt, proofSlug: linkedPage(m.body), providerDraftId: null, error: null, holdReasons: [] })
         // Also when somebody gave up on it in the meantime: we know better now
         .where(and(eq(schema.messages.id, m.id), inArray(schema.messages.status, ["sending", "scheduled", "held"])))
         .returning(),

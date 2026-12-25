@@ -312,6 +312,7 @@ export async function exportAccount(user: SessionUser) {
     .where(eq(s.applications.userId, user.id));
   return {
     exportedAt: new Date().toISOString(),
+    ...(isLocal() ? {} : { about: "We remove the text of an email a day after it was sent or read. You find it in your own mailbox." }),
     account: publicUser(user),
     profile,
     mailboxes: accounts.map(({ accessToken: _a, refreshToken: _r, syncCursor: _c, subscriptionId: _s, ...a }) => a),

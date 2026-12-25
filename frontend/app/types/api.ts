@@ -211,6 +211,8 @@ export interface Message {
   step: number;
   subject: string;
   body: string;
+  /** Online, a text leaves our database a day after it was sent. Then it only comes with one opened email. */
+  textGoneAt: string | null;
   subjectVariants: string[];
   variant: string | null;
   tone: string;
@@ -239,16 +241,22 @@ export interface Message {
   company?: Company | null;
 }
 
+/** The text of an email. When there's none to show, `textNote` says why. */
+export interface EmailBody {
+  body: string;
+  textNote?: string | null;
+}
+
 /** One email with the reasons behind it. */
 export interface MessageDetail {
-  message: Message;
+  message: Message & EmailBody;
   /** The page made for this company, where it goes along as a PDF. */
   page: { id: string; headline: string } | null;
   contact: Contact | null;
   company: Company | null;
   job: { id: string; title: string; url: string; closedAt: string | null } | null;
   mailbox: { id: string; email: string; status: string } | null;
-  earlier: { id: string; subject: string; body: string; sentAt: string | null; step: number; kind: MessageKind }[];
+  earlier: (EmailBody & { id: string; subject: string; sentAt: string | null; step: number; kind: MessageKind })[];
   checks: CheckLine[];
   issues: GateIssue[];
 }
@@ -272,19 +280,23 @@ export interface Reply {
   applicationId: string | null;
   fromEmail: string;
   subject: string;
-  body: string;
+  /** What it comes down to. The text itself comes with `OpenedReply`. */
+  preview: string;
   receivedAt: string;
   category: ReplyCategory;
   confidence: number;
   angry: boolean;
   suggestedReply: string | null;
   handled: boolean;
-  original: { id: string; subject: string; body: string; sentAt: string | null } | null;
+  original: { id: string; subject: string; sentAt: string | null } | null;
   contact: Contact | null;
   company: Company | null;
   /** What the user wrote back and that hasn't left yet. */
   answer: Pick<Message, "id" | "status" | "body" | "scheduledAt" | "holdReasons"> | null;
 }
+
+/** What they wrote, and the email it answers. */
+export type OpenedReply = EmailBody & { original: EmailBody | null };
 
 export interface Campaign {
   id: string;

@@ -527,6 +527,7 @@ describe("nobody gets at somebody else's things", () => {
     "GET /jobs/:id/resume.pdf": { of: ["job"] },
     "POST /jobs/:id/cover-letter": { of: ["job"] },
     "POST /jobs/:id/applied": { of: ["job"], body: {} },
+    "GET /inbox/:id": { of: ["reply"] },
     "GET /inbox/:id/booking-links": { of: ["reply"] },
     "POST /inbox/:id/category": { of: ["reply"], body: { category: "rejected" } },
     "POST /inbox/:id/handled": { of: ["reply"], body: {} },

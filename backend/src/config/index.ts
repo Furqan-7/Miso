@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { setSecret } from "db/secret";
 import { AI_PROVIDERS } from "shared";
 import { z } from "zod";
 
@@ -107,6 +108,7 @@ const Env = z.object({
 });
 
 export const config = Env.parse(process.env);
+setSecret(config.ENCRYPTION_KEY);
 
 export type Config = typeof config;
 

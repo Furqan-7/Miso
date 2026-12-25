@@ -10,9 +10,10 @@ import { useEdits } from "@/app/hooks/useEdits";
 import { undoToast, useSend } from "@/app/hooks/useSend";
 import { cn } from "@/app/lib/utils";
 import { post } from "@/app/services/api";
-import type { Approved, Reply } from "@/app/types/api";
+import type { Approved, OpenedReply, Reply } from "@/app/types/api";
 import { Button, Card, CheckField, dateTime, ErrorNote, initials, Input, Note, Textarea, timeAgo } from "../common";
 import { HoldReasons } from "../outreach/Checks";
+import { EmailText } from "../outreach/EmailText";
 import { buttonVariants } from "../ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -24,6 +25,7 @@ import { CATEGORY, CategoryBadge } from "./CategoryBadge";
 export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () => Promise<boolean> }) {
   const { busy, error, run } = useAction();
   const { send, dialog } = useSend();
+  const opened = useApi<OpenedReply>(`/inbox/${reply.id}`);
   const links = useApi<{ calCom: string | null; googleCalendar: string }>(`/inbox/${reply.id}/booking-links`);
   const waiting = reply.answer; // what the user wrote back and that hasn't left yet
   const leaving = waiting?.status === "scheduled" || waiting?.status === "sending";
@@ -88,7 +90,7 @@ export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () 
       </div>
 
       <div className="space-y-3 p-4">
-        <div className="prose-plain rounded-lg border bg-muted/40 p-4 text-[13px] leading-relaxed text-secondary-foreground">{reply.body}</div>
+        <div className="rounded-lg border bg-muted/40 p-4">{opened.error ? <ErrorNote>{opened.error}</ErrorNote> : <EmailText email={opened.data} className="text-[13px] leading-relaxed text-secondary-foreground" />}</div>
         {reply.original && (
           <Collapsible>
             <CollapsibleTrigger className="group flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
@@ -96,7 +98,7 @@ export function ReplyDetail({ reply, onChanged }: { reply: Reply; onChanged: () 
               Your email: <span className="text-secondary-foreground">{reply.original.subject}</span>
             </CollapsibleTrigger>
             <CollapsibleContent>
-              <p className="prose-plain mt-2 rounded-lg border border-dashed p-3 text-xs leading-relaxed text-muted-foreground">{reply.original.body}</p>
+              <EmailText email={opened.data?.original} className="mt-2 rounded-lg border border-dashed p-3 text-xs leading-relaxed text-muted-foreground" />
             </CollapsibleContent>
           </Collapsible>
         )}

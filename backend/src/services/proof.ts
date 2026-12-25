@@ -1,5 +1,5 @@
 import { bestProject, checkFacts, humanList, removeSentences, roleInWords, singleLine, skillsNamed } from "shared";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "db";
 import type { ProofContent } from "db/schema";
@@ -118,11 +118,15 @@ async function ownPage(userId: string, id: string): Promise<ProofPage> {
   return p;
 }
 
+/** Which page this text links to, by the end of its address. */
+export function linkedPage(text: string): string | null {
+  const before = proofUrl("");
+  return (before && text.split(before)[1]?.match(/^[\w-]+/)?.[0]) || null;
+}
+
 /** Emails that already left with a link to this page. A file they have is theirs to keep. */
 async function sentWith(p: ProofPage): Promise<number> {
-  const url = proofUrl(p.slug);
-  if (!url) return 0;
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, p.userId), eq(schema.messages.status, "sent"), like(schema.messages.body, `%${url}%`)));
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, p.userId), eq(schema.messages.status, "sent"), eq(schema.messages.proofSlug, p.slug)));
   return r.n;
 }
 

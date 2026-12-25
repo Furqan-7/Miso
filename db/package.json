@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./secret": "./src/secret.ts",
     "./migrate": "./src/migrate.ts"
   },
   "scripts": {

@@ -30,6 +30,7 @@ import type {
   SequenceStep,
   TailoredResume,
 } from "shared";
+import { secretJson, secretText } from "./secret";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -94,20 +95,19 @@ export const authTokens = pgTable(
 export const profiles = pgTable("profiles", {
   userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   headline: text("headline"),
-  summary: text("summary"),
+  summary: secretText("summary"),
   experienceLevel: text("experience_level").$type<"fresher" | "experienced">().notNull().default("fresher"),
   yearsExperience: real("years_experience").notNull().default(0),
   targetRoles: text("target_roles").array().notNull().default(sql`'{}'::text[]`),
   skills: text("skills").array().notNull().default(sql`'{}'::text[]`),
-  projects: jsonb("projects").$type<Project[]>().notNull().default([]),
-  experience: jsonb("experience").$type<ExperienceItem[]>().notNull().default([]),
-  education: jsonb("education").$type<EducationItem[]>().notNull().default([]),
+  projects: secretJson("projects").$type<Project[]>().notNull().default(sql`'[]'::jsonb`),
+  experience: secretJson("experience").$type<ExperienceItem[]>().notNull().default(sql`'[]'::jsonb`),
+  education: secretJson("education").$type<EducationItem[]>().notNull().default(sql`'[]'::jsonb`),
   links: jsonb("links").$type<{ github?: string; linkedin?: string; portfolio?: string }>().notNull().default({}),
-  enrichment: jsonb("enrichment").$type<Record<string, unknown>>().notNull().default({}),
+  enrichment: secretJson("enrichment").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   preferences: jsonb("preferences").$type<Preferences>().notNull().default({ workModes: [], cities: [], companySizes: [], industries: [], employmentTypes: [] }),
-  writingSample: text("writing_sample"),
+  writingSample: secretText("writing_sample"),
   writingStyle: jsonb("writing_style").$type<Record<string, unknown>>(),
-  resumeText: text("resume_text"),
   resumeFileName: text("resume_file_name"),
   resumeUrl: text("resume_url"),
   college: text("college"),
@@ -419,7 +419,9 @@ export const messages = pgTable(
     toEmail: text("to_email").notNull(),
     step: integer("step").notNull().default(0),
     subject: text("subject").notNull(),
-    body: text("body").notNull(),
+    /** Empty once `textGoneAt` is set: online, texts don't stay here for long (services/texts.ts). */
+    body: secretText("body").notNull(),
+    textGoneAt: timestamp("text_gone_at", { withTimezone: true }),
     subjectVariants: jsonb("subject_variants").$type<string[]>().notNull().default([]),
     variant: text("variant"),
     tone: text("tone").notNull().default("casual"),
@@ -444,7 +446,7 @@ export const messages = pgTable(
     /** The checks as they stood when the email left. */
     checks: jsonb("checks").$type<CheckLine[]>().notNull().default([]),
     /** Every sentence with the resume line or page that backs it. */
-    evidence: jsonb("evidence").$type<SentenceCheck[]>().notNull().default([]),
+    evidence: secretJson("evidence").$type<SentenceCheck[]>().notNull().default(sql`'[]'::jsonb`),
     /** Set just before handing the email to the provider; cleared up by the next run if we never hear back. */
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     attempts: integer("attempts").notNull().default(0),
@@ -463,6 +465,8 @@ export const messages = pgTable(
     attachResume: boolean("attach_resume").notNull().default(false),
     /** The page the user made for this company goes along as a PDF. Only on a laptop, where it has no web address. */
     attachProof: boolean("attach_proof").notNull().default(false),
+    /** The page this email links to, so we still know it when the text is gone. */
+    proofSlug: text("proof_slug"),
     error: text("error"),
     createdAt: createdAt(),
   },
@@ -494,14 +498,17 @@ export const replies = pgTable(
     applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
     fromEmail: text("from_email").notNull(),
     subject: text("subject").notNull().default(""),
-    body: text("body").notNull(),
+    body: secretText("body").notNull(),
+    textGoneAt: timestamp("text_gone_at", { withTimezone: true }),
+    /** When the user first had it on their screen. */
+    readAt: timestamp("read_at", { withTimezone: true }),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
     category: text("category").notNull().default("other"),
     confidence: real("confidence").notNull().default(0),
-    summary: text("summary"),
+    summary: secretText("summary"),
     /** They were upset (called it spam, threatened to report). */
     angry: boolean("angry").notNull().default(false),
-    suggestedReply: text("suggested_reply"),
+    suggestedReply: secretText("suggested_reply"),
     emailAccountId: uuid("email_account_id").references(() => emailAccounts.id, { onDelete: "set null" }),
     providerMessageId: text("provider_message_id"),
     rfcMessageId: text("rfc_message_id"),
@@ -518,7 +525,7 @@ export const outreachDrafts = pgTable("outreach_drafts", {
   applicationId: uuid("application_id").references(() => applications.id, { onDelete: "cascade" }),
   contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
   kind: text("kind").$type<"linkedin_note" | "linkedin_dm" | "cover_letter">().notNull(),
-  content: text("content").notNull(),
+  content: secretText("content").notNull(),
   createdAt: createdAt(),
 });
 
@@ -526,7 +533,7 @@ export const prepPacks = pgTable("prep_packs", {
   id: id(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   applicationId: uuid("application_id").notNull().references(() => applications.id, { onDelete: "cascade" }),
-  content: jsonb("content").$type<PrepPackContent>().notNull(),
+  content: secretJson("content").$type<PrepPackContent>().notNull(),
   createdAt: createdAt(),
 });
 
@@ -546,7 +553,7 @@ export const notifications = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     type: text("type").notNull(),
     title: text("title").notNull(),
-    body: text("body").notNull().default(""),
+    body: secretText("body").notNull().default(sql`''`),
     link: text("link"),
     read: boolean("read").notNull().default(false),
     channels: text("channels").array().notNull().default(sql`'{}'::text[]`),
@@ -600,7 +607,7 @@ export const tailoredResumes = pgTable(
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     jobId: uuid("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
-    content: jsonb("content").$type<TailoredResume>().notNull(),
+    content: secretJson("content").$type<TailoredResume>().notNull(),
     source: text("source").$type<"ai" | "fallback">().notNull().default("fallback"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

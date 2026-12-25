@@ -7,6 +7,7 @@ import { runMigrations } from "db/migrate";
 import { logger } from "./lib/logger";
 import { aiConnection } from "./services/aiSettings";
 import { openingLink } from "./services/owner";
+import { checkKey } from "./services/texts";
 import { LIGHT_TASKS, runTask, SCHEDULE, type TaskName } from "./tasks";
 
 const listen = (app: Express, host?: string) =>
@@ -42,6 +43,7 @@ function answerLauncher(stop: () => void) {
 
 async function main() {
   await runMigrations();
+  await checkKey();
   if (config.NODE_ENV === "production") for (const w of productionWarnings(config)) logger.warn(w);
   const servers = await open(createApp());
   const ai = await aiConnection();

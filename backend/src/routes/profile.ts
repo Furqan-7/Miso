@@ -153,7 +153,6 @@ profileRouter.post("/resume", pdfUpload, async (req, res) => {
       yearsExperience: replace || resume.yearsExperience > 0 ? resume.yearsExperience : current.yearsExperience,
       experienceLevel: resume.yearsExperience >= 1 ? "experienced" : current.experienceLevel,
       college: current.college ?? resume.education[0]?.institution ?? null,
-      resumeText: extracted.replace(/\u0000/g, "").slice(0, 50_000),
       ...(req.file ? { resumeFileName: singleLine(req.file.originalname, 150) || "resume.pdf" } : {}),
       updatedAt: new Date(),
     })
@@ -172,11 +171,11 @@ profileRouter.get("/resume.pdf", async (req, res) => {
   res.set({ "content-type": "application/pdf", "content-disposition": 'inline; filename="resume.pdf"' }).send(file);
 });
 
-/** Removes the file and its text. What was read from it stays in the profile, where it can be edited. */
+/** Removes the file. What was read from it stays in the profile, where it can be edited. */
 profileRouter.delete("/resume", async (req, res) => {
   const user = me(req);
   await deleteResume(user.id);
-  const [profile] = await db.update(schema.profiles).set({ resumeFileName: null, resumeText: null, updatedAt: new Date() }).where(eq(schema.profiles.userId, user.id)).returning();
+  const [profile] = await db.update(schema.profiles).set({ resumeFileName: null, updatedAt: new Date() }).where(eq(schema.profiles.userId, user.id)).returning();
   res.json({ profile });
 });
 
