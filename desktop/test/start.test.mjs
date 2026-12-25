@@ -82,6 +82,19 @@ test("the first start makes everything, and one link signs in once", async () =>
   const read = await call(m, "/profile/resume", { method: "POST", body: form });
   assert.equal(read.status, 200, await read.clone().text());
   assert.match(JSON.stringify(await read.json()), /TypeScript/);
+  // Writing a PDF needs the fonts: a page for a company, and a resume for one job
+  const json = async (where, body, method = "POST") => {
+    const res = await call(m, where, { method, body: JSON.stringify(body) });
+    assert.ok(res.ok, `${where} ${res.status} ${await res.clone().text()}`);
+    return res.json();
+  };
+  const isPdf = async (where) => assert.equal(Buffer.from(await (await call(m, where)).arrayBuffer()).subarray(0, 5).toString(), "%PDF-", where);
+  const { company } = await json("/companies", { name: "Tinker Labs" });
+  const { page: idea } = await json("/proof", { companyId: company.id, kind: "idea", notes: "A reminder before a trial ends" });
+  await isPdf(`/proof/${idea.id}/page.pdf`);
+  const { jobs } = await json("/jobs/import", { title: "Frontend Engineer", company: "Tinker Labs", url: "https://tinkerlabs.example/jobs/1", description: "We need somebody who knows React and TypeScript." });
+  await json(`/jobs/${jobs[0].id}/resume`, {});
+  await isPdf(`/jobs/${jobs[0].id}/resume.pdf`);
   // Chrome finds the extension, and the extension finds this Miso
   assert.match(readFileSync(path.join(home, "Chrome extension", "config.js"), "utf8"), /"http:\/\/localhost:6476"/);
   // A second one doesn't touch the first one's data

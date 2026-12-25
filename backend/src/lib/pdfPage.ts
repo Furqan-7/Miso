@@ -36,7 +36,8 @@ export interface TextStyle {
  * be printed, checked before anything is; `hint` says what to do when a letter can't be shown.
  */
 export function openPdf(info: { title: string; author: string }, content: unknown, hint: string) {
-  const doc = new PDFDocument({ size: "A4", margins: { top: EDGE, bottom: EDGE, left: LEFT, right: LEFT }, info: { Title: info.title, Author: info.author }, lang: "en" });
+  // With its own first font pdfkit looks for files that the packed laptop version doesn't have
+  const doc = new PDFDocument({ font: REGULAR, size: "A4", margins: { top: EDGE, bottom: EDGE, left: LEFT, right: LEFT }, info: { Title: info.title, Author: info.author }, lang: "en" });
   const parts: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {
     doc.on("data", (b: Buffer) => parts.push(b));

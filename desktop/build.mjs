@@ -54,10 +54,9 @@ for (const f of readdirSync(server)) if (f.endsWith(".js")) execFileSync(process
 cpSync(path.join(root, "db", "migrations"), path.join(server, "migrations"), { recursive: true });
 writeFileSync(path.join(server, "package.json"), '{ "type": "module" }\n');
 const ofBackend = createRequire(path.join(root, "backend", "package.json"));
-// Fonts: the ones we print with, and what pdfkit wants to see when it starts
+// The fonts we print with
 const fonts = path.dirname(ofBackend.resolve("dejavu-fonts-ttf/package.json"));
 for (const f of ["package.json", "LICENSE", "ttf/DejaVuSans.ttf", "ttf/DejaVuSans-Bold.ttf"]) cpSync(path.join(fonts, f), path.join(server, "node_modules", "dejavu-fonts-ttf", f));
-cpSync(path.join(path.dirname(ofBackend.resolve("pdfkit")), "data"), path.join(server, "data"), { recursive: true });
 
 // ---------------------------------------------------------------- the website
 say("website");
