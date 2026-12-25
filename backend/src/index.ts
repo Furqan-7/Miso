@@ -6,6 +6,7 @@ import { startClock } from "./laptop";
 import { runMigrations } from "db/migrate";
 import { logger } from "./lib/logger";
 import { aiConnection } from "./services/aiSettings";
+import { closeMailboxes } from "./services/mail/imap";
 import { openingLink } from "./services/owner";
 import { checkKey } from "./services/texts";
 import { LIGHT_TASKS, runTask, SCHEDULE, type TaskName } from "./tasks";
@@ -66,7 +67,10 @@ async function main() {
     setTimeout(() => process.exit(0), 10_000).unref();
     const closed = servers.map((s) => new Promise((done) => s.close(done)));
     for (const s of servers) s.closeIdleConnections();
-    void Promise.all([...closed, clock?.stop()]).then(() => process.exit(0));
+    void Promise.all([...closed, clock?.stop()]).then(() => {
+      closeMailboxes();
+      process.exit(0);
+    });
   };
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
   if (config.MISO_LAUNCHER) answerLauncher(stop);

@@ -438,6 +438,8 @@ export async function recoverStuck(now = new Date()): Promise<string[]> {
       try {
         found = await findSent(account, { trackingId: m.trackingId, to: m.toEmail, rfcMessageId: m.rfcMessageId, providerDraftId: m.providerDraftId });
       } catch (e) {
+        // Nobody can ever tell, so there's nothing to wait for
+        if (e instanceof ProviderError && e.kind === "unknown") return askUser(`The connection broke while this was being sent. ${e.message}`);
         if (e instanceof ProviderError && e.kind === "auth") await markDisconnected(account, e.message);
         else if (e instanceof ProviderError && e.kind === "rate_limited") await coolDown(account, now, e.retryAfterSeconds);
         logger.warn("could not check the Sent folder", { message: m.id, error: reasonOf(e) });

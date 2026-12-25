@@ -329,7 +329,9 @@ export interface Application {
 
 export interface EmailAccount {
   id: string;
-  provider: "gmail" | "outlook" | "dev";
+  /** "imap" = with an app password, on somebody's own computer. */
+  provider: "gmail" | "outlook" | "imap" | "dev";
+  server: { imap: { host: string } } | null;
   email: string;
   dailyLimit: number;
   warmupEnabled: boolean;
@@ -348,6 +350,14 @@ export interface EmailAccount {
   warmupDay: number | null;
   /** Emails that wait for this mailbox. */
   waiting: number;
+}
+
+export interface Mailboxes {
+  items: EmailAccount[];
+  /** Which sign-ins work here. */
+  oauth: { google: boolean; microsoft: boolean; dev: boolean };
+  /** On a laptop: the sign-in keys the user made, and the address Google and Microsoft have to know. */
+  ownKeys?: Record<"google" | "microsoft", { id: string | null; returnTo: string }>;
 }
 
 export interface Notification {

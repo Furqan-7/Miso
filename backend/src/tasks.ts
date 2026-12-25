@@ -1,5 +1,5 @@
 import { localParts, pickTimezone } from "shared";
-import { and, eq, gte, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
 import { isLocal } from "./config";
 import { recheckStaleJobs } from "./ingest/jobCheck";
@@ -78,7 +78,7 @@ export const tasks = {
     const accounts = await db
       .select()
       .from(schema.emailAccounts)
-      .where(and(ne(schema.emailAccounts.status, "error"), ne(schema.emailAccounts.provider, "dev"), or(isNull(schema.emailAccounts.subscriptionExpiresAt), lte(schema.emailAccounts.subscriptionExpiresAt, soon))));
+      .where(and(ne(schema.emailAccounts.status, "error"), inArray(schema.emailAccounts.provider, ["gmail", "outlook"]), or(isNull(schema.emailAccounts.subscriptionExpiresAt), lte(schema.emailAccounts.subscriptionExpiresAt, soon))));
     let renewed = 0;
     await mapLimit(accounts, 5, async (a) => {
       try {

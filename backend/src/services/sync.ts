@@ -92,8 +92,8 @@ async function readNew(account: EmailAccount, now: Date): Promise<SyncResult> {
         // More to read? Carry on exactly there, instead of jumping ahead
         lastSyncedAt: until ? new Date(Math.min(now.getTime(), until.getTime() + OVERLAP)) : now,
         syncError: null,
-        // Two syncs can overlap: only ever move forward
-        ...(cursor ? { syncCursor: sql`case when ${schema.emailAccounts.syncCursor} is null or ${schema.emailAccounts.syncCursor}::numeric < ${cursor}::numeric then ${cursor} else ${schema.emailAccounts.syncCursor} end` } : {}),
+        // Two syncs can overlap: only ever move forward. A place in many folders can't be compared, and reading twice does no harm
+        ...(!cursor ? {} : account.provider === "imap" ? { syncCursor: cursor } : { syncCursor: sql`case when ${schema.emailAccounts.syncCursor} is null or ${schema.emailAccounts.syncCursor}::numeric < ${cursor}::numeric then ${cursor} else ${schema.emailAccounts.syncCursor} end` }),
       })
       .where(eq(schema.emailAccounts.id, account.id));
     if (!until || until <= since) break;

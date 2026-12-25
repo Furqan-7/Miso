@@ -98,7 +98,7 @@ export default function DeliverabilityPage() {
       },
       ok,
     );
-  // Where a test landed can only be looked up in Gmail
+  // Where a test landed can't be looked up at Outlook
   const seeds = accounts.data.items.filter((a) => a.id !== account.id && a.provider !== "outlook" && a.status !== "error");
   const seed = seeds.find((s) => s.id === picked) ?? seeds[0];
   const waiting = h?.placementTests.some((t) => t.result === "pending");
@@ -225,7 +225,7 @@ export default function DeliverabilityPage() {
               </div>
             ) : (
               <p className="px-4 py-5 text-[13px] text-muted-foreground">
-                {PLAN_LIMITS[user.plan].mailboxes > 1 ? "Connect a second mailbox (Gmail) in Settings, and Miso looks where your test lands in it." : `This needs a second mailbox (Gmail) to send the test to. The ${PLAN_LIMITS[user.plan].label} plan has room for one.`}
+                {PLAN_LIMITS[user.plan].mailboxes > 1 ? "Connect a second mailbox in Settings, one that isn't at Outlook, and Miso looks where your test lands in it." : `This needs a second mailbox (Gmail) to send the test to. The ${PLAN_LIMITS[user.plan].label} plan has room for one.`}
               </p>
             )}
             {(h?.placementTests.length ?? 0) > 0 && (

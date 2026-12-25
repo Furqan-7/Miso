@@ -14,6 +14,7 @@ import { deleteResume } from "../lib/storage";
 import { matchCode, newBackupCodes, newSecret, otpauthUrl } from "../lib/totp";
 import type { Conn } from "./applications";
 import { postForm, revokeAccess } from "./mail/providers";
+import { forgetSignInKeys } from "./mail/signInKeys";
 import { forgetSettings } from "./platform";
 import { sendSystemMail } from "./systemMail";
 
@@ -353,7 +354,7 @@ export async function deleteAccount(user: SessionUser) {
     if (!shared) await revokeAccess(a);
   }
   await deleteResume(user.id);
-  if (isLocal()) await forgetSettings("ai"); // the keys here are theirs too
+  if (isLocal()) await Promise.all([forgetSettings("ai"), forgetSignInKeys()]); // the keys here are theirs too
   await db.transaction(async (tx) => {
     await tx.delete(suppressions).where(and(eq(suppressions.userId, user.id), eq(suppressions.scope, "user")));
     await tx.delete(schema.aiUsage).where(eq(schema.aiUsage.scope, user.id));

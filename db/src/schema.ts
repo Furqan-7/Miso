@@ -283,8 +283,11 @@ export const contacts = pgTable(
 /** Where a mailbox without a Google or Microsoft sign-in is read (IMAP) and sent from (SMTP). */
 export interface MailServer {
   user: string;
-  imap: { host: string; port: number };
+  /** A few servers want another name for reading than for sending. */
+  imap: { host: string; port: number; user?: string };
   smtp: { host: string; port: number };
+  /** Do emails turn up in the Sent folder by themselves? Miso finds out with each one it sends. */
+  keepsCopy?: boolean;
 }
 
 export const emailAccounts = pgTable(
@@ -314,7 +317,7 @@ export const emailAccounts = pgTable(
     cooldownCount: integer("cooldown_count").notNull().default(0),
     /** Earliest time for the next automatic email (random gap after the last one). */
     nextSendAt: timestamp("next_send_at", { withTimezone: true }),
-    syncCursor: text("sync_cursor"), // Gmail historyId, always a number
+    syncCursor: text("sync_cursor"), // Gmail: its historyId, always a number. "imap": a place in every folder, as JSON
     subscriptionId: text("subscription_id"), // Microsoft Graph subscription
     subscriptionExpiresAt: timestamp("subscription_expires_at", { withTimezone: true }),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),

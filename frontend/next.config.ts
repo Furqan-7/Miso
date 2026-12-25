@@ -42,6 +42,8 @@ const HEADERS = {
 
 const nextConfig: NextConfig = {
   env: { MISO_EDITION: LOCAL ? "local" : "cloud" },
+  // A laptop gets a folder with everything the pages need, and nothing else (desktop/ packs it)
+  ...(LOCAL ? { distDir: ".next-laptop", output: "standalone" as const, outputFileTracingRoot: resolve(__dir, "..") } : {}),
   turbopack: {
     root: resolve(__dir, ".."),
   },

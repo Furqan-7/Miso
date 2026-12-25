@@ -38,6 +38,7 @@ const TASK: Record<string, string> = {
   dailyDigest: "Morning summaries",
   weeklyReports: "Weekly reports",
   tidy: "Cleans up",
+  texts: "Removes old email texts",
 };
 const usd = (n: number) => `$${n.toFixed(2)}`;
 

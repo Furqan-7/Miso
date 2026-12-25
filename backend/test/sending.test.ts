@@ -20,6 +20,8 @@ const { ensureFollowups } = await import("../src/services/sequencer");
 const { countSend } = await import("../src/services/usage");
 const { saveResume, deleteResume } = await import("../src/lib/storage");
 const { makePdf } = await import("./pdf");
+const { config } = await import("../src/config");
+Object.assign(config, { GOOGLE_CLIENT_ID: "test-google", GOOGLE_CLIENT_SECRET: "test-google-secret" });
 const app = createApp();
 
 const setup = async (provider: "gmail" | "outlook" = "gmail", o: { plan?: "trial" | "pro"; dailyLimit?: number } = {}) => {
