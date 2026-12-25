@@ -67,7 +67,27 @@ const sideways = (page: Page) => page.evaluate(() => document.documentElement.sc
 test("landing page explains the product", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Stop sending forms/ })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: "Miso on GitHub" })).toHaveAttribute("href", "https://github.com/Furqan-7/Miso");
+  await expect(page.getByText(/^Online/).first()).toBeVisible();
   await shot(page, "01-landing");
+  await page.getByRole("link", { name: /^On your laptop/ }).first().click();
+  await expect(page.getByRole("heading", { name: /Miso on your laptop/ })).toBeVisible();
+  for (const system of ["Windows", "Mac", "Linux"]) await expect(page.getByRole("region", { name: system })).toBeVisible();
+});
+
+test("every answer fits on its card, also on a phone", async ({ browser }) => {
+  for (const width of [360, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    await page.goto("/#faq");
+    const cut = await page.locator("#faq button > div:last-child").evaluateAll((backs) =>
+      (backs as HTMLElement[]).filter((b) => b.offsetHeight > 200).flatMap((b) => {
+        const text = b.querySelector("p")!;
+        return text.offsetTop + text.offsetHeight > b.clientHeight - 16 ? [text.textContent] : [];
+      }),
+    );
+    expect(cut, `${width} pixels wide`).toEqual([]);
+    await page.close();
+  }
 });
 
 test("new user onboards from resume text to a scored feed", async ({ page }) => {
@@ -316,7 +336,7 @@ test("public profile page renders without signing in", async ({ page }) => {
 
 test("phone layout: no horizontal scroll, menu opens", async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 360, height: 780 } });
-  for (const path of ["/", "/privacy", "/terms", "/auth/signup", "/p/asha-verma"]) {
+  for (const path of ["/", "/download", "/privacy", "/terms", "/auth/signup", "/p/asha-verma"]) {
     await page.goto(path);
     expect(await sideways(page), path).toBeLessThanOrEqual(0);
   }
@@ -410,10 +430,10 @@ test("tracker: a card can be dragged, and Interview builds the prep pack", async
   await shot(page, "27-prep-pack");
 });
 
-test("free plan: campaign builder explains bulk campaigns need Pro", async ({ page }) => {
+test("trial: campaign builder explains bulk campaigns need Pro", async ({ page }) => {
   await loginDemo(page);
   await page.goto("/campaigns/new");
-  await expect(page.getByText(/Bulk campaigns are a Pro feature/)).toBeVisible();
+  await expect(page.getByText(/Bulk campaigns come with Pro/)).toBeVisible();
   await expect(page.getByRole("radio", { name: "Autopilot" })).toBeDisabled();
 });
 

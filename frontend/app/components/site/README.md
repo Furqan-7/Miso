@@ -548,14 +548,16 @@ text can change without touching layout.
 - Left: the mark (26px), then the wordmark (22px, weight 450, `-0.03em`), 9px apart.
 - Centre: five anchor links, `gap-[26px]`, absolutely placed at `left-[calc(50%-286px)]`, shown from
   `lg`.
-- Right: a "Pricing" text link, then the secondary **Sign in** and the silver **Sign up**.
+- Right: the text links "Pricing" and "Download", GitHub's mark, then the secondary **Sign in** and the silver **Sign up**.
+  While there's no online version to sign up for (`open` is false), the last two make room for a silver **Get Miso**.
 
 ### 2. Hero
 
 - Centred column with top padding `pt-[clamp(140px,18.6vw,268px)]`.
 - The `h1` is a two-tone display heading. Below it is a 15px `#bcbcbc` lead on two lines, using a
-  hard `<br />`. Then a primary button, `mt-[31px]`, 11px text.
-- The globe is pulled up under the button with a negative margin, so the button sits on the rim.
+  hard `<br />`. Then the two ways to use Miso (`Ways.tsx`), `mt-[31px]`: a white card for the laptop and a dark one for
+  online, 54px high, each with a title and its price. The dark one says "coming soon" while `open` is false.
+- The globe is pulled up under the cards with a negative margin, so they sit on the rim.
 
 ### 3. Sources row
 
@@ -615,9 +617,11 @@ text can change without touching layout.
 
 ### 10. Pricing (`#pricing`)
 
-- Three columns. Each has a plan header (name + price), a receipt, a blurb and a button. The featured
-  plan prints on white paper and gets the primary button.
-- Receipt rows are computed from `PLAN_LIMITS`, with Yes/No values; "No" is dimmed.
+- Three columns: on your laptop, online, for a college. Each has a header (name + price), a receipt, a blurb and a
+  button. The free one prints on white paper and gets the primary button.
+- Receipt rows are computed from `PLAN_LIMITS`, with Yes/No values; "No" is dimmed. Keep a label and its value under 32
+  characters together, or the row breaks on a phone.
+- What can't be bought yet says "Coming soon" in place of its button (`tiers(online)`).
 - The receipts print one after another as you scroll.
 
 ### 11. FAQ (`#faq`)
@@ -634,10 +638,10 @@ text can change without touching layout.
 
 ### 12. Closing + footer
 
-- Two columns: the closing copy (44/52px heading, lead, primary and secondary buttons) and the stamp.
+- Two columns: the closing copy (44/52px heading, lead, the two ways as in the hero) and the stamp.
 - The stamp tilts in as you scroll. Past 70% progress, the postmark lands with a quick scale-down.
 - The stamp area uses `aspect-[460/440]` with positions in percent, so it scales on phones.
-- The footer has a wordmark and blurb, then three link columns (Product, Plans, Account), then a base
+- The footer has a wordmark, a blurb and the repository, then three link columns (Product, Get Miso, Open source), then a base
   row with © and a one-line promise.
 - The giant dotted wordmark is the last thing on the page. It sits in an `overflow-hidden` box,
   shifted `translate-y-[9%]`, so its bottom is cut by the page edge.
@@ -702,7 +706,8 @@ text can change without touching layout.
 2. Copy `components/site/` and the page file. Fix the import alias if yours differs from `@/`.
 3. Replace the `shared` package imports: `PLAN_LIMITS` is used by `pricing/` and `faq/shared.tsx`.
    Put your own plan numbers in a local object with the same fields, or rewrite `rowsFor()` in
-   `pricing/Pricing.tsx`.
+   `pricing/Pricing.tsx`. `page.tsx` asks `onlineNow()` in `services/api.ts` what is open; pass
+   `{ open: true, payments: true }` if yours always is.
 4. Change the copy in each section's `shared.tsx` (or the constants at the top of the file).
 5. Change the brand text that lives inside objects:
    - `Receipt` prints "MISO" at the top;
@@ -710,7 +715,8 @@ text can change without touching layout.
    - `Postmark` prints "SENT FROM YOUR OWN INBOX", "10:00" and "THEIR TIME";
    - `Wordmark` takes the word as a prop;
    - the extension's toolbar mark shows "m".
-6. Point the buttons at your routes. They link to `/auth/signup` and `/auth/signin`.
+6. Point the buttons at your routes. They link to `/download`, `/auth/signup`, `/auth/signin` and the repository
+   (`app/lib/project.ts`).
 7. Drop sections you don't need. Each section is independent; remove its wrapper and anchor, and its
    nav and footer links.
 8. Keep the rhythm: same container, `pb-[160px]` between sections, `mt-[80px]` from heading to
@@ -721,14 +727,17 @@ text can change without touching layout.
 ```
 components/site/
 ├── README.md                 this guide
-├── Nav.tsx                   nav bar (optional `mark` prop)
-├── Hero.tsx                  hero copy + button
+├── Nav.tsx                   nav bar
+├── Hero.tsx                  hero copy
+├── Ways.tsx                  on your laptop, or online: the two main buttons
 ├── DitherGlobe.tsx           the hero's dithered planet (canvas)
 ├── Sources.tsx               job-source logo row
 ├── Features.tsx              four features with outline shapes
 ├── useScroll.ts              useScrollProgress
 ├── brand/
-│   └── Mark.tsx              the logo mark
+│   ├── Mark.tsx              the logo mark
+│   ├── GitHub.tsx            GitHub's mark, and the link to the repository
+│   └── SystemIcon.tsx        Windows, Mac and Linux, for the download page
 ├── objects/
 │   ├── canvas.ts             useCanvasLoop
 │   ├── DitherMoon.tsx        phased dithered moon (canvas)
@@ -748,4 +757,5 @@ components/site/
 └── cta/                      closing + footer (Closing.tsx, shared.tsx)
 
 app/page.tsx                  assembles the page
+app/download/page.tsx         the version for a laptop, in the same look
 ```
