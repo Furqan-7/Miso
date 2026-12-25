@@ -109,6 +109,8 @@ export async function onlineNow(): Promise<Online> {
  * Any other trouble throws, so a visitor reads "try again" and not "this doesn't exist".
  */
 export async function publicPage<T>(path: string): Promise<T | null> {
+  // TEMPORARY: the test login's sample pages (see app/demo/answer.ts)
+  if (process.env.DEMO_LOGIN) return ((await import("@/app/demo/answer")).demoAnswer(`/public/${path.split("?")[0]}`) as T | undefined) ?? null;
   if (process.env.MISO_EDITION === "local") return null; // nobody else can open a page on somebody's laptop
   const res = await fetch(`${apiServer()}/api/public/${path}`, { cache: "no-store" });
   if (res.status === 404) return null;

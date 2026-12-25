@@ -13,6 +13,10 @@ const production = process.env.NODE_ENV === "production";
 // Which Miso this build is for: the website, or the one on somebody's own computer (its server says so too)
 const LOCAL = process.env.MISO_EDITION === "local";
 
+// TEMPORARY: the test login with sample data instead of the API (see app/demo/answer.ts). Vercel's previews of a
+// branch have it; the live site doesn't, unless DEMO_LOGIN=1 is set there. A laptop never has it.
+const DEMO_LOGIN = !LOCAL && (process.env.DEMO_LOGIN === "1" || process.env.VERCEL_ENV === "preview") ? "1" : "";
+
 /**
  * What a page may load, and that nobody may put it in a frame. Next.js starts pages with inline scripts, and
  * a nonce for them would mean building every page again for each visit. Profile pictures come from GitHub.
@@ -41,7 +45,7 @@ const HEADERS = {
 };
 
 const nextConfig: NextConfig = {
-  env: { MISO_EDITION: LOCAL ? "local" : "cloud" },
+  env: { MISO_EDITION: LOCAL ? "local" : "cloud", DEMO_LOGIN },
   // A laptop gets a folder with everything the pages need, and nothing else (desktop/ packs it)
   ...(LOCAL ? { distDir: ".next-laptop", output: "standalone" as const, outputFileTracingRoot: resolve(__dir, ".."), images: { unoptimized: true } } : {}),
   turbopack: {
@@ -63,6 +67,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
+    if (DEMO_LOGIN) return [];
     return [{ source: "/backend/:path*", destination: `${BACKEND_URL}/api/:path*` }];
   },
 };
