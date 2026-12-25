@@ -43,6 +43,7 @@ await build({
   target: "node22",
   outdir: server,
   chunkNames: "part-[hash]",
+  external: ["stripe"], // nobody pays on a laptop
   banner: { js: NODE },
   plugins: [ownFiles],
   legalComments: "none",

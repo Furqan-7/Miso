@@ -86,6 +86,8 @@ const Env = z.object({
   STRIPE_SECRET_KEY: text,
   STRIPE_WEBHOOK_SECRET: text,
   STRIPE_PRICE_ID: text,
+  /** Let Stripe work out and add sales tax or VAT. Switch on Stripe Tax there first. */
+  STRIPE_TAX: bool(false),
 
   GITHUB_TOKEN: z.string().optional(),
   X_BEARER_TOKEN: z.string().optional(),
@@ -134,9 +136,12 @@ export function productionProblems(c: Pick<Config, "JWT_SECRET" | "ENCRYPTION_KE
 }
 
 /** Things that work badly rather than unsafely, so they only show up in the log. */
-export function productionWarnings(c: Pick<Config, "RESEND_API_KEY" | "ADMIN_EMAILS" | "DATABASE_URL" | "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "GEMINI_API_KEY" | "DISCOVERY_SKIP" | "MISO_EDITION">): string[] {
+export function productionWarnings(c: Pick<Config, "RESEND_API_KEY" | "ADMIN_EMAILS" | "DATABASE_URL" | "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "GEMINI_API_KEY" | "DISCOVERY_SKIP" | "MISO_EDITION" | "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_PRICE_ID">): string[] {
   if (c.MISO_EDITION === "local") return []; // all of these are about a server for other people
+  const stripe = [c.STRIPE_SECRET_KEY, c.STRIPE_WEBHOOK_SECRET, c.STRIPE_PRICE_ID].filter(Boolean).length;
   return [
+    ...(stripe === 1 || stripe === 2 ? ["STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PRICE_ID belong together: nobody can pay until all three are set"] : []),
+    ...(/^[sr]k_test_/.test(c.STRIPE_SECRET_KEY ?? "") ? ["STRIPE_SECRET_KEY is a test key: Pro can be had with a made-up card"] : []),
     ...(c.RESEND_API_KEY ? [] : ["RESEND_API_KEY is not set: nobody can reset a password or confirm their email"]),
     ...(c.ADMIN_EMAILS.trim() ? [] : ["ADMIN_EMAILS is not set: nobody can stop sending, approve colleges or see alerts"]),
     ...(/:postgres@/.test(c.DATABASE_URL) ? ["the database still has its default password"] : []),

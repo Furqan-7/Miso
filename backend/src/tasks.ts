@@ -1,13 +1,14 @@
 import { localParts, pickTimezone } from "shared";
 import { and, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
-import { isLocal } from "./config";
+import { isLocal, takesPayments } from "./config";
 import { recheckStaleJobs } from "./ingest/jobCheck";
 import { mapLimit } from "./lib/async";
 import { logger } from "./lib/logger";
 import { sealOldResumes } from "./lib/storage";
 import { weeklyReport } from "./services/analytics";
 import { searchEverywhere } from "./ingest";
+import { checkPayments } from "./services/billing";
 import { resumeLaunches } from "./services/campaigns";
 import { dispatchDue } from "./services/dispatch";
 import { writeDueFollowups } from "./services/followups";
@@ -135,6 +136,13 @@ export const tasks = {
     if (r.emails || r.replies) logger.info("texts removed", { ...r });
     return r;
   },
+  /** Stripe tells us about payments. This asks for what it may have told us while we weren't listening. */
+  async billing(now = new Date()) {
+    if (!takesPayments()) return { skipped: "nobody pays here" };
+    const r = await checkPayments(now);
+    if (r.failed) throw new Error(`Stripe didn't answer for ${r.failed} of ${r.checked}`);
+    return r;
+  },
   /** Throw away sign-in links, one-time codes and counters nobody can use any more, and encrypt what an older version left readable. */
   async tidy(now = new Date()) {
     const dayAgo = new Date(now.getTime() - 24 * HOUR);
@@ -161,6 +169,7 @@ export const SCHEDULE: Record<TaskName, string> = {
   dailyDigest: "13 * * * *",
   weeklyReports: "7 9 * * 1",
   texts: "23 * * * *",
+  billing: "33 * * * *",
   tidy: "52 4 * * *",
 };
 

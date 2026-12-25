@@ -13,6 +13,7 @@ import { limit } from "../lib/rateLimit";
 import { deleteResume } from "../lib/storage";
 import { matchCode, newBackupCodes, newSecret, otpauthUrl } from "../lib/totp";
 import type { Conn } from "./applications";
+import { stopPaying } from "./billing";
 import { postForm, revokeAccess } from "./mail/providers";
 import { forgetSignInKeys } from "./mail/signInKeys";
 import { forgetSettings } from "./platform";
@@ -315,6 +316,7 @@ export async function exportAccount(user: SessionUser) {
     exportedAt: new Date().toISOString(),
     ...(isLocal() ? {} : { about: "We remove the text of an email a day after it was sent or read. You find it in your own mailbox." }),
     account: publicUser(user),
+    payments: await db.select().from(s.billing).where(eq(s.billing.userId, user.id)),
     profile,
     mailboxes: accounts.map(({ accessToken: _a, refreshToken: _r, syncCursor: _c, subscriptionId: _s, ...a }) => a),
     applications: await db.select().from(s.applications).where(eq(s.applications.userId, user.id)),
@@ -345,6 +347,7 @@ export async function deleteAccount(user: SessionUser) {
     const others = await db.select({ role: users.orgRole }).from(users).where(and(eq(users.orgId, user.orgId), ne(users.id, user.id)));
     if (others.length && !others.some((o) => o.role === "admin")) throw conflict("You're the only admin of your organization. Make somebody else an admin first.");
   }
+  await stopPaying(user.id); // first: nobody pays for an account that's gone
   // Nothing may leave while we're taking things apart
   await db.update(users).set({ sendingPaused: true, sessionVersion: sql`${users.sessionVersion} + 1` }).where(eq(users.id, user.id));
   const { emailAccounts: ea, messages, suppressions } = schema;

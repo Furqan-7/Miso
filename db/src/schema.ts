@@ -76,6 +76,24 @@ export const users = pgTable("users", {
   createdAt: createdAt(),
 });
 
+/** What Stripe says about somebody's Pro plan. Their card and address stay at Stripe. */
+export const billing = pgTable("billing", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  customerId: text("customer_id").notNull().unique(),
+  subscriptionId: text("subscription_id"),
+  /** Stripe's own word: active, past_due, canceled… Empty until they paid for the first time. */
+  status: text("status"),
+  /** Until when the last payment counts. */
+  periodEnd: timestamp("period_end", { withTimezone: true }),
+  /** They cancelled: Pro stays until then. */
+  endsAt: timestamp("ends_at", { withTimezone: true }),
+  /** Since when a payment has been failing. */
+  pastDueSince: timestamp("past_due_since", { withTimezone: true }),
+  /** When they last went to Stripe to pay, in case its message about it never arrives. */
+  checkoutAt: timestamp("checkout_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** One-use links and codes (password reset, email confirmation, extension sign-in, opening Miso on a laptop). Only the hash is stored. */
 export const authTokens = pgTable(
   "auth_tokens",

@@ -2,7 +2,7 @@
 
 import { Bell, CreditCard, Mail, ShieldCheck, Sparkles, Target, UserRound, type LucideIcon } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, type ComponentType } from "react";
+import { Suspense, useEffect, useRef, type ComponentType } from "react";
 import { useSession } from "@/app/(app)/AppShell";
 import { Loading, PageHeader } from "@/app/components/common";
 import { AccountTab } from "@/app/components/settings/AccountTab";
@@ -31,12 +31,18 @@ function Settings() {
   const wanted = params.get("tab");
   // Coming back from connecting a mailbox
   const tab = tabs.some((t) => t.id === wanted) ? wanted! : params.get("connect") || params.get("mailbox_error") ? "mailboxes" : "profile";
+  // On a phone the row of tabs is wider than the screen
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const [box, it] = [row.current, row.current?.querySelector<HTMLElement>("[data-state=active]")];
+    if (box && it) box.scrollLeft = it.offsetLeft - box.offsetLeft - (box.clientWidth - it.offsetWidth) / 2;
+  }, [tab]);
   return (
     <>
       <PageHeader title="Settings" subtitle={`Your profile, what you're looking for, the mailboxes we send from and your ${local ? "AI" : "account"}.`} />
       {/* Only the address changes: nothing has to be loaded for it */}
       <Tabs value={tab} onValueChange={(t) => window.history.replaceState(null, "", `/settings?tab=${t}`)}>
-        <TabsList>
+        <TabsList ref={row}>
           {tabs.map((t) => (
             <TabsTrigger key={t.id} value={t.id}>
               <t.icon /> {t.label}

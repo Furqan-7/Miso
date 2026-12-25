@@ -11,6 +11,7 @@ import { accountRouter } from "./routes/account";
 import { adminRouter } from "./routes/admin";
 import { aiRouter } from "./routes/ai";
 import { authRouter } from "./routes/auth";
+import { billingRouter, type RawRequest, stripeWebhook } from "./routes/billing";
 import { companiesRouter, contactsRouter } from "./routes/companies";
 import { crmRouter } from "./routes/crm";
 import { dashboardRouter } from "./routes/dashboard";
@@ -19,7 +20,7 @@ import { gmailWebhook, inboxRouter, openPixel, outlookWebhook, unsubscribe, unsu
 import { jobsRouter } from "./routes/jobs";
 import { kitRouter, networkRouter, proofRouter } from "./routes/kit";
 import { mailboxesRouter, oauthCallback } from "./routes/mailboxes";
-import { analyticsRouter, billingRouter, notificationsRouter } from "./routes/misc";
+import { analyticsRouter, notificationsRouter } from "./routes/misc";
 import { orgRouter } from "./routes/org";
 import { campaignsRouter, outreachRouter, sendingRouter } from "./routes/outreach";
 import { profileRouter } from "./routes/profile";
@@ -48,7 +49,8 @@ export function createApp() {
     next();
   });
   app.use(cors({ origin: (origin, cb) => cb(null, !origin || isOurs(origin)), credentials: true }));
-  app.use(express.json({ limit: "2mb" }));
+  // Stripe signs the exact bytes it sends
+  app.use(express.json({ limit: "2mb", verify: (req, _res, raw) => void (/\/webhooks\/stripe$/.test(req.url ?? "") && ((req as RawRequest).raw = raw)) }));
   app.use(cookieParser());
 
   const api = express.Router();
@@ -68,6 +70,7 @@ export function createApp() {
   api.get("/oauth/:provider/callback", oauthCallback);
   api.post("/webhooks/gmail", gmailWebhook);
   api.post("/webhooks/outlook", outlookWebhook);
+  api.post("/webhooks/stripe", stripeWebhook);
   api.get("/t/o/:id", openPixel);
   api.get("/t/u/:id{/:to}", unsubscribePage);
   api.post("/t/u/:id{/:to}", unsubscribe); // RFC 8058 one-click

@@ -1,14 +1,12 @@
-import { PLAN_LIMITS, PLANS } from "shared";
 import { desc, eq, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { me } from "../lib/auth";
 import { config } from "../config";
 import { db, schema } from "db";
-import { badRequest, forbidden } from "../lib/errors";
+import { badRequest } from "../lib/errors";
 import { aiAdvice, analyticsOverview, weeklyReport } from "../services/analytics";
 import { isPushService } from "../services/notify";
-import { backToTrial, usageSummary } from "../services/usage";
 
 // ---------------------------------------------------------------- analytics
 export const analyticsRouter = Router();
@@ -60,24 +58,4 @@ notificationsRouter.put("/prefs", async (req, res) => {
   if (prefs.whatsapp && !/^\+[1-9]\d{6,14}$/.test(number ?? me(req).phone ?? "")) throw badRequest("Enter your number with the country code for WhatsApp, like +91 98765 43210");
   await db.update(schema.users).set({ notificationPrefs: prefs, ...(number !== undefined ? { phone: number || null } : {}) }).where(eq(schema.users.id, me(req).id));
   res.json({ ok: true });
-});
-
-// ---------------------------------------------------------------- billing / plans
-export const billingRouter = Router();
-billingRouter.get("/", async (req, res) => {
-  const user = me(req);
-  res.json({ plan: user.plan, plans: PLANS.filter((p) => p !== "local").map((p) => ({ id: p, ...PLAN_LIMITS[p] })), usage: await usageSummary(user) });
-});
-/**
- * Plan switch. In production, wire this to Stripe Checkout + webhooks; here it flips the plan directly
- * outside production so every feature can be tried.
- */
-billingRouter.post("/plan", async (req, res) => {
-  const user = me(req);
-  const { plan } = z.object({ plan: z.enum(["trial", "pro"]) }).parse(req.body);
-  if (config.NODE_ENV === "production") throw forbidden("Plan changes go through checkout in production");
-  if (user.plan === "college") throw badRequest("Your plan is managed by your college");
-  if (plan === "trial" && user.plan !== "trial") await backToTrial(user.id);
-  if (plan === "pro") await db.update(schema.users).set({ plan }).where(eq(schema.users.id, user.id));
-  res.json({ plan });
 });
