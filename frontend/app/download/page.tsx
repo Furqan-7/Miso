@@ -21,7 +21,7 @@ const SYSTEMS: { id: System; name: string; needs: string }[] = [
 
 const STEPS = [
   { title: "Install it", body: "Open the file you downloaded. The database comes along, so there's nothing else to set up. Miso opens in your own browser." },
-  { title: "Add your AI key", body: `Pick ${AI_PROVIDERS.map((p) => AI_COMPANIES[p].label).join(", ").replace(/, ([^,]*)$/, " or $1")}, paste the key and press Test. You set the most it may cost in a day.` },
+  { title: "Add your AI key", body: `Pick ${AI_PROVIDERS.map((p) => AI_COMPANIES[p].label).join(", ").replace(/, ([^,]*)$/, " or $1")}, paste the key and press “Test and save”. You set the most it may cost in a day.` },
   { title: "Connect your inbox", body: "Gmail and most other mailboxes connect with an app password: a password for Miso alone, which you can take back at any time." },
 ];
 

@@ -59,7 +59,7 @@ export function PublicFooter({ className = "" }: { className?: string }) {
   return (
     <footer className={`mx-auto w-full max-w-[1144px] px-6 lg:px-0 ${className}`}>
       <div className="flex flex-col gap-3 border-t border-[#191919] py-6 text-[12px] text-[#5f5f5f] md:flex-row md:items-center md:justify-between">
-        <span>© {new Date().getFullYear()} Miso. Every email goes from your own Gmail or Outlook.</span>
+        <span>© {new Date().getFullYear()} Miso. Every email goes from your own mailbox.</span>
         <nav className="flex flex-wrap gap-x-5 gap-y-2">
           {LINKS.map(([label, href]) => (
             <Link key={label} href={href} className="text-[#8a8a8a] transition-colors hover:text-white">
