@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import type { NextFunction, Request, Response } from "express";
 import { jwtVerify, SignJWT } from "jose";
-import { adminEmails, config } from "../config";
+import { adminEmails, config, isLocal } from "../config";
 import { db, schema } from "db";
 import { actingFor } from "./actor";
 import { HttpError } from "./errors";
@@ -11,8 +11,10 @@ const secret = new TextEncoder().encode(config.JWT_SECRET);
 export const SESSION_COOKIE = "jp_session";
 
 export type SessionUser = typeof schema.users.$inferSelect;
-/** web = the whole account. extension = only what the Chrome extension needs, for a week. */
+/** web = the whole account. extension = only what the Chrome extension needs. */
 export type Scope = "web" | "extension";
+/** How long somebody stays signed in. On their own laptop there's nobody else to keep out. */
+const days = (scope: Scope) => (isLocal() ? 365 : scope === "web" ? 30 : 7);
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -30,7 +32,7 @@ export const verifyPassword = async (pw: string, hash: string | null | undefined
 
 /** `version` is the user's sessionVersion: raising it signs out every session made before. */
 export async function signSession(userId: string, version = 1, scope: Scope = "web"): Promise<string> {
-  return new SignJWT({ v: version, scope }).setProtectedHeader({ alg: "HS256" }).setSubject(userId).setIssuedAt().setExpirationTime(scope === "web" ? "30d" : "7d").sign(secret);
+  return new SignJWT({ v: version, scope }).setProtectedHeader({ alg: "HS256" }).setSubject(userId).setIssuedAt().setExpirationTime(`${days(scope)}d`).sign(secret);
 }
 
 async function openSession(token: string): Promise<{ userId: string; version: number; scope: Scope } | null> {
@@ -44,15 +46,16 @@ async function openSession(token: string): Promise<{ userId: string; version: nu
 }
 export const readSession = async (token: string): Promise<string | null> => (await openSession(token))?.userId ?? null;
 
-const cookie = { httpOnly: true, sameSite: "lax", secure: config.NODE_ENV === "production", path: "/" } as const;
+/** A laptop has no https to itself, and doesn't need it. */
+const cookie = () => ({ httpOnly: true, sameSite: "lax", secure: config.NODE_ENV === "production" && !isLocal(), path: "/" }) as const;
 
 export function setSessionCookie(res: Response, token: string) {
-  res.cookie(SESSION_COOKIE, token, { ...cookie, maxAge: 30 * 86400 * 1000 });
+  res.cookie(SESSION_COOKIE, token, { ...cookie(), maxAge: days("web") * 86_400_000 });
 }
-export const clearSessionCookie = (res: Response) => res.clearCookie(SESSION_COOKIE, cookie);
+export const clearSessionCookie = (res: Response) => res.clearCookie(SESSION_COOKIE, cookie());
 /** A cookie only this browser has, for the minutes a sign-in at Google takes. */
-export const setShortCookie = (res: Response, name: string, value: string, minutes: number) => res.cookie(name, value, { ...cookie, maxAge: minutes * 60_000 });
-export const clearShortCookie = (res: Response, name: string) => res.clearCookie(name, cookie);
+export const setShortCookie = (res: Response, name: string, value: string, minutes: number) => res.cookie(name, value, { ...cookie(), maxAge: minutes * 60_000 });
+export const clearShortCookie = (res: Response, name: string) => res.clearCookie(name, cookie());
 
 function tokenFrom(req: Request): string | null {
   const h = req.headers.authorization;

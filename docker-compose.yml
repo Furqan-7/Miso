@@ -1,5 +1,5 @@
 # Full local stack: Postgres, Redis, the API, the background worker and the web app.
-#   cp backend/.env.example backend/.env   # optional: add ANTHROPIC_API_KEY, OAuth keys…
+#   cp backend/.env.example backend/.env   # optional: add an AI key, OAuth keys…
 #   docker compose up --build
 # Then open http://localhost:3000
 #

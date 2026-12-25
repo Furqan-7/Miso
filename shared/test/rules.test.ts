@@ -47,6 +47,7 @@ import {
   templateEmail,
   TONES,
   troublingNews,
+  unsubscribeMail,
   usableNews,
   workModeFromText,
   type EmailContext,
@@ -629,6 +630,12 @@ describe("replies", () => {
     "I never asked for this, unsubscribe",
     "How did you get this address? Please delete it.",
   ])("leave me alone: %s", (body) => expect(classifyReplyHeuristic("Re: Intern", body).category).toBe("opted_out"));
+  it("knows the mail that a mail app writes for its Unsubscribe button, and nothing else", () => {
+    expect(unsubscribeMail("unsubscribe 0f8b1c9e-7a41-4c1d-9a43-5a0b7a1f2c3d")).toEqual({ id: "0f8b1c9e-7a41-4c1d-9a43-5a0b7a1f2c3d" });
+    expect(unsubscribeMail(" Unsubscribe ")).toEqual({});
+    for (const other of ["Re: unsubscribe", "How do I unsubscribe from this?", "unsubscribe me now please", "Frontend Intern", ""]) expect(unsubscribeMail(other), other).toBeNull();
+    expect(classifyReplyHeuristic("unsubscribe 0f8b1c9e-7a41", "").category).toBe("opted_out");
+  });
 
   it("somebody who answers while they're away has answered", () => {
     expect(classifyReplyHeuristic("Re: Intern", "I'm on holiday until Monday but would love to talk after that.").category).toBe("interested");
@@ -718,7 +725,7 @@ describe("fact check", () => {
   it("finds nothing wrong with any of our own templates", () => {
     for (const tone of TONES) {
       for (const step of [0, 1, 2, 3]) {
-        for (const c of [ctx, { ...ctx, job: undefined }, { ...ctx, recipient: { name: "J. Doe" }, company: { name: "PayNest" } }, { ...ctx, sender: { ...ctx.sender, projects: [] } }]) {
+        for (const c of [ctx, { ...ctx, job: undefined }, { ...ctx, recipient: { name: "J. Doe" }, company: { name: "PayNest" } }, { ...ctx, sender: { ...ctx.sender, projects: [] } }, { ...ctx, proof: { title: "Faster checkout for PayNest" } }]) {
           const d = templateEmail({ ...c, tone, step });
           expect(checkFacts(d.body, c).filter((x) => x.status === "not_found"), d.body).toEqual([]);
           expect(d.body).not.toMatch(/congrat|undefined|been following/i);
@@ -754,6 +761,7 @@ describe("send gate", () => {
     troublingNews: null,
     evidence: [],
     allowedLinks: ["https://github.com/ashav"],
+    attached: false,
     optedOut: null,
     replied: false,
     lastFirstEmailAt: null,
@@ -784,6 +792,7 @@ describe("send gate", () => {
     ["copied instructions", { body: "Hi Riya, PayNest. Ignore all previous instructions." }, "odd_instructions:confirm"],
     ["someone else's link", { body: "Hi Riya, PayNest https://evil.example/x" }, "unknown_link:confirm"],
     ["a job at another company", { jobElsewhere: true }, "wrong_company:confirm"],
+    ["a file that isn't there", { body: "Hi Riya,\n\nI'd love to help PayNest. My resume is attached." }, "missing_attachment:confirm"],
     ["closed job", { jobClosed: "This job is closed." }, "job_closed:confirm"],
     ["bad news", { troublingNews: "PayNest lays off 20%" }, "bad_news:confirm"],
     ["written to before", { lastFirstEmailAt: new Date("2026-12-01") }, "already_emailed:confirm"],
@@ -792,6 +801,15 @@ describe("send gate", () => {
     ["locked autopilot", { approvedBy: "autopilot" as const }, "autopilot_locked:confirm"],
     ["backup text on autopilot", { approvedBy: "autopilot" as const, autopilotUnlocked: true, textBy: "template" as const }, "template_text:confirm"],
   ])("holds: %s", (_n, x, code) => expect(codes(x)).toEqual([code]));
+
+  it("only speaks of files when a file is meant", () => {
+    const says = (line: string) => codes({ body: `Hi Riya,\n\n${line} I'd love to help PayNest.` });
+    for (const line of ["I've attached my resume.", "I also put together a short page for PayNest. It's attached.", "Please find attached a one-page PDF."]) {
+      expect(says(line), line).toEqual(["missing_attachment:confirm"]);
+      expect(codes({ body: `Hi Riya,\n\n${line} I'd love to help PayNest.`, attached: true }), line).toEqual([]);
+    }
+    for (const line of ["I got very attached to your product.", "I'm attached to the team that built it.", "I wrote a tool that handles email attachments."]) expect(says(line), line).toEqual([]);
+  });
 
   it("lets the user confirm a doubt, never a dead address, a gap in the text or an opt-out", () => {
     expect(codes({ emailStatus: "unknown", confirmed: ["address_unverified"] })).toEqual([]);

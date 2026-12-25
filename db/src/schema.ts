@@ -23,6 +23,7 @@ import type {
   MessageKind,
   MessageStatus,
   PayPeriod,
+  Plan,
   Preferences,
   Project,
   SentenceCheck,
@@ -53,7 +54,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   name: text("name").notNull(),
-  plan: text("plan").$type<"free" | "pro" | "college">().notNull().default("free"),
+  plan: text("plan").$type<Plan>().notNull().default("trial"),
   orgId: uuid("org_id").references(() => organizations.id, { onDelete: "set null" }),
   orgRole: text("org_role").$type<"admin" | "member">(),
   publicSlug: text("public_slug").unique(),
@@ -74,13 +75,13 @@ export const users = pgTable("users", {
   createdAt: createdAt(),
 });
 
-/** One-use links and codes (password reset, email confirmation, extension sign-in). Only the hash is stored. */
+/** One-use links and codes (password reset, email confirmation, extension sign-in, opening Miso on a laptop). Only the hash is stored. */
 export const authTokens = pgTable(
   "auth_tokens",
   {
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<"password_reset" | "verify_email" | "extension" | "two_step">().notNull(),
+    kind: text("kind").$type<"password_reset" | "verify_email" | "extension" | "two_step" | "open">().notNull(),
     tokenHash: text("token_hash").notNull().unique(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
@@ -279,13 +280,23 @@ export const contacts = pgTable(
 );
 
 // ---------- Email accounts ----------
+/** Where a mailbox without a Google or Microsoft sign-in is read (IMAP) and sent from (SMTP). */
+export interface MailServer {
+  user: string;
+  imap: { host: string; port: number };
+  smtp: { host: string; port: number };
+}
+
 export const emailAccounts = pgTable(
   "email_accounts",
   {
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<"gmail" | "outlook" | "dev">().notNull(),
+    /** "imap" = with a password made for Miso, on somebody's own computer. */
+    provider: text("provider").$type<"gmail" | "outlook" | "imap" | "dev">().notNull(),
     email: text("email").notNull(),
+    server: jsonb("server").$type<MailServer>(),
+    /** Encrypted. For "imap" it's the password. */
     accessToken: text("access_token"),
     refreshToken: text("refresh_token"),
     tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
@@ -303,7 +314,7 @@ export const emailAccounts = pgTable(
     cooldownCount: integer("cooldown_count").notNull().default(0),
     /** Earliest time for the next automatic email (random gap after the last one). */
     nextSendAt: timestamp("next_send_at", { withTimezone: true }),
-    syncCursor: text("sync_cursor"), // Gmail historyId
+    syncCursor: text("sync_cursor"), // Gmail historyId, always a number
     subscriptionId: text("subscription_id"), // Microsoft Graph subscription
     subscriptionExpiresAt: timestamp("subscription_expires_at", { withTimezone: true }),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
@@ -450,6 +461,8 @@ export const messages = pgTable(
     spamScore: integer("spam_score").notNull().default(0),
     spamHits: jsonb("spam_hits").$type<string[]>().notNull().default([]),
     attachResume: boolean("attach_resume").notNull().default(false),
+    /** The page the user made for this company goes along as a PDF. Only on a laptop, where it has no web address. */
+    attachProof: boolean("attach_proof").notNull().default(false),
     error: text("error"),
     createdAt: createdAt(),
   },
@@ -659,8 +672,8 @@ export const usageCounters = pgTable(
   "usage_counters",
   {
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    period: text("period").notNull(), // YYYY-MM-DD or YYYY-MM
-    metric: text("metric").notNull(), // sends | ai_drafts | verifications
+    period: text("period").notNull(), // YYYY-MM-DD, YYYY-MM or "ever"
+    metric: text("metric").notNull(), // sends, ai_drafts and the others in services/usage.ts
     count: integer("count").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.userId, t.period, t.metric] })],

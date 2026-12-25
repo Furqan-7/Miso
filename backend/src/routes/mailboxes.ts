@@ -3,7 +3,7 @@ import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { me } from "../lib/auth";
-import { config } from "../config";
+import { config, isLocal } from "../config";
 import { db, schema } from "db";
 import { decrypt, encrypt, randomToken } from "../lib/crypto";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
@@ -32,7 +32,7 @@ const mailboxesOf = (userId: string, q: Conn = db) => q.select().from(schema.ema
 
 function assertRoom(user: PlanUser, count: number) {
   const max = PLAN_LIMITS[user.plan].mailboxes;
-  if (count >= max) throw forbidden(`Your plan allows ${max} ${max === 1 ? "mailbox" : "mailboxes"}. Disconnect one first${user.plan === "free" ? ", or upgrade" : ""}.`);
+  if (count >= max) throw forbidden(`${user.plan === "local" ? "Miso works with" : "Your plan allows"} ${max} ${max === 1 ? "mailbox" : "mailboxes"}. Disconnect one first${user.plan === "trial" ? ", or upgrade" : ""}.`);
 }
 
 mailboxesRouter.get("/", async (req, res) => {
@@ -105,8 +105,8 @@ mailboxesRouter.post("/oauth/finish", async (req, res) => {
   });
   // They just proved it's their address
   if (account.email === user.email.toLowerCase()) await db.update(schema.users).set({ emailVerifiedAt: sql`coalesce(${schema.users.emailVerifiedAt}, now())` }).where(eq(schema.users.id, user.id));
-  // Push notices make replies show up at once; without them the hourly look still finds everything
-  await (account.provider === "gmail" ? gmailWatch(account) : outlookSubscribe(account)).catch((e) => logger.warn("reply tracking subscription failed", { error: String(e) }));
+  // Push notices make replies show up at once; without them the regular look still finds everything. They can't reach a laptop
+  if (!isLocal()) await (account.provider === "gmail" ? gmailWatch(account) : outlookSubscribe(account)).catch((e) => logger.warn("reply tracking subscription failed", { error: String(e) }));
   await runDeliverabilityCheck(account).catch(() => undefined);
   void trySync(account).catch(() => undefined);
   const [fresh] = await db.select().from(schema.emailAccounts).where(eq(schema.emailAccounts.id, account.id));

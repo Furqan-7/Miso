@@ -7,6 +7,7 @@ node_modules
 .vscode
 dist
 /backend/uploads
+/ai-comparison.html
 extension/dist/
 coverage
 *.log

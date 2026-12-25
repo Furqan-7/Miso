@@ -1,6 +1,7 @@
 import { abSummary, abWinner, computeInsights, groupRates, localParts, pickTimezone, type OutreachRecord } from "shared";
 import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isLocal } from "../config";
 import { aiStructured } from "../lib/llm";
 import { db, schema } from "db";
 import { notify } from "./notify";
@@ -41,7 +42,7 @@ export async function outreachRecords(userId: string, sinceDays = 90): Promise<O
     const tz = pickTimezone(contact?.timezone, company?.timezone);
     return {
       sentAt: msg.sentAt ?? msg.createdAt,
-      opened: Boolean(msg.openedAt),
+      opened: isLocal() ? null : Boolean(msg.openedAt),
       replied: Boolean(msg.repliedAt) || (cat !== undefined && cat !== "out_of_office"),
       positive: cat !== undefined && POSITIVE.includes(cat),
       bounced: msg.status === "bounced",

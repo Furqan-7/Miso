@@ -3,19 +3,24 @@ import { and, eq, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "db";
 import type { ProofContent } from "db/schema";
+import { isLocal } from "../config";
 import { randomToken } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { webAddress } from "../lib/http";
+import { fileName } from "../lib/fileName";
 import { aiStructured } from "../lib/llm";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
+import type { Conn } from "./applications";
 import { openTo } from "./jobs";
-import { incrementUsage, spendQuota, type PlanUser } from "./usage";
+import { proofPdf } from "./proofPdf";
+import { giveBack, spendQuota, type PlanUser } from "./usage";
 import { jobFacts, loadEmailContext, proofUrl, type LoadedContext } from "./writer";
 
 export type ProofPage = typeof schema.proofPages.$inferSelect;
 export type ProofKind = ProofPage["kind"];
 
-const withUrl = (p: ProofPage) => ({ ...p, url: proofUrl(p.slug) });
+/** Without an address (on a laptop) the page is a file that goes along with the email. */
+const withUrl = (p: ProofPage) => ({ ...p, url: proofUrl(p.slug) ?? null });
 
 export async function proofFor(userId: string, companyId: string) {
   const [p] = await db.select().from(schema.proofPages).where(and(eq(schema.proofPages.userId, userId), eq(schema.proofPages.companyId, companyId)));
@@ -86,7 +91,7 @@ ${UNTRUSTED_RULE}`,
     effort: "medium",
     fallback: () => outline(ctx),
   });
-  if (source === "fallback") await incrementUsage(user.id, "ai_drafts", -1);
+  if (source === "fallback") await giveBack(user, "ai_drafts");
   const match = bestProject(ctx.sender.projects, `${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""} ${ctx.company.product ?? ""} ${data.idea}`);
   const content: ProofContent = {
     headline: singleLine(data.headline, 120) || outline(ctx).headline,
@@ -113,10 +118,38 @@ async function ownPage(userId: string, id: string): Promise<ProofPage> {
   return p;
 }
 
-/** Emails that already left with a link to this page. */
+/** Emails that already left with a link to this page. A file they have is theirs to keep. */
 async function sentWith(p: ProofPage): Promise<number> {
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, p.userId), eq(schema.messages.status, "sent"), like(schema.messages.body, `%${proofUrl(p.slug)}%`)));
+  const url = proofUrl(p.slug);
+  if (!url) return 0;
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, p.userId), eq(schema.messages.status, "sent"), like(schema.messages.body, `%${url}%`)));
   return r.n;
+}
+
+/** The page as a PDF, with a name that every mail system can take. */
+async function asFile(p: ProofPage): Promise<{ name: string; file: Buffer }> {
+  const { users, profiles, companies } = schema;
+  const [who] = await db.select({ name: users.name, email: users.email, headline: profiles.headline, links: profiles.links }).from(users).innerJoin(profiles, eq(profiles.userId, users.id)).where(eq(users.id, p.userId));
+  const [company] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, p.companyId));
+  const file = await proofPdf({ kind: p.kind, content: p.content, company: company.name, person: who });
+  return { name: fileName(`For ${company.name}`, "Idea"), file };
+}
+
+export const proofFile = async (userId: string, id: string) => asFile(await ownPage(userId, id));
+
+/** The page that goes along with this email, unless the user took it down in the meantime. */
+export async function attachedPage(m: Pick<typeof schema.messages.$inferSelect, "userId" | "contactId" | "attachProof">, q: Conn = db): Promise<ProofPage | null> {
+  if (!m.attachProof || !m.contactId) return null;
+  const [r] = await q
+    .select({ page: schema.proofPages })
+    .from(schema.contacts)
+    .innerJoin(schema.proofPages, and(eq(schema.proofPages.companyId, schema.contacts.companyId), eq(schema.proofPages.userId, m.userId), eq(schema.proofPages.published, true)))
+    .where(eq(schema.contacts.id, m.contactId));
+  return r?.page ?? null;
+}
+export async function attachedProof(m: Parameters<typeof attachedPage>[0]): Promise<{ name: string; file: Buffer } | null> {
+  const page = await attachedPage(m);
+  return page && asFile(page);
 }
 
 export type ProofEdits = Partial<Omit<ProofContent, "project">> & { showProject?: boolean; published?: boolean };
@@ -133,6 +166,7 @@ export async function updateProof(userId: string, id: string, edits: ProofEdits)
   if (published ?? p.published) {
     if (content.idea.trim().length < 40) throw badRequest("Write the idea in a few sentences before you publish. An empty page is worse than none.");
     if (p.kind === "demo" && !content.demoUrl) throw badRequest("Add the link to your demo before you publish.");
+    if (isLocal()) await asFile({ ...p, content }); // says now what a PDF can't show, not when the email leaves
   }
   const [row] = await db.update(schema.proofPages).set({ content, published: published ?? p.published, updatedAt: new Date() }).where(eq(schema.proofPages.id, id)).returning();
   return { page: withUrl(row), sentWith: await sentWith(row) };

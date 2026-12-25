@@ -11,6 +11,7 @@ import {
   stripQuoted,
   SURE_ENOUGH,
   tidyText,
+  unsubscribeMail,
   type ReplyCategory,
   type Tone,
 } from "shared";
@@ -58,6 +59,8 @@ const EMAIL_IN_TEXT = /(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 
 /** Read a reply. The rules decide on opt-outs: guessing wrong there means writing to somebody who said no. */
 export async function classifyReply(subject: string, body: string, now = new Date()): Promise<ReplyReading> {
+  // The "Unsubscribe" button of a mail app, on an email that left from a laptop. There's nothing to interpret
+  if (unsubscribeMail(subject)) return { category: "opted_out", confidence: 0.99, asksForAvailability: false, angry: false, leftCompany: false, returnDate: null, summary: "They pressed “Unsubscribe”.", source: "fallback" };
   const h = classifyReplyHeuristic(subject, body);
   const text = stripQuoted(body);
   const { data, source } = await aiStructured({
@@ -135,7 +138,7 @@ export function readBounce(msg: Pick<InboundMessage, "subject" | "body" | "faile
   return read(code?.startsWith("5.") ? "hard" : "soft");
 }
 
-type Inbound = Pick<InboundMessage, "threadId" | "inReplyTo" | "references" | "from" | "receivedAt">;
+type Inbound = Pick<InboundMessage, "threadId" | "inReplyTo" | "references" | "from" | "receivedAt"> & { subject?: string };
 /** By default Postgres puts emails without a date first. Those are the ones we're least sure about. */
 const newestFirst = sql`${schema.messages.sentAt} desc nulls last`;
 
@@ -149,6 +152,10 @@ export async function findOriginal(account: EmailAccount, msg: Inbound): Promise
     const m = await one(eq(schema.messages.rfcMessageId, id));
     if (m) return m;
   }
+  // "Unsubscribe" names the email it's about, also when it comes from another address than the one we wrote to
+  const named = unsubscribeMail(msg.subject ?? "")?.id;
+  const unwanted = named && (await one(eq(schema.messages.trackingId, named)));
+  if (unwanted) return unwanted;
   // Without a direct link it can only be about something we sent before it came (clocks differ a little)
   const before = or(isNull(schema.messages.sentAt), lte(schema.messages.sentAt, new Date(msg.receivedAt.getTime() + 5 * 60_000)));
   if (msg.threadId) {

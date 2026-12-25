@@ -2,12 +2,12 @@ import { eq, sql } from "drizzle-orm";
 import { db, schema } from "db";
 import type { Conn } from "./applications";
 
-async function read<T extends object>(key: string, q: Conn = db): Promise<Partial<T>> {
+export async function read<T extends object>(key: string, q: Conn = db): Promise<Partial<T>> {
   const [row] = await q.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, key));
   return (row?.value ?? {}) as Partial<T>;
 }
 /** Adds to what's kept under a key, so two writers at once don't undo each other. */
-async function merge(key: string, patch: Record<string, unknown>) {
+export async function merge(key: string, patch: Record<string, unknown>) {
   const text = JSON.stringify(patch);
   await db
     .insert(schema.platformSettings)
@@ -17,6 +17,8 @@ async function merge(key: string, patch: Record<string, unknown>) {
 async function write(key: string, value: Record<string, unknown>) {
   await db.insert(schema.platformSettings).values({ key, value }).onConflictDoUpdate({ target: schema.platformSettings.key, set: { value, updatedAt: new Date() } });
 }
+
+export const forgetSettings = (key: string) => write(key, {});
 
 export interface SendingSwitch {
   off: boolean;

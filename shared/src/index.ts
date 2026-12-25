@@ -15,6 +15,7 @@ export * from "./emailPatterns";
 export * from "./timezone";
 export * from "./sending";
 export * from "./plans";
+export * from "./aiModels";
 export * from "./replyClassifier";
 export * from "./projectMatch";
 export * from "./insights";

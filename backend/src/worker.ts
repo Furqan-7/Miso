@@ -1,6 +1,6 @@
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { config } from "./config";
+import { config, isLocal } from "./config";
 import { runMigrations } from "db/migrate";
 import { logger } from "./lib/logger";
 import { runTask, SCHEDULE, searchIsDue, tasks, type TaskName } from "./tasks";
@@ -10,6 +10,7 @@ import { runTask, SCHEDULE, searchIsDue, tasks, type TaskName } from "./tasks";
  * its own, so a slow job search never holds up emails.
  */
 async function main() {
+  if (isLocal()) return logger.info("On a laptop the API does the background work itself, so there's nothing to do here");
   await runMigrations();
   const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
   const queues = { fast: new Queue("jobpilot", { connection }), slow: new Queue("jobpilot-slow", { connection }) };

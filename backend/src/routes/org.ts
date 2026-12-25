@@ -2,19 +2,20 @@ import { singleLine, type Plan } from "shared";
 import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { me, requireOrgAdmin } from "../lib/auth";
+import { me, requireOrgAdmin, type SessionUser } from "../lib/auth";
 import { config } from "../config";
 import { db, schema } from "db";
 import { randomToken } from "../lib/crypto";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { takeSeat } from "../services/accounts";
 import { alertAdmins } from "../services/alerts";
+import { backToTrial } from "../services/usage";
 
 /** Colleges and placement cells: seats on the college plan, and how the students are doing. */
 export const orgRouter = Router();
 
-/** The college plan is a step up from free, never a step down from what somebody already has. */
-const collegePlan = sql<Plan>`case when ${schema.users.plan} = 'free' then 'college' else ${schema.users.plan} end`;
+/** The college plan is a step up from the trial, never a step down from what somebody already has. */
+const collegePlan = sql<Plan>`case when ${schema.users.plan} = 'trial' then 'college' else ${schema.users.plan} end`;
 
 /**
  * Ask for an organization. It unlocks the college plan for everyone in it, so whoever runs Miso looks at it
@@ -53,12 +54,19 @@ orgRouter.post("/join", async (req, res) => {
   res.json({ org: { id: org.id, name: org.name }, pending: !org.approvedAt });
 });
 
+/** Out of the organization, and off the plan it paid for. */
+const leaveOrg = (u: SessionUser) =>
+  db.transaction(async (tx) => {
+    await tx.update(schema.users).set({ orgId: null, orgRole: null }).where(eq(schema.users.id, u.id));
+    if (u.plan === "college") await backToTrial(u.id, tx);
+  });
+
 orgRouter.post("/leave", async (req, res) => {
   const user = me(req);
   if (!user.orgId) return res.json({ ok: true });
   const others = await db.select({ role: schema.users.orgRole }).from(schema.users).where(and(eq(schema.users.orgId, user.orgId), ne(schema.users.id, user.id)));
   if (user.orgRole === "admin" && others.length && !others.some((o) => o.role === "admin")) throw conflict("You're the only admin. Make somebody else an admin first.");
-  await db.update(schema.users).set({ orgId: null, orgRole: null, ...(user.plan === "college" ? { plan: "free" as const } : {}) }).where(eq(schema.users.id, user.id));
+  await leaveOrg(user);
   if (!others.length) await db.delete(schema.organizations).where(eq(schema.organizations.id, user.orgId));
   res.json({ ok: true });
 });
@@ -91,7 +99,7 @@ orgRouter.post("/students/:id/remove", requireOrgAdmin, async (req, res) => {
   const [s] = await db.select().from(schema.users).where(and(eq(schema.users.id, String(req.params.id)), eq(schema.users.orgId, admin.orgId!)));
   if (!s) throw notFound("Student not found");
   if (s.id === admin.id) throw badRequest("You can't remove yourself");
-  await db.update(schema.users).set({ orgId: null, orgRole: null, ...(s.plan === "college" ? { plan: "free" as const } : {}) }).where(eq(schema.users.id, s.id));
+  await leaveOrg(s);
   res.json({ ok: true });
 });
 

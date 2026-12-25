@@ -13,6 +13,7 @@
     "db:generate": "pnpm --filter db db:generate",
     "db:migrate": "pnpm --filter db db:migrate",
     "db:seed": "pnpm --filter backend db:seed",
+    "ai:compare": "pnpm --filter backend ai:compare",
     "build:extension": "node extension/build.mjs"
   },
   "devDependencies": {

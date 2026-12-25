@@ -1,25 +1,17 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
-import { aiEnabled, config } from "../config";
+import { aiConnection, noteTrouble, noteWorking } from "../services/aiSettings";
+import { AiError, ask, type Effort, withoutBlanks } from "./ai";
 import { recordAiUse, withinAiBudget } from "./aiBudget";
 import { logger } from "./logger";
-
-let client: Anthropic | null = null;
-function getClient(): Anthropic {
-  client ??= new Anthropic({ apiKey: config.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 120_000 });
-  return client;
-}
-
-export type Effort = "low" | "medium" | "high";
 
 export interface StructuredRequest<S extends z.ZodType> {
   /** Name used in logs. */
   task: string;
   schema: S;
   system: string;
-  /** Plain text prompt, or full content blocks (e.g. a PDF document + instructions). */
-  prompt: string | Anthropic.Beta.BetaContentBlockParam[];
+  prompt: string;
+  /** A document that goes along with the prompt. */
+  pdf?: Buffer;
   effort?: Effort;
   maxTokens?: number;
   /** Deterministic fallback used when AI is disabled, refused, or errors. */
@@ -32,48 +24,35 @@ export interface StructuredResult<T> {
 }
 
 /**
- * Ask Claude for JSON matching `schema`. Always returns something: if the API key is missing,
- * the request fails, the model declines, or the day's budget is used up, the caller's deterministic
- * fallback is used, so every feature keeps working offline (and in tests).
+ * Ask the AI (Claude, OpenAI or Gemini, whichever this Miso uses) for JSON matching `schema`. Always returns
+ * something: if there's no key, the request fails, the model declines, or the day's budget is used up, the
+ * caller's deterministic fallback is used, so every feature keeps working offline (and in tests).
  */
 export async function aiStructured<S extends z.ZodType>(req: StructuredRequest<S>): Promise<StructuredResult<z.infer<S>>> {
-  if (!aiEnabled()) return { data: await req.fallback(), source: "fallback" };
-  try {
-    if (!(await withinAiBudget())) {
-      logger.warn(`ai:${req.task} skipped, today's budget is used up`);
-      return { data: await req.fallback(), source: "fallback" };
-    }
-    const format = betaZodOutputFormat(req.schema);
-    const response = await getClient().beta.messages.create({
-      model: config.ANTHROPIC_MODEL,
-      max_tokens: req.maxTokens ?? 16000,
-      system: req.system,
-      messages: [{ role: "user", content: req.prompt }],
-      output_config: { effort: req.effort ?? "low", format },
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-    });
-    await recordAiUse(response.usage).catch((e) => logger.error("could not record AI use", { error: String(e) }));
-    if (response.stop_reason === "refusal") {
-      logger.warn(`ai:${req.task} refused`, { category: response.stop_details?.category });
-      return { data: await req.fallback(), source: "fallback" };
-    }
-    const text = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
-    if (response.stop_reason !== "end_turn" || !text) {
-      logger.warn(`ai:${req.task} returned no usable output`, { stop: response.stop_reason });
-      return { data: await req.fallback(), source: "fallback" };
-    }
-    return { data: format.parse(text) as z.infer<S>, source: "ai" };
-  } catch (err) {
-    if (err instanceof Anthropic.RateLimitError) logger.warn(`ai:${req.task} rate limited`);
-    else if (err instanceof Anthropic.AuthenticationError) logger.error("ai: invalid ANTHROPIC_API_KEY");
-    else if (err instanceof Anthropic.APIError) logger.warn(`ai:${req.task} API error ${err.status}`, { message: err.message });
-    else logger.warn(`ai:${req.task} failed`, { error: String(err) });
-    return { data: await req.fallback(), source: "fallback" };
-  }
+  return (await answer(req)) ?? { data: await req.fallback(), source: "fallback" };
 }
 
-/** Base64 PDF document block for resume parsing. */
-export function pdfBlock(data: Buffer): Anthropic.Beta.BetaContentBlockParam {
-  return { type: "document", source: { type: "base64", media_type: "application/pdf", data: data.toString("base64") } };
+async function answer<S extends z.ZodType>(req: StructuredRequest<S>): Promise<StructuredResult<z.infer<S>> | null> {
+  try {
+    const to = await aiConnection();
+    if (!to) return null;
+    if (!(await withinAiBudget())) {
+      logger.warn(`ai:${req.task} skipped, the budget is used up`);
+      return null;
+    }
+    const { text, why, tokens } = await ask(to, { ...req, effort: req.effort ?? "low", maxTokens: req.maxTokens ?? 16_000 });
+    await recordAiUse(tokens, to).catch((e) => logger.error("could not record AI use", { error: String(e) }));
+    await noteWorking();
+    if (text === null) {
+      logger.warn(`ai:${req.task} gave no usable answer`, { why });
+      return null;
+    }
+    return { data: req.schema.parse(withoutBlanks(req.schema, JSON.parse(text))), source: "ai" };
+  } catch (err) {
+    if (err instanceof AiError) {
+      logger.warn(`ai:${req.task} failed`, { provider: err.provider, trouble: err.trouble, said: err.said.slice(0, 500) });
+      await noteTrouble(err).catch((e) => logger.error("could not note the AI trouble", { error: String(e) }));
+    } else logger.warn(`ai:${req.task} failed`, { error: String(err).slice(0, 500) });
+    return null;
+  }
 }

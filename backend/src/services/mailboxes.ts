@@ -26,6 +26,12 @@ export async function mailboxLimit(user: Pick<PlanUser, "plan">, account: EmailA
   return effectiveDailyLimit({ planLimit: PLAN_LIMITS[user.plan].dailySends, accountLimit: account.dailyLimit, warmupEnabled: account.warmupEnabled, warmupStartedAt: account.warmupStartedAt, sendingDays: days, healthScore: account.healthScore, now });
 }
 
+/** What may leave in 24 hours from these mailboxes together. */
+export async function sendLimit(user: Pick<PlanUser, "plan">, accounts: EmailAccount[], now = new Date()): Promise<number> {
+  const each = await Promise.all(accounts.map((a) => mailboxLimit(user, a, now)));
+  return Math.min(each.reduce((a, b) => a + b, 0), PLAN_LIMITS[user.plan].dailySends);
+}
+
 /** Cold emails and follow-ups that left this mailbox in the last 24 hours. The user's own answers don't count. */
 export async function sentLastDay(account: EmailAccount, now = new Date()): Promise<number> {
   const m = schema.messages;

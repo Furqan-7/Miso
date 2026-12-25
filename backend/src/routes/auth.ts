@@ -1,9 +1,10 @@
 import { eq } from "drizzle-orm";
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { config } from "../config";
+import { config, isLocal } from "../config";
 import { db, schema } from "db";
 import { clearSessionCookie, clearShortCookie, hashPassword, me, requireAuth, setSessionCookie, setShortCookie, signSession, verifyPassword, type SessionUser } from "../lib/auth";
+import { laptopOnly, onlineOnly } from "../lib/edition";
 import { HttpError } from "../lib/errors";
 import { logger } from "../lib/logger";
 import { limit, rateLimit } from "../lib/rateLimit";
@@ -28,6 +29,7 @@ import {
   verifyAddress,
   type SignedIn,
 } from "../services/accounts";
+import { openWith } from "../services/owner";
 
 export const authRouter = Router();
 
@@ -46,6 +48,8 @@ const perAccount = [
   rateLimit({ name: "login-any", windowMs: QUARTER, max: cap(60), key: emailOf }),
 ];
 
+// On a laptop there is one person and nothing to sign in to
+authRouter.use(["/providers", "/signup", "/login", "/logout", "/logout-everywhere", "/forgot", "/reset", "/verify", "/password", "/two-step", "/google"], onlineOnly);
 authRouter.use(["/signup", "/login"], perAccount);
 
 const Email = z.string().trim().toLowerCase().max(200).pipe(z.email());
@@ -88,6 +92,12 @@ authRouter.post("/two-step", perAddress, async (req, res) => {
   res.json({ user: publicUser(user) });
 });
 
+/** The link behind Miso's icon on a laptop. */
+authRouter.post("/open", laptopOnly, perAddress, async (req, res) => {
+  await enter(res, await openWith(z.object({ code: Token }).parse(req.body).code));
+  res.json({ ok: true });
+});
+
 authRouter.post("/logout", (_req, res) => {
   clearSessionCookie(res);
   res.json({ ok: true });
@@ -105,7 +115,7 @@ authRouter.get("/me", requireAuth, async (req, res) => {
   const [org] = user.orgId ? await db.select().from(schema.organizations).where(eq(schema.organizations.id, user.orgId)) : [];
   // The invite code opens the college plan, so only the organization's admins see it
   const shown = org && { ...org, inviteCode: user.orgRole === "admin" ? org.inviteCode : null, requestedByUserId: undefined };
-  res.json({ user: publicUser(user), profile, org: shown ?? null });
+  res.json({ user: publicUser(user), profile, org: shown ?? null, local: isLocal() });
 });
 
 // ---------------------------------------------------------------- Email and password

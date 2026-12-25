@@ -1,6 +1,7 @@
 export interface OutreachRecord {
   sentAt: Date;
-  opened: boolean;
+  /** Null: nobody can tell, because the email carries no picture that reports it. */
+  opened: boolean | null;
   replied: boolean;
   positive: boolean; // interested / asked for resume / referral
   bounced: boolean;
@@ -106,9 +107,10 @@ export function computeInsights(records: OutreachRecord[], minSample = 8): Insig
   if (sent >= 20 && bounced / sent > 0.05) {
     out.push({ kind: "warning", text: `Bounce rate is ${pct(bounced / sent)}. Verify addresses before sending to protect your inbox.`, confidence: "high" });
   }
-  const opens = records.filter((r) => r.opened).length;
-  if (sent >= 30 && opens / sent < 0.2) {
-    out.push({ kind: "warning", text: `Only ${pct(opens / sent)} of emails are opened. Check deliverability (SPF/DKIM/DMARC) and try shorter, more specific subjects.`, confidence: "medium" });
+  const known = records.filter((r) => r.opened !== null);
+  const opens = known.filter((r) => r.opened).length;
+  if (known.length >= 30 && opens / known.length < 0.2) {
+    out.push({ kind: "warning", text: `Only ${pct(opens / known.length)} of emails are opened. Check deliverability (SPF/DKIM/DMARC) and try shorter, more specific subjects.`, confidence: "medium" });
   }
 
   // Best hour

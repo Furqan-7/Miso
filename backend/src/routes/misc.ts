@@ -8,7 +8,7 @@ import { db, schema } from "db";
 import { badRequest, forbidden } from "../lib/errors";
 import { aiAdvice, analyticsOverview, weeklyReport } from "../services/analytics";
 import { isPushService } from "../services/notify";
-import { usageSummary } from "../services/usage";
+import { backToTrial, usageSummary } from "../services/usage";
 
 // ---------------------------------------------------------------- analytics
 export const analyticsRouter = Router();
@@ -66,7 +66,7 @@ notificationsRouter.put("/prefs", async (req, res) => {
 export const billingRouter = Router();
 billingRouter.get("/", async (req, res) => {
   const user = me(req);
-  res.json({ plan: user.plan, plans: PLANS.map((p) => ({ id: p, ...PLAN_LIMITS[p] })), usage: await usageSummary(user) });
+  res.json({ plan: user.plan, plans: PLANS.filter((p) => p !== "local").map((p) => ({ id: p, ...PLAN_LIMITS[p] })), usage: await usageSummary(user) });
 });
 /**
  * Plan switch. In production, wire this to Stripe Checkout + webhooks; here it flips the plan directly
@@ -74,9 +74,10 @@ billingRouter.get("/", async (req, res) => {
  */
 billingRouter.post("/plan", async (req, res) => {
   const user = me(req);
-  const { plan } = z.object({ plan: z.enum(["free", "pro"]) }).parse(req.body);
+  const { plan } = z.object({ plan: z.enum(["trial", "pro"]) }).parse(req.body);
   if (config.NODE_ENV === "production") throw forbidden("Plan changes go through checkout in production");
   if (user.plan === "college") throw badRequest("Your plan is managed by your college");
-  await db.update(schema.users).set({ plan }).where(eq(schema.users.id, user.id));
+  if (plan === "trial" && user.plan !== "trial") await backToTrial(user.id);
+  if (plan === "pro") await db.update(schema.users).set({ plan }).where(eq(schema.users.id, user.id));
   res.json({ plan });
 });

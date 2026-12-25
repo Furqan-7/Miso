@@ -1,7 +1,7 @@
 import { promises as dns } from "node:dns";
 import net from "node:net";
 import { isValidEmailAddress } from "shared";
-import { config } from "../config";
+import { config, isLocal } from "../config";
 import { isPrivateAddress, publicLookup, sleep } from "../lib/http";
 
 export type VerifyStatus = "valid" | "invalid" | "risky" | "catch_all" | "unknown";
@@ -14,6 +14,8 @@ export interface VerifyResult {
   mx?: string;
   smtpCode?: number;
   reason: string;
+  /** This computer can't ask any mail server: its internet connection doesn't let it. */
+  blocked?: boolean;
 }
 
 const DISPOSABLE = new Set(["mailinator.com", "guerrillamail.com", "10minutemail.com", "tempmail.com", "yopmail.com", "trashmail.com", "sharklasers.com", "getnada.com", "maildrop.cc"]);
@@ -29,7 +31,10 @@ export type MailHosts = { state: "ok"; hosts: string[] } | { state: "none" | "un
 
 const HOUR = 3_600_000;
 const cache = new Map<string, { until: number; value: MailHosts }>();
-export const forgetMailHosts = () => cache.clear();
+export const forgetMailHosts = () => {
+  cache.clear();
+  shutUntil = 0;
+};
 
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? "";
 /** ENODATA = the domain exists without such a record. ENOTFOUND = no such domain. Anything else is a hiccup. */
@@ -79,16 +84,18 @@ export interface ProbeResult {
   codes: number[];
   texts: string[];
   error?: string;
+  /** False = there never was a connection. */
+  reached: boolean;
 }
 
 /**
  * Minimal SMTP conversation: EHLO, MAIL FROM, RCPT TO, QUIT. Never sends DATA, so no email is delivered.
- * Many cloud hosts block outbound port 25; in that case we report "unknown" rather than guessing.
+ * Many cloud hosts and home connections block outbound port 25; in that case we report "unknown" rather than guessing.
  */
 export function smtpProbe(mxHost: string, rcpts: string[], timeoutMs = 10_000, port = 25): Promise<ProbeResult> {
   return new Promise((resolve) => {
     // The host comes from a stranger's DNS: it may not point back into our own network
-    if (net.isIP(mxHost) && isPrivateAddress(mxHost)) return resolve({ codes: [], texts: [], error: "blocked address" });
+    if (net.isIP(mxHost) && isPrivateAddress(mxHost)) return resolve({ codes: [], texts: [], error: "blocked address", reached: true });
     const socket = net.createConnection({ host: mxHost, port, lookup: publicLookup });
     const codes: number[] = [];
     const texts: string[] = [];
@@ -96,12 +103,14 @@ export function smtpProbe(mxHost: string, rcpts: string[], timeoutMs = 10_000, p
     let step = -1;
     let buffer = "";
     let finished = false;
+    let reached = false;
+    socket.on("connect", () => (reached = true));
     const done = (error?: string) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
       socket.destroy();
-      resolve({ codes, texts, ...(error && codes.length < rcpts.length ? { error } : {}) });
+      resolve({ codes, texts, reached, ...(error && codes.length < rcpts.length ? { error } : {}) });
     };
     // Covers the whole conversation, so a server that drips one byte a minute can't hold us
     const timer = setTimeout(() => done("timeout"), timeoutMs * 2);
@@ -130,6 +139,34 @@ export function smtpProbe(mxHost: string, rcpts: string[], timeoutMs = 10_000, p
   });
 }
 
+/** Mail servers that are never down at the same time. When none of them answers, it's our connection. */
+const ALWAYS_THERE = ["gmail-smtp-in.l.google.com", "outlook-com.olc.protection.outlook.com"];
+const answers = (host: string) =>
+  new Promise<void>((resolve, reject) => {
+    const socket = net.createConnection({ host, port: 25, timeout: 6000 });
+    socket.on("connect", () => {
+      socket.destroy();
+      resolve();
+    });
+    socket.on("timeout", () => socket.destroy(new Error("no answer")));
+    socket.on("error", reject);
+  });
+let shutUntil = 0;
+let asking: Promise<boolean> | null = null;
+/** Can this computer reach no mail server at all? A yes is kept for an hour, so nobody waits for a timeout per address. */
+function shutOff(): Promise<boolean> {
+  asking ??= Promise.any(ALWAYS_THERE.map(answers))
+    .then(
+      () => false,
+      () => {
+        shutUntil = Date.now() + HOUR;
+        return true;
+      },
+    )
+    .finally(() => (asking = null));
+  return asking;
+}
+
 const randomLocal = () => `zz-noexist-${Math.random().toString(36).slice(2, 10)}`;
 /** The server objects to us (our address, our network), not to the mailbox we asked about. */
 const REFUSES_US = /\b5\.7\.\d+|spamhaus|blacklist|blocklist|block list|\bblocked\b|reputation|policy|denied|not (?:permitted|allowed|authori[sz]ed)|authenticat|\brelay|reverse dns|\bptr\b|\bspf\b|dynamic ip/i;
@@ -148,10 +185,13 @@ export async function verifyEmail(email: string, opts: { smtp?: boolean } = {}):
   const unsure = (reason: string, smtpCode?: number): VerifyResult => ({ ...base, status: roleBased ? "risky" : "unknown", reason, ...(smtpCode ? { smtpCode } : {}) });
   if (opts.smtp === false || !config.SMTP_VERIFY_ENABLED || FREE_PROVIDERS.has(domain)) return unsure(FREE_PROVIDERS.has(domain) ? "Free provider; mailbox checks are blocked" : "Domain receives email; mailbox check skipped");
 
+  const cantAsk = (): VerifyResult => ({ ...unsure(`${isLocal() ? "Your internet connection doesn't let Miso" : "Miso's server can't"} ask other mail servers, so this address couldn't be checked`), blocked: true });
+  if (shutUntil > Date.now()) return cantAsk();
   // Probe the real address and a random one to detect catch-all domains.
   const rcpts = [lower, `${randomLocal()}@${domain}`];
   let probe = await smtpProbe(mail.hosts[0], rcpts);
   if (!probe.codes.length && mail.hosts[1]) probe = await smtpProbe(mail.hosts[1], rcpts);
+  if (!probe.reached && (await shutOff())) return cantAsk();
   if (probe.codes.length < 2) return unsure(`Their mail server didn't let us check (${probe.error ?? "no response"})`);
   const [real, fake] = probe.codes;
   const text = probe.texts[0];

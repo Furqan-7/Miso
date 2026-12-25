@@ -11,6 +11,7 @@ import { visibleContact } from "../services/contacts";
 import { writeNow } from "../services/followups";
 import { autopilotOf, earlierEmails, factsFor, runGate } from "../services/gate";
 import { sendingSwitch } from "../services/platform";
+import { attachedPage } from "../services/proof";
 import { approveAll, approveMessage, cancelMessage, draftEmail, editMessage, ownAccount, ownMessage, regenerateMessage, setPaused, undoApproval, UNDO_MS, type ConfirmCode } from "../services/sequencer";
 import { generateCoverLetter, generateEmail, generateLinkedIn, loadEmailContext } from "../services/writer";
 
@@ -63,11 +64,12 @@ outreachRouter.get("/messages/:id", async (req, res) => {
   const facts = open ? await factsFor(m) : null;
   const gate = facts ? await runGate(m, { approvedBy: m.approvedBy ?? "user", facts }) : null;
   const earlier = (await earlierEmails(m)).map((e) => ({ id: e.id, subject: e.subject, body: e.body, sentAt: e.sentAt, step: e.step, kind: e.kind }));
-  res.json({ message: { ...m, evidence: facts?.evidence ?? m.evidence }, contact: contact ?? null, company: company ?? null, job: job ?? null, mailbox: mailbox ?? null, earlier, checks: gate?.checks ?? m.checks, issues: gate?.issues ?? [] });
+  const page = await attachedPage(m);
+  res.json({ message: { ...m, evidence: facts?.evidence ?? m.evidence }, page: page && { id: page.id, headline: page.content.headline }, contact: contact ?? null, company: company ?? null, job: job ?? null, mailbox: mailbox ?? null, earlier, checks: gate?.checks ?? m.checks, issues: gate?.issues ?? [] });
 });
 
 outreachRouter.patch("/messages/:id", async (req, res) => {
-  const body = z.object({ subject: z.string().trim().min(1).max(300).optional(), body: z.string().trim().min(1).max(20_000).optional() }).parse(req.body);
+  const body = z.object({ subject: z.string().trim().min(1).max(300).optional(), body: z.string().trim().min(1).max(20_000).optional(), attachProof: z.literal(false).optional() }).parse(req.body);
   res.json(withSpam(await editMessage(me(req), req.params.id, body)));
 });
 

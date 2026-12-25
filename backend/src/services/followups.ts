@@ -1,4 +1,3 @@
-import type { Plan } from "shared";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
 import { actingFor } from "../lib/actor";
@@ -28,7 +27,8 @@ const current = async (id: string) => (await db.select().from(schema.messages).w
 
 /**
  * Write a planned follow-up now that its day is close: look for an answer first, then write it with the
- * earlier emails in hand. It doesn't use up the user's AI drafts, so it can't silently go missing.
+ * earlier emails in hand. When the plan's AI emails are used up it comes from a template, so it can't
+ * silently go missing.
  */
 async function writeFollowup(m: Message, now: Date, opts: { look: boolean }): Promise<Message | null> {
   // Can't reach the mailbox? Write it anyway: nothing leaves without looking again
@@ -40,7 +40,7 @@ async function writeFollowup(m: Message, now: Date, opts: { look: boolean }): Pr
     return null;
   }
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, m.userId));
-  const gen = await generateEmail({ id: user.id, plan: user.plan as Plan }, await contextOf(m), { countQuota: false });
+  const gen = await generateEmail(user, await contextOf(m), { orTemplate: true });
   const [u] = await db
     .update(schema.messages)
     .set({

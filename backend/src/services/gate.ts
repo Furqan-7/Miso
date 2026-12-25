@@ -20,6 +20,7 @@ import { db, schema } from "db";
 import type { HoldReason } from "db/schema";
 import { badRequest } from "../lib/errors";
 import type { Conn } from "./applications";
+import { attachedPage } from "./proof";
 import { suppression } from "./suppression";
 import { allowedLinks, badMoment, type LoadedContext, loadEmailContext } from "./writer";
 
@@ -209,6 +210,7 @@ export async function gateInput(msg: Message, opts: GateOptions): Promise<GateIn
     troublingNews: company ? badMoment(company, now) : null,
     evidence: news.length ? news : facts.evidence,
     allowedLinks: facts.links,
+    attached: msg.attachResume || (await attachedPage(msg, q)) !== null,
     optedOut: (await suppression(msg.userId, to, q))?.message ?? null,
     replied: reply ? false : await answeredSince(msg, q),
     lastFirstEmailAt: earlier?.at ?? null,

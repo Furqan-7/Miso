@@ -1,6 +1,7 @@
 import { localParts, pickTimezone } from "shared";
 import { and, eq, gte, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
+import { isLocal } from "./config";
 import { recheckStaleJobs } from "./ingest/jobCheck";
 import { mapLimit } from "./lib/async";
 import { logger } from "./lib/logger";
@@ -28,7 +29,8 @@ export const tasks = {
   },
   /** Look for replies ourselves, so nothing depends on push notices from Google or Microsoft. */
   async sync() {
-    const r = await syncAll();
+    // On a laptop nobody can tell us about new mail, so it looks more often
+    const r = await syncAll(new Date(), isLocal() ? 4 : 55);
     if (r.failed) logger.warn("some mailboxes could not be read", { ...r });
     return r;
   },
@@ -46,6 +48,7 @@ export const tasks = {
   async discovery() {
     const r = await searchEverywhere();
     logger.info("discovery", { inserted: r.ingest.inserted, merged: r.ingest.merged, closed: r.closed, funding: r.funding });
+    if (r.failed.length && r.failed.length === Object.keys(r.report).length) throw new Error("No job source answered");
     return { ...r.ingest, note: r.failed.length ? `No answer from ${r.failed.join(", ")}` : undefined };
   },
   /** Is every job somebody cares about still open? */
@@ -91,7 +94,7 @@ export const tasks = {
     await mapLimit(accounts, 5, (a) => recomputeHealth(a.id).catch((e) => logger.warn("health check failed", { account: a.id, error: String(e) })));
     return { accounts: accounts.length };
   },
-  /** Morning digest: "N new matches for you today", at eight o'clock where the user lives. */
+  /** Morning digest: "N new matches for you today", at eight o'clock where the user lives. A laptop asks once a day, whenever it's open. */
   async dailyDigest(now = new Date()) {
     const rows = await db
       .select({ userId: schema.jobMatches.userId, tz: schema.profiles.timezone, n: sql<number>`count(*)::int`, best: sql<number>`max(${schema.jobMatches.score})::int` })
@@ -109,9 +112,9 @@ export const tasks = {
         ),
       )
       .groupBy(schema.jobMatches.userId, schema.profiles.timezone);
-    const due = rows.filter((r) => localParts(pickTimezone(r.tz) ?? "Asia/Kolkata", now).hour === 8);
+    const due = rows.filter((r) => isLocal() || localParts(pickTimezone(r.tz) ?? "Asia/Kolkata", now).hour === 8);
     for (const r of due) {
-      await notifyOnce(r.userId, { type: "daily_digest", title: `${r.n} new job match${r.n > 1 ? "es" : ""} today`, body: `Best match scores ${r.best}/100. Open your feed to review and reach out.`, link: "/dashboard" }, 20);
+      await notifyOnce(r.userId, { type: "daily_digest", title: `${r.n} new job match${r.n > 1 ? "es" : ""} today`, body: `Best match scores ${r.best}/100. Open your feed to review and reach out.`, link: "/dashboard" }, isLocal() ? 6 : 20, !isLocal());
     }
     return { users: due.length };
   },

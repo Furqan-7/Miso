@@ -3,10 +3,12 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, sql } from "
 import { Router } from "express";
 import { z } from "zod";
 import { db, schema } from "db";
+import { isLocal } from "../config";
 import { me } from "../lib/auth";
+import { wasOnline } from "../lib/online";
 import { outreachRecords } from "../services/analytics";
 import { OUT, outAt } from "../services/gate";
-import { mailboxLimit } from "../services/mailboxes";
+import { sendLimit } from "../services/mailboxes";
 
 export const dashboardRouter = Router();
 
@@ -21,6 +23,8 @@ function startOfWeek(tz: string, now = new Date()) {
 
 /** Emails that used the day's limit: everything that left in the last 24 hours, except the user's own answers. */
 const usedToday = (userId: string, now = new Date()) => and(eq(schema.messages.userId, userId), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, [...OUT]), gt(outAt, new Date(now.getTime() - DAY)));
+
+const activeMailboxes = (userId: string) => db.select().from(schema.emailAccounts).where(and(eq(schema.emailAccounts.userId, userId), eq(schema.emailAccounts.status, "active")));
 
 async function count(q: Promise<{ n: number }[]>) {
   const [r] = await q;
@@ -40,15 +44,17 @@ dashboardRouter.get("/nav-counts", async (req, res) => {
   );
   const stageRows = await db.select({ stage: schema.applications.stage, n: sql<number>`count(*)::int` }).from(schema.applications).where(eq(schema.applications.userId, user.id)).groupBy(schema.applications.stage);
   const sentToday = await count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(usedToday(user.id)));
-  const mailboxes = await count(db.select({ n: sql<number>`count(*)::int` }).from(schema.emailAccounts).where(and(eq(schema.emailAccounts.userId, user.id), eq(schema.emailAccounts.status, "active"))));
+  const mailboxes = await activeMailboxes(user.id);
   res.json({
     pendingApproval: waiting.find((w) => w.status === "pending_approval")?.n ?? 0,
     held: waiting.find((w) => w.status === "held")?.n ?? 0,
     unhandledReplies,
     stages: Object.fromEntries(STAGES.map((s) => [s, stageRows.find((r) => r.stage === s)?.n ?? 0])),
     sentToday,
-    dailySendLimit: PLAN_LIMITS[user.plan].dailySends,
-    mailboxes,
+    dailySendLimit: mailboxes.length ? await sendLimit(user, mailboxes) : PLAN_LIMITS[user.plan].dailySends,
+    mailboxes: mailboxes.length,
+    /** A laptop without internet: everything that has to leave waits. */
+    offline: isLocal() && wasOnline() === false,
   });
 });
 
@@ -100,9 +106,8 @@ dashboardRouter.get("/dashboard", async (req, res) => {
   const active = apps.filter((a) => a.stage !== "rejected" && a.stage !== "offer").length;
 
   // ---- sending capacity today (same limit the sender enforces)
-  const accounts = await db.select().from(schema.emailAccounts).where(and(eq(schema.emailAccounts.userId, user.id), eq(schema.emailAccounts.status, "active")));
-  const limits = await Promise.all(accounts.map((a) => mailboxLimit(user, a, now)));
-  const cappedLimit = Math.min(limits.reduce((a, b) => a + b, 0), PLAN_LIMITS[user.plan].dailySends);
+  const accounts = await activeMailboxes(user.id);
+  const cappedLimit = await sendLimit(user, accounts, now);
   const [{ n: sentToday, first }] = await db.select({ n: sql<number>`count(*)::int`, first: sql<Date | null>`min(${outAt})`.mapWith(schema.messages.sentAt) }).from(schema.messages).where(usedToday(user.id, now));
   const scheduledToday = await count(
     db

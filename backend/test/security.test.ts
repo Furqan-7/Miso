@@ -541,6 +541,7 @@ describe("nobody gets at somebody else's things", () => {
     "DELETE /mailboxes/suppressions/:id": { of: ["suppression"] },
     "PATCH /network/intros/:id": { of: ["intro"], body: { status: "agreed" } },
     "DELETE /network/intros/:id": { of: ["intro"] },
+    "GET /proof/:id/page.pdf": { of: ["proof"] },
     "PATCH /proof/:id": { of: ["proof"], body: { published: true } },
     "DELETE /proof/:id": { of: ["proof"] },
   };
@@ -642,10 +643,10 @@ describe("colleges", () => {
     const teacher = await newUser(app, { name: "Teacher" });
     const { org, pending } = await live(async () => (await teacher.agent.post("/api/org").send({ name: "Made-up College", seats: 5000 }).expect(201)).body);
     expect(pending).toBe(true);
-    expect((await userRow(teacher.id)).plan).toBe("free");
+    expect((await userRow(teacher.id)).plan).toBe("trial");
     const student = await newUser(app);
     expect((await student.agent.post("/api/org/join").send({ inviteCode: org.inviteCode })).body.pending).toBe(true);
-    expect((await userRow(student.id)).plan).toBe("free");
+    expect((await userRow(student.id)).plan).toBe("trial");
     // Not by asking nicely
     for (const who of [teacher, student]) {
       expect((await who.agent.post(`/api/admin/orgs/${org.id}/approve`)).status).toBe(404);
@@ -789,9 +790,9 @@ describe("the daily AI budget", () => {
     await db.update(schema.aiUsage).set({ costMicros: 0 });
     c.AI_DAILY_BUDGET_USD = 1;
     try {
-      const use = (input: number, output: number) => actingFor(u.id, () => recordAiUse({ input_tokens: input, output_tokens: output } as never));
+      const use = (input: number, output: number) => actingFor(u.id, () => recordAiUse({ input, output }, { provider: "claude", model: "claude-opus-5-5" }));
       await use(3, 7); // 152 millionths of a dollar: small calls add up as well
-      expect(await aiSpentToday()).toBeCloseTo((3 * config.AI_PRICE_INPUT + 7 * config.AI_PRICE_OUTPUT) / 1e6, 9);
+      expect(await aiSpentToday()).toBeCloseTo((3 * 4 + 7 * 20) / 1e6, 9);
       expect(await withinAiBudget()).toBe(true);
       await use(100_000, 25_000);
       const [row] = await db.select().from(schema.aiUsage).where(eq(schema.aiUsage.scope, u.id));

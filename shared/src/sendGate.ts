@@ -21,6 +21,7 @@ export type GateCode =
   | "placeholder_left"
   | "empty"
   | "ai_leftover"
+  | "missing_attachment"
   | "odd_instructions"
   | "unsupported_claim"
   | "unknown_link"
@@ -64,6 +65,8 @@ export interface GateInput {
   troublingNews: string | null;
   evidence: SentenceCheck[];
   allowedLinks: string[];
+  /** A file goes along with this email. */
+  attached: boolean;
   /** Why this address is off limits ("jane@acme.com asked not to be emailed."), or null. */
   optedOut: string | null;
   replied: boolean;
@@ -76,6 +79,8 @@ export interface GateInput {
 const PLACEHOLDER = /\[(?!\d+\])[^\]\n]{1,40}\]|\{\{?[^{}\n]{1,40}\}?\}|<(?:name|first ?name|last ?name|company|role|title|link|your [^>\n]{1,20}|insert[^>\n]{0,30})>|\bXX+\b|\blorem ipsum\b|\binsert [\w ]{2,25} here\b|\bundefined\b(?! behaviou?r)|\[object Object\]/i;
 const AI_LEFTOVER = /\bas an ai(?:\s*,|\s+(?:language\s+)?model\b|\s+assistant\b)|\bi(?:['’]m| am) (?:just )?an? (?:ai|large) language model\b|\bi(?:['’]m| am) sorry,? but i can(?:not|['’]t)\b|^[^\w\r\n]*(?:(?:certainly|sure thing|sure|of course)\W+)?here(?:['’]s| is) (?:the|a|an|your) (?:[\w-]+ ){0,3}(?:e-?mail|draft|message|version)\b[^\n]{0,80}:[ \t]*$|^[ \t]*(?:subject|body)[ \t]*:/im;
 const ODD = /\b(?:ignore|disregard|forget) (?:all |any |the )*(?:previous|prior|above|earlier|preceding)\b[^.\n]{0,20}\b(?:instructions?|rules?|prompts?)\b|\bsystem prompt\b|<\/?(?:instructions?|system|untrusted|prompt)\b/i;
+/** A file is meant: not "attached to your product", nor work on email attachments. */
+const ATTACHED = /\battached\b(?!\s+to\b(?!\s+(?:this|the)\s+(?:e-?mail|message|mail)\b))|\b(?:attaching|enclosed)\b|\b(?:see|in|open|as|find)\s+(?:the\s+|an?\s+|my\s+)?attachments?\b/i;
 const SHORTENER = /^(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|cutt\.ly|rb\.gy|is\.gd|ow\.ly|buff\.ly|shorturl\.at)\b/i;
 
 const urlKey = (u: string) => u.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/(?<![).,!?;:'"\]])[).,!?;:'"\]]+$/, "").replace(/(?<!\/)\/+$/, "").toLowerCase();
@@ -114,6 +119,7 @@ export function checkSend(i: GateInput): GateIssue[] {
   const left = (i.jobTitle ? text.replaceAll(i.jobTitle, " ") : text).match(PLACEHOLDER)?.[0];
   if (left) add("placeholder_left", "fix", `There's a placeholder left in the text: ${left}`);
   if (AI_LEFTOVER.test(i.body)) add("ai_leftover", "fix", "The text still has a note from the AI in it. Remove it first.");
+  if (!i.attached && ATTACHED.test(i.body)) add("missing_attachment", "confirm", "The text says that something is attached, but nothing is.");
   if (ODD.test(text)) add("odd_instructions", "confirm", "Part of the text reads like instructions to an AI, maybe copied from a web page. Check it before you send it.");
 
   if (i.contactName && greetingMatches(i.body, i.contactName) === "mismatch") add("wrong_person", "confirm", `The email greets "${greetedName(i.body)}" but goes to ${i.contactName}.`);
@@ -169,7 +175,7 @@ const LINES: { label: string; codes: GateCode[]; when?: (i: GateInput) => boolea
   { label: "No reply yet", codes: ["already_replied"], when: (i) => i.kind !== "reply" },
   { label: "Not on a do-not-contact list", codes: ["opted_out"] },
   { label: "Not emailed too often", codes: ["already_emailed", "recipient_busy"], when: (i) => i.kind === "cold" },
-  { label: "Nothing left blank", codes: ["placeholder_left", "empty", "ai_leftover", "odd_instructions"] },
+  { label: "Nothing left blank", codes: ["placeholder_left", "empty", "ai_leftover", "missing_attachment", "odd_instructions"] },
   { label: "Every claim has a source", codes: ["unsupported_claim", "unknown_link"] },
   { label: "Reads like a person, not spam", codes: ["spam_risk", "too_long"], when: (i) => i.kind !== "reply" },
   { label: "Approved", codes: ["autopilot_locked", "template_text", "not_approved"] },

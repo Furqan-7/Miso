@@ -3,7 +3,7 @@ import { pickTimezone, singleLine } from "shared";
 import { and, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { decodeJwt } from "jose";
 import { renderSVG } from "uqr";
-import { config, isExtensionId } from "../config";
+import { config, isExtensionId, isLocal } from "../config";
 import { db, schema } from "db";
 import { hashPassword, isAdmin, type SessionUser, signSession, verifyPassword } from "../lib/auth";
 import { decrypt, derive, encrypt, fingerprint, randomToken, safeEqual } from "../lib/crypto";
@@ -14,6 +14,7 @@ import { deleteResume } from "../lib/storage";
 import { matchCode, newBackupCodes, newSecret, otpauthUrl } from "../lib/totp";
 import type { Conn } from "./applications";
 import { postForm, revokeAccess } from "./mail/providers";
+import { forgetSettings } from "./platform";
 import { sendSystemMail } from "./systemMail";
 
 const { users, profiles, authTokens, organizations, oauthStates } = schema;
@@ -34,17 +35,17 @@ export function publicUser(u: SessionUser) {
 
 // ---------------------------------------------------------------- One-time links and codes
 type TokenKind = (typeof authTokens.$inferSelect)["kind"];
-const MINUTES: Record<TokenKind, number> = { password_reset: 60, verify_email: 3 * 24 * 60, extension: 2, two_step: 10 };
+const MINUTES: Record<TokenKind, number> = { password_reset: 60, verify_email: 3 * 24 * 60, extension: 2, two_step: 10, open: 2 };
 
-async function issueToken(userId: string, kind: TokenKind, bind = ""): Promise<string> {
+export async function issueToken(userId: string, kind: TokenKind, bind = "", minutes = MINUTES[kind]): Promise<string> {
   const token = randomToken(32);
-  await db.insert(authTokens).values({ userId, kind, tokenHash: fingerprint(token + bind), expiresAt: new Date(Date.now() + MINUTES[kind] * 60_000) });
+  await db.insert(authTokens).values({ userId, kind, tokenHash: fingerprint(token + bind), expiresAt: new Date(Date.now() + minutes * 60_000) });
   return token;
 }
 const live = (kind: TokenKind, token: string) => and(eq(authTokens.tokenHash, fingerprint(token)), eq(authTokens.kind, kind), isNull(authTokens.usedAt), gt(authTokens.expiresAt, new Date()));
 
 /** Uses it up. Null when it's wrong, old or was used before. */
-async function takeToken(kind: TokenKind, token: string): Promise<SessionUser | null> {
+export async function takeToken(kind: TokenKind, token: string): Promise<SessionUser | null> {
   const [t] = await db.update(authTokens).set({ usedAt: new Date() }).where(live(kind, token)).returning({ userId: authTokens.userId });
   return t ? ((await db.select().from(users).where(eq(users.id, t.userId)))[0] ?? null) : null;
 }
@@ -93,7 +94,7 @@ export async function createAccount(input: NewAccount, tries = 3): Promise<Sessi
           passwordHash: input.passwordHash,
           publicSlug,
           // An organization nobody has checked yet doesn't unlock the college plan
-          ...(org ? { orgId: org.id, orgRole: "member" as const, plan: org.approvedAt ? ("college" as const) : ("free" as const) } : {}),
+          ...(org ? { orgId: org.id, orgRole: "member" as const, plan: org.approvedAt ? ("college" as const) : ("trial" as const) } : {}),
           ...(input.googleSub ? { googleSub: input.googleSub, emailVerifiedAt: new Date() } : {}),
         })
         .returning();
@@ -351,6 +352,7 @@ export async function deleteAccount(user: SessionUser) {
     if (!shared) await revokeAccess(a);
   }
   await deleteResume(user.id);
+  if (isLocal()) await forgetSettings("ai"); // the keys here are theirs too
   await db.transaction(async (tx) => {
     await tx.delete(suppressions).where(and(eq(suppressions.userId, user.id), eq(suppressions.scope, "user")));
     await tx.delete(schema.aiUsage).where(eq(schema.aiUsage.scope, user.id));
