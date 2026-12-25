@@ -104,7 +104,8 @@ describe("upgrading a database with data in it", () => {
     expect(Object.fromEntries(listed.map((m) => [m.user_id, m.status]))).toEqual({ [user.id]: "new", [other.id]: "dismissed" });
     expect(await one("select * from jobs where id=$1", [orphan.id])).toMatchObject({ added_by_user_id: null, closed_at: expect.any(Date) });
     // The newest of them that's open is the posting, the others are closed
-    const now = await Promise.all(titles.map((t) => one("select external_id, closed_at is null as open from jobs where id=$1", [t.id])));
+    const now: unknown[] = [];
+    for (const t of titles) now.push(await one("select external_id, closed_at is null as open from jobs where id=$1", [t.id]));
     expect(now).toEqual([{ external_id: null, open: false }, { external_id: "gh:acme:7", open: true }, { external_id: null, open: false }]);
     expect((await one("select approved_at from organizations where id=$1", [org.id])).approved_at).not.toBeNull();
     expect((await all("select email, scope from suppressions order by email")).map((s) => `${s.email}:${s.scope}`)).toEqual(["bad@acme.io:user", "stop@acme.io:platform"]);
