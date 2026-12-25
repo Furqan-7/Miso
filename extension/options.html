@@ -2,15 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Miso settings</title>
+    <title>Miso extension settings</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
-  <body style="width:auto;max-width:28rem;margin:2rem auto">
+  <body style="width: auto; max-width: 30rem; margin: 3rem auto">
     <main>
-      <h1 style="font-size:16px;margin:0">Miso extension settings</h1>
-      <label>Miso app address <input id="webUrl" placeholder="http://localhost:3000" /></label>
-      <p class="muted">The extension signs in and calls the API through this address (it proxies /backend to the API).</p>
-      <div class="row"><button id="save">Save</button><span id="saved" class="muted"></span></div>
+      <h1>Miso extension settings</h1>
+      <form id="form" class="card">
+        <label>Address of the Miso website <input id="webUrl" type="url" required autocomplete="off" spellcheck="false" /></label>
+        <p class="muted">Change this only if you run Miso yourself. You sign in again afterwards.</p>
+        <div class="row"><button class="main">Save</button><span id="saved" class="muted" role="status"></span></div>
+      </form>
     </main>
     <script type="module" src="options.js"></script>
   </body>

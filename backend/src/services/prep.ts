@@ -1,11 +1,14 @@
-import { extractSkills, rankProjects } from "shared";
+import { extractSkills, newsIsAbout, rankProjects } from "shared";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { aiStructured } from "../lib/llm";
 import { db, schema } from "db";
 import type { PrepPackContent } from "db/schema";
-import { notFound } from "../lib/errors";
+import { HttpError, notFound } from "../lib/errors";
+import { logger } from "../lib/logger";
+import { untrusted, UNTRUSTED_RULE } from "../lib/untrusted";
 import { researchCompany } from "./research";
+import { spendQuota, type PlanUser } from "./usage";
 
 const PrepSchema = z.object({
   companyBrief: z.string(),
@@ -32,12 +35,13 @@ export function fallbackPrep(input: { company: typeof schema.companies.$inferSel
   const target = `${input.job?.title ?? ""} ${input.job?.description ?? ""} ${input.company.techStack.join(" ")}`;
   const skills = extractSkills(target).filter((s) => TECH_QUESTIONS[s]);
   const ranked = rankProjects(input.profile.projects, target).slice(0, 3);
+  const news = input.company.recentNews.find((n) => newsIsAbout(n.title, input.company));
   const technical = skills.slice(0, 4).flatMap((s) => TECH_QUESTIONS[s].map((q) => ({ question: q, why: `${s} appears in the role or their stack`, category: "technical" as const })));
   return {
     companyBrief: [
       input.company.product ? `${input.company.name}: ${input.company.product}` : input.company.description ?? input.company.name,
       input.company.techStack.length ? `Stack: ${input.company.techStack.slice(0, 8).join(", ")}` : "",
-      input.company.recentNews[0] ? `Recent: ${input.company.recentNews[0].title}` : "",
+      news ? `Recent: ${news.title}` : "",
     ]
       .filter(Boolean)
       .map((x) => x.replace(/[.\s]+$/, ""))
@@ -63,10 +67,24 @@ export function fallbackPrep(input: { company: typeof schema.companies.$inferSel
   };
 }
 
+/** Have a prep pack ready when an interview comes up. What the user asked for never fails because of it. */
+export async function ensurePrepPack(user: PlanUser, applicationId: string): Promise<boolean> {
+  try {
+    const [existing] = await db.select({ id: schema.prepPacks.id }).from(schema.prepPacks).where(eq(schema.prepPacks.applicationId, applicationId)).limit(1);
+    if (!existing) await buildPrepPack(user, applicationId);
+    return true;
+  } catch (e) {
+    if (!(e instanceof HttpError)) logger.warn("prep pack failed", { application: applicationId, error: String(e) });
+    return false;
+  }
+}
+
 /** Build (or rebuild) the interview prep pack for an application. */
-export async function buildPrepPack(userId: string, applicationId: string) {
+export async function buildPrepPack(user: PlanUser, applicationId: string) {
+  const userId = user.id;
   const [app] = await db.select().from(schema.applications).where(eq(schema.applications.id, applicationId));
   if (!app || app.userId !== userId) throw notFound("Application not found");
+  await spendQuota(user, "ai_actions");
   let [company] = await db.select().from(schema.companies).where(eq(schema.companies.id, app.companyId));
   if (!company.researchedAt) {
     try {
@@ -88,11 +106,12 @@ export async function buildPrepPack(userId: string, applicationId: string) {
 - yourStories: 3-4 STAR stories drawn ONLY from the candidate's real projects/experience.
 - questionsToAsk: 4-5 sharp questions for the interviewer.
 - negotiation: ${fresher ? "stipend negotiation tips for an intern/fresher" : "salary/CTC negotiation tips"}.
-- checklist: practical day-before items.`,
-    prompt: `<company>${JSON.stringify({ name: company.name, product: company.product, stack: company.techStack, news: company.recentNews.slice(0, 5), size: company.size, teamSize: company.teamSize })}</company>
-<job>${job ? JSON.stringify({ title: job.title, description: job.description.slice(0, 6000) }) : "General interview (no specific job)"}</job>
+- checklist: practical day-before items.
+${UNTRUSTED_RULE}`,
+    prompt: `${untrusted("company research", JSON.stringify({ name: company.name, product: company.product, stack: company.techStack, news: company.recentNews.filter((n) => newsIsAbout(n.title, company)).slice(0, 5), size: company.size, teamSize: company.teamSize }))}
+${job ? untrusted("job post", JSON.stringify({ title: job.title, description: job.description.slice(0, 6000) })) : "No specific job: a general interview."}
 <candidate>${JSON.stringify({ level: profile.experienceLevel, years: profile.yearsExperience, skills: profile.skills, projects: profile.projects, experience: profile.experience })}</candidate>
-<recent_emails>${replies.map((r) => r.body.slice(0, 1500)).join("\n---\n")}</recent_emails>`,
+${replies.length ? untrusted("their recent emails", replies.map((r) => r.body.slice(0, 1500)).join("\n---\n")) : ""}`,
     effort: "medium",
     fallback: () => fallbackPrep({ company, job, profile, fresher }),
   });

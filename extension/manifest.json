@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Miso",
-  "version": "0.1.0",
-  "description": "On any careers page or profile: find the right person's email and draft a personal message.",
+  "version": "0.2.0",
+  "description": "On a job page: fill in the application form, find who to email and draft a personal message.",
+  "minimum_chrome_version": "116",
   "action": {
     "default_popup": "popup.html",
     "default_title": "Miso",
@@ -11,15 +12,11 @@
       "32": "icon-32.png"
     }
   },
-  "permissions": [
-    "activeTab",
-    "scripting",
-    "storage"
-  ],
-  "host_permissions": [
-    "http://localhost:3000/*",
-    "https://*/*"
-  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["activeTab", "scripting", "storage", "identity"],
   "icons": {
     "16": "icon-16.png",
     "32": "icon-32.png",

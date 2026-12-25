@@ -12,7 +12,7 @@ const FEATURES = [
   },
   {
     title: "People",
-    body: ["Founders and hiring managers, with", "each email checked before you send."],
+    body: ["Founders and hiring managers, with", "each address checked before you send."],
     shape: (
       <svg width="104" height="104" viewBox="0 0 104 104" aria-hidden>
         <rect x="1" y="1" width="102" height="102" {...STROKE} />
@@ -52,7 +52,7 @@ export function Features() {
     <section className="mx-auto max-w-[1144px] px-6 pb-24 lg:px-0">
       <h2 className="mt-[189px] text-[34px] font-medium leading-[40px] tracking-[-0.045em]">
         <span className="block text-white">Every step to the offer.</span>
-        <span className="block text-[#a9a9a9]">Nothing to copy-paste.</span>
+        <span className="block text-[#a9a9a9]">All in one place.</span>
       </h2>
       <p className="mt-[24px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc]">
         Find roles, reach the right person, follow up and track every reply, all from your own inbox.

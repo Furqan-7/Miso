@@ -5,23 +5,33 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { CategoryBadge } from "@/app/components/inbox/CategoryBadge";
 import { ReplyDetail } from "@/app/components/inbox/ReplyDetail";
-import { Card, Empty, initials, Loading, PageHeader, Tabs, timeAgo } from "@/app/components/common";
+import { Card, Empty, ErrorNote, initials, Loading, PageHeader, Tabs, timeAgo } from "@/app/components/common";
 import { ScrollArea } from "@/app/components/ui/scroll-area";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
 import type { Reply } from "@/app/types/api";
 
-type Filter = "all" | "interested" | "asked_for_resume" | "referral" | "rejected" | "out_of_office";
+const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "interested", label: "Interested" },
+  { id: "asked_for_resume", label: "Asked for resume" },
+  { id: "referral", label: "Referrals" },
+  { id: "rejected", label: "Not now" },
+  { id: "opted_out", label: "Don't email" },
+  { id: "out_of_office", label: "Out of office" },
+  { id: "other", label: "Other" },
+] as const;
+type Filter = (typeof FILTERS)[number]["id"];
 
 function InboxInner() {
   const params = useSearchParams();
-  const { data, loading, reload } = useApi<{ items: Reply[] }>("/inbox");
+  const { data, error, loading, reload } = useApi<{ items: Reply[] }>("/inbox");
   const [filter, setFilter] = useState<Filter>("all");
   const [selected, setSelected] = useState<string | null>(params.get("reply"));
   const items = (data?.items ?? []).filter((r) => filter === "all" || r.category === filter);
-  const current = data?.items.find((r) => r.id === selected) ?? items[0] ?? null;
+  const current = items.find((r) => r.id === selected) ?? items[0] ?? null;
   const count = (c: string) => (data?.items ?? []).filter((r) => r.category === c).length;
-  const unhandled = (data?.items ?? []).filter((r) => !r.handled).length;
+  const unhandled = (data?.items ?? []).filter((r) => !r.handled && r.category !== "out_of_office").length;
 
   return (
     <>
@@ -29,20 +39,18 @@ function InboxInner() {
       <Tabs
         value={filter}
         onChange={setFilter}
-        tabs={[
-          { id: "all", label: "All", count: data?.items.length },
-          { id: "interested", label: "Interested", count: count("interested") },
-          { id: "asked_for_resume", label: "Asked for resume", count: count("asked_for_resume") },
-          { id: "referral", label: "Referrals", count: count("referral") },
-          { id: "rejected", label: "Not now", count: count("rejected") },
-          { id: "out_of_office", label: "Out of office", count: count("out_of_office") },
-        ]}
+        tabs={FILTERS.map((f) => ({ ...f, count: f.id === "all" ? data?.items.length : count(f.id) })).filter((f) => f.count !== 0 || f.id === "all" || f.id === filter || ["interested", "asked_for_resume", "referral", "rejected"].includes(f.id))}
       />
+      {error && (
+        <div className="mt-4">
+          <ErrorNote>{error}</ErrorNote>
+        </div>
+      )}
       {loading && !data ? (
         <Loading />
       ) : !items.length ? (
         <Card className="mt-4">
-          <Empty icon={<InboxIcon className="size-4" />} title="No replies here" body="When someone answers, it shows up within a minute, with a suggested response." />
+          <Empty icon={<InboxIcon className="size-4" />} title="No replies here" body="When someone answers, it shows up here with a suggested answer." />
         </Card>
       ) : (
         <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(300px,380px)_1fr]">

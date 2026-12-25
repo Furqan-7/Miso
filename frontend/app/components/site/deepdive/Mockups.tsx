@@ -49,7 +49,7 @@ export function ScoreMock() {
 
 export function VerifyMock() {
   const rows = [
-    { email: "maya@paynest.io", state: "Verified", ok: true },
+    { email: "maya@paynest.io", state: "Confirmed", ok: true },
     { email: "maya.chen@paynest.io", state: "No mailbox", ok: false },
     { email: "mchen@paynest.io", state: "No mailbox", ok: false },
   ];
@@ -131,7 +131,7 @@ export function RepliesMock() {
             <p className="text-[12px] font-medium text-[#e8e8e8]">{r.from}</p>
             <p className="truncate text-[11.5px] text-[#7a7a7a]">{r.text}</p>
           </div>
-          <span className={`shrink-0 text-[10.5px] ${r.draft ? "text-[#bdbdbd]" : "text-[#555]"}`}>{r.draft ? "Draft ready" : "Follow-up paused"}</span>
+          <span className={`hidden shrink-0 text-[10.5px] sm:block ${r.draft ? "text-[#bdbdbd]" : "text-[#555]"}`}>{r.draft ? "Draft ready" : "Follow-up paused"}</span>
         </div>
       ))}
     </div>
@@ -143,28 +143,28 @@ export const DEEP_DIVE = [
     key: "jobs",
     eyebrow: "Jobs",
     title: "Scored against you, with reasons.",
-    body: "Roles from ten sources, merged across boards and scam-checked. Each gets a 0–100 score and the reasons behind it.",
+    body: "Roles from ten sources, merged across boards and checked for scams and ghost listings. Each gets a 0–100 score and the reasons behind it.",
     Mock: ScoreMock,
   },
   {
     key: "people",
     eyebrow: "People",
-    title: "The right person, verified.",
-    body: "Founders, CTOs and hiring managers. Miso learns each company's email pattern and checks the mailbox before you send.",
+    title: "The right person, checked.",
+    body: "Founders, CTOs and hiring managers. Miso learns each company's email pattern, asks the mail server, and says so when an address can't be confirmed.",
     Mock: VerifyMock,
   },
   {
     key: "outreach",
     eyebrow: "Outreach",
     title: "Emails that sound like you.",
-    body: "Every draft opens with something specific to them and ties your closest project to their product.",
+    body: "Drafts open with something real about the company and tie it to your closest project. Every claim is traced to your resume or a page you can open.",
     Mock: DraftMock,
   },
   {
     key: "replies",
     eyebrow: "Replies",
     title: "Sorted, with an answer drafted.",
-    body: "Interested, referral, resume request or out of office. Follow-ups stop the moment someone answers.",
+    body: "Interested, referral, resume request or out of office. Follow-ups stop once someone answers.",
     Mock: RepliesMock,
   },
 ] as const;
@@ -174,10 +174,10 @@ export function DeepDiveHeading({ center = false }: { center?: boolean }) {
     <div className={center ? "text-center" : ""}>
       <h2 className="text-[34px] font-medium leading-[40px] tracking-[-0.045em]">
         <span className="block text-white">Built for the slow parts.</span>
-        <span className="block text-[#a9a9a9]">Done before you wake up.</span>
+        <span className="block text-[#a9a9a9]">You keep the last word.</span>
       </h2>
       <p className="mt-[24px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc]">
-        Research, writing, timing and follow-up are handled. You step in when someone answers.
+        Research, writing, timing and follow-up are handled. You approve what goes out, and step in when someone answers.
       </p>
     </div>
   );

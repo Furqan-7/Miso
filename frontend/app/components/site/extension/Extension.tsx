@@ -26,7 +26,7 @@ function Brackets({ on, label }: { on: boolean; label: string }) {
       <span className={`${c} right-0 top-0 border-r border-t`} />
       <span className={`${c} bottom-0 left-0 border-b border-l`} />
       <span className={`${c} bottom-0 right-0 border-b border-r`} />
-      <span className="absolute left-[calc(100%+10px)] top-[-7px] whitespace-nowrap font-mono text-[9.5px] leading-[14px] text-[#bdbdbd]">{label}</span>
+      <span className="absolute left-[calc(100%+10px)] top-[-7px] hidden whitespace-nowrap sm:block font-mono text-[9.5px] leading-[14px] text-[#bdbdbd]">{label}</span>
     </span>
   );
 }
@@ -49,23 +49,23 @@ export function Extension() {
       <div ref={frame} className="mt-[80px]">
         <BrowserFrame url="paynest.com/careers/senior-frontend-engineer" lit={p > 0.52}>
           <div className="relative overflow-hidden" style={{ height: H }}>
-            <div className="absolute inset-x-0 top-0 h-full max-w-[640px] px-10">
-              <div className="absolute left-10 right-10 top-[24px] flex items-center gap-6 text-[11.5px] text-[#6b6b6b]">
+            <div className="absolute inset-x-0 top-0 h-full max-w-[640px]">
+              <div className="absolute left-5 right-5 top-[24px] sm:left-10 sm:right-10 flex items-center gap-6 text-[11.5px] text-[#6b6b6b]">
                 <span className="font-medium text-[#cfcfcf]">Paynest</span>
                 <span>Product</span>
                 <span>Pricing</span>
                 <span className="text-[#bdbdbd]">Careers</span>
               </div>
-              <p className="absolute left-10 top-[82px] font-mono text-[10.5px] text-[#5a5a5a]">Careers / Engineering</p>
-              <div className="absolute left-10 top-[108px]">
-                <h3 className="text-[30px] font-medium leading-[40px] tracking-[-0.04em] text-white">Senior Frontend Engineer</h3>
+              <p className="absolute left-5 top-[82px] sm:left-10 font-mono text-[10.5px] text-[#5a5a5a]">Careers / Engineering</p>
+              <div className="absolute left-5 top-[108px] sm:left-10">
+                <h3 className="whitespace-nowrap text-[22px] font-medium leading-[40px] tracking-[-0.04em] text-white sm:text-[30px]">Senior Frontend Engineer</h3>
                 <Brackets on={locked("title")} label="title" />
               </div>
-              <div className="absolute left-10 top-[170px]">
+              <div className="absolute left-5 top-[170px] sm:left-10">
                 <p className="text-[12.5px] leading-5 text-[#9a9a9a]">Paynest · Remote · Full time</p>
                 <Brackets on={locked("company")} label="company" />
               </div>
-              <div className="absolute left-10 top-[222px] w-[480px]">
+              <div className="absolute left-5 right-5 top-[222px] sm:left-10 sm:right-10 sm:max-w-[480px]">
                 <p className="text-[12.5px] font-medium text-[#d8d8d8]">About the role</p>
                 <p className="mt-2 text-[12px] leading-[19px] text-[#8a8a8a]">
                   We&apos;re rebuilding checkout for small shops. You&apos;ll own the web app end to end, work
@@ -73,12 +73,12 @@ export function Extension() {
                 </p>
                 <Brackets on={locked("description")} label="description" />
               </div>
-              <div className="absolute left-10 top-[338px] space-y-2.5">
+              <div className="absolute left-5 right-5 top-[338px] space-y-2.5 sm:left-10 sm:right-10">
                 {[300, 360, 250].map((w) => (
-                  <span key={w} className="block h-[6px] rounded-full bg-[#1e1e1e]" style={{ width: w }} />
+                  <span key={w} className="block h-[6px] max-w-full rounded-full bg-[#1e1e1e]" style={{ width: w }} />
                 ))}
               </div>
-              <span className="absolute left-10 top-[392px] rounded-[7px] bg-[#e8e8e8] px-3.5 py-1.5 text-[11.5px] font-medium text-[#111]">
+              <span className="absolute left-5 top-[392px] sm:left-10 rounded-[7px] bg-[#e8e8e8] px-3.5 py-1.5 text-[11.5px] font-medium text-[#111]">
                 Apply
               </span>
             </div>
@@ -104,9 +104,9 @@ export function Extension() {
         <PopupMock className="mx-auto mt-6 md:hidden" />
       </div>
 
-      <div className="grid border-b border-[#191919] md:grid-cols-3">
+      <div className="grid border-b border-[#191919] md:grid-cols-2 lg:grid-cols-4">
         {PAGE_KINDS.map((k, i) => (
-          <div key={k.key} className={`border-[#191919] px-8 py-8 ${i ? "border-t md:border-l md:border-t-0" : ""}`}>
+          <div key={k.key} className={`border-[#191919] px-8 py-8 lg:border-t-0 ${i ? "border-t" : ""} ${i % 2 ? "md:border-l" : "lg:border-l"} ${i === 1 ? "md:border-t-0" : ""} ${i === 0 ? "lg:border-l-0" : ""}`}>
             <h3 className="text-[17px] font-medium tracking-[-0.03em] text-white">{k.title}</h3>
             <p className="mt-2 text-[13px] leading-[20px] text-[#a8a8a8]">{k.body}</p>
           </div>

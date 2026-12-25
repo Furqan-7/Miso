@@ -1,9 +1,10 @@
-import { extractSkills, normalizeSkills, RELATED_SKILLS } from "./skills";
+import { extractSkills, normalizeSkill, normalizeSkills, RELATED_SKILLS, skillNames, skillsNamed } from "./skills";
 import type { Project } from "./types";
 
 export interface ProjectMatch {
   project: Project;
   score: number;
+  /** What the project used that the text asks for, in the user's own words. */
   overlap: string[];
 }
 
@@ -18,12 +19,12 @@ export function rankProjects(projects: Project[], targetText: string): ProjectMa
   );
   return projects
     .map((project) => {
-      const tech = normalizeSkills([...project.technologies, ...extractSkills(`${project.name} ${project.description}`)]);
-      const overlap = tech.filter((t) => target.has(t));
-      const related = tech.filter((t) => !target.has(t) && (RELATED_SKILLS[t] ?? []).some((r) => target.has(r)));
+      const tech = skillNames([...project.technologies, ...skillsNamed(`${project.name} ${project.description}`)]);
+      const overlap = tech.filter((t) => target.has(normalizeSkill(t)));
+      const related = normalizeSkills(tech).filter((t) => !target.has(t) && (RELATED_SKILLS[t] ?? []).some((r) => target.has(r)));
       const words = `${project.name} ${project.description}`.toLowerCase().split(/[^a-z0-9]+/);
       const domainHits = new Set(words.filter((w) => w.length > 4 && targetWords.has(w))).size;
-      const score = overlap.length * 3 + related.length + Math.min(domainHits, 6) * 0.75;
+      const score = normalizeSkills(overlap).length * 3 + related.length + Math.min(domainHits, 6) * 0.75;
       return { project, score: Number(score.toFixed(2)), overlap };
     })
     .sort((a, b) => b.score - a.score);

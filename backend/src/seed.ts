@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { config } from "./config";
 import { hashPassword } from "./lib/auth";
 import { ingestJobs, scoreJobsForUser } from "./ingest";
 import { randomToken } from "./lib/crypto";
@@ -8,13 +9,14 @@ import { runMigrations } from "db/migrate";
 
 /** Creates a demo account (demo@jobpilot.dev / demo12345) with a filled profile, jobs, contacts and a dev mailbox. */
 export async function seed() {
+  if (config.NODE_ENV === "production") throw new Error("The demo account has a public password. Don't seed it in production.");
   await runMigrations();
   const email = "demo@jobpilot.dev";
   let [user] = await db.select().from(schema.users).where(eq(schema.users.email, email));
   if (!user) {
     [user] = await db
       .insert(schema.users)
-      .values({ email, name: "Asha Verma", passwordHash: await hashPassword("demo12345"), publicSlug: "asha-verma", onboardedAt: new Date() })
+      .values({ email, name: "Asha Verma", passwordHash: await hashPassword("demo12345"), publicSlug: "asha-verma", onboardedAt: new Date(), emailVerifiedAt: new Date() })
       .returning();
     await db.insert(schema.profiles).values({
       userId: user.id,
@@ -45,7 +47,7 @@ export async function seed() {
     for (const p of SAMPLE_CONTACTS[c.domain ?? ""] ?? []) {
       await db
         .insert(schema.contacts)
-        .values({ companyId: c.id, name: p.name, title: p.title, email: p.email, emailStatus: "valid", emailConfidence: 93, role: /ceo|founder/i.test(p.title) ? "founder" : /cto|head of eng/i.test(p.title) ? "cto" : "hiring_manager", source: "seed", timezone: c.timezone })
+        .values({ companyId: c.id, name: p.name, title: p.title, email: p.email, emailStatus: "valid", emailSource: "smtp", emailConfidence: 93, role: /ceo|founder/i.test(p.title) ? "founder" : /cto|head of eng/i.test(p.title) ? "cto" : "hiring_manager", source: "seed", timezone: c.timezone })
         .onConflictDoNothing();
     }
     if (c.domain === "paynest.io") await db.update(schema.companies).set({ product: "checkout and invoicing for small online stores", techStack: ["Next.js", "TypeScript", "Node.js", "PostgreSQL"], size: "startup", teamSize: 18, industry: "fintech", recentNews: [{ title: "PayNest raises $4M seed round" }] }).where(eq(schema.companies.id, c.id));
@@ -84,7 +86,7 @@ async function seedOutreachHistory(userId: string) {
       .onConflictDoNothing()
       .returning();
     if (!company) continue;
-    await db.insert(schema.contacts).values({ companyId: company.id, name: c.contact[0], title: c.contact[1], role: c.contact[2], email: `${c.contact[0].split(" ")[0].toLowerCase()}@${c.domain}`, emailStatus: "valid", emailConfidence: 92, source: "seed", timezone: "America/New_York" }).onConflictDoNothing();
+    await db.insert(schema.contacts).values({ companyId: company.id, name: c.contact[0], title: c.contact[1], role: c.contact[2], email: `${c.contact[0].split(" ")[0].toLowerCase()}@${c.domain}`, emailStatus: "valid", emailSource: "smtp", emailConfidence: 92, source: "seed", timezone: "America/New_York" }).onConflictDoNothing();
   }
   const companies = await db.select().from(schema.companies);
   const contacts = await db.select().from(schema.contacts);

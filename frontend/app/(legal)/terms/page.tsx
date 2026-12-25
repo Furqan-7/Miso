@@ -46,7 +46,8 @@ const SECTIONS: LegalSection[] = [
     body: (
       <p>
         Miso finds job openings, scores them against your profile, finds people to write to and their work email addresses, drafts emails and follow-ups, sends them
-        from the mailbox you connect, sorts the replies and tracks each application. Some features depend on your plan. We keep improving Miso, so features change; if
+        from the mailbox you connect, sorts the replies and tracks each application. It can also fit your resume to a job, fill in application forms for you to check and
+        submit, and make pages you share with a company. Some features depend on your plan. We keep improving Miso, so features change; if
         we remove something important from a paid plan, we’ll tell you first.
       </p>
     ),
@@ -61,13 +62,14 @@ const SECTIONS: LegalSection[] = [
           drafts for them. Every email goes out in your name and you’re responsible for it, including that:
         </p>
         <ul>
-          <li>it’s accurate, and doesn’t impersonate anyone or mislead about who you are;</li>
+          <li>it’s accurate, and doesn’t impersonate anyone or mislead about who you are or what you’ve done;</li>
           <li>you’re allowed to send it under the laws that apply to you and to the person you write to, such as anti-spam and data protection laws;</li>
           <li>it follows your email provider’s terms.</li>
         </ul>
         <p>
-          Miso caps how many emails you send a day, spaces them out, warms up new mailboxes, adds an unsubscribe option to every email, and stops writing to anyone who
-          replies, bounces or opts out. We may pause sending if your mailbox’s health drops or we see signs of abuse.
+          Miso caps how many emails you send a day, spaces them out, warms up new mailboxes, checks each email before it goes out, adds an unsubscribe option to first
+          emails and follow-ups, and stops them for anyone who replies, bounces or opts out. It pauses a mailbox when too many emails bounce or people complain, and we may
+          pause sending if we see signs of abuse.
         </p>
       </>
     ),
@@ -106,8 +108,8 @@ const SECTIONS: LegalSection[] = [
     title: "AI features",
     body: (
       <p>
-        Miso uses AI to score jobs, write drafts and sort replies. AI can be wrong, incomplete or out of date. Read every draft before you approve it, and don’t rely on
-        AI output alone for important decisions. You’re responsible for what you send.
+        Miso uses AI to score jobs, write drafts, fit your resume to a job and sort replies. AI can be wrong, incomplete or out of date. Read every draft before you
+        approve it, check every form before you submit it, and don’t rely on AI output alone for important decisions. You’re responsible for what you send.
       </p>
     ),
   },
@@ -159,7 +161,7 @@ const SECTIONS: LegalSection[] = [
     title: "Ending your account",
     body: (
       <p>
-        You can stop using Miso at any time and ask us to delete your account. We may suspend or close your account if you break these terms, if your use puts other
+        You can stop using Miso at any time and delete your account in <Link href="/settings">Settings</Link>. We may suspend or close your account if you break these terms, if your use puts other
         people, your mailbox or Miso at risk, or if the law requires it. We’ll tell you why unless the law or someone’s safety prevents it. When an account is closed,
         we delete its information as the Privacy Policy describes. The parts of these terms that by their nature should last, such as your responsibility for emails
         you sent, the disclaimers and the limits on liability, still apply afterwards.
@@ -205,7 +207,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <p>
         We may update these terms. If a change is significant, we’ll tell you by email or in the app at least 30 days before it takes effect. If you keep using Miso
-        after that, the new terms apply; if you don’t agree, stop using Miso and ask us to delete your account.
+        after that, the new terms apply; if you don’t agree, stop using Miso and delete your account.
       </p>
     ),
   },

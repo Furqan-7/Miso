@@ -2,14 +2,17 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import type { NextFunction, Request, Response } from "express";
 import { jwtVerify, SignJWT } from "jose";
-import { config } from "../config";
+import { adminEmails, config } from "../config";
 import { db, schema } from "db";
+import { actingFor } from "./actor";
 import { HttpError } from "./errors";
 
 const secret = new TextEncoder().encode(config.JWT_SECRET);
 export const SESSION_COOKIE = "jp_session";
 
 export type SessionUser = typeof schema.users.$inferSelect;
+/** web = the whole account. extension = only what the Chrome extension needs, for a week. */
+export type Scope = "web" | "extension";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -21,30 +24,35 @@ declare global {
 }
 
 export const hashPassword = (pw: string) => bcrypt.hash(pw, 10);
-export const verifyPassword = (pw: string, hash: string) => bcrypt.compare(pw, hash);
+/** Compared when there's no such account, so the answer takes as long and gives nothing away. */
+const NOBODY = bcrypt.hashSync("nobody has this password", 10);
+export const verifyPassword = async (pw: string, hash: string | null | undefined) => (await bcrypt.compare(pw, hash || NOBODY)) && Boolean(hash);
 
-export async function signSession(userId: string): Promise<string> {
-  return new SignJWT({ sub: userId }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("30d").sign(secret);
+/** `version` is the user's sessionVersion: raising it signs out every session made before. */
+export async function signSession(userId: string, version = 1, scope: Scope = "web"): Promise<string> {
+  return new SignJWT({ v: version, scope }).setProtectedHeader({ alg: "HS256" }).setSubject(userId).setIssuedAt().setExpirationTime(scope === "web" ? "30d" : "7d").sign(secret);
 }
 
-export async function readSession(token: string): Promise<string | null> {
+async function openSession(token: string): Promise<{ userId: string; version: number; scope: Scope } | null> {
   try {
-    const { payload } = await jwtVerify(token, secret);
-    return typeof payload.sub === "string" ? payload.sub : null;
+    const { payload } = await jwtVerify(token, secret, { algorithms: ["HS256"] });
+    if (typeof payload.sub !== "string") return null;
+    return { userId: payload.sub, version: typeof payload.v === "number" ? payload.v : 1, scope: payload.scope === "extension" ? "extension" : "web" };
   } catch {
     return null;
   }
 }
+export const readSession = async (token: string): Promise<string | null> => (await openSession(token))?.userId ?? null;
+
+const cookie = { httpOnly: true, sameSite: "lax", secure: config.NODE_ENV === "production", path: "/" } as const;
 
 export function setSessionCookie(res: Response, token: string) {
-  res.cookie(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: config.NODE_ENV === "production",
-    maxAge: 30 * 86400 * 1000,
-    path: "/",
-  });
+  res.cookie(SESSION_COOKIE, token, { ...cookie, maxAge: 30 * 86400 * 1000 });
 }
+export const clearSessionCookie = (res: Response) => res.clearCookie(SESSION_COOKIE, cookie);
+/** A cookie only this browser has, for the minutes a sign-in at Google takes. */
+export const setShortCookie = (res: Response, name: string, value: string, minutes: number) => res.cookie(name, value, { ...cookie, maxAge: minutes * 60_000 });
+export const clearShortCookie = (res: Response, name: string) => res.clearCookie(name, cookie);
 
 function tokenFrom(req: Request): string | null {
   const h = req.headers.authorization;
@@ -52,19 +60,31 @@ function tokenFrom(req: Request): string | null {
   return (req.cookies?.[SESSION_COOKIE] as string | undefined) ?? null;
 }
 
-export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
+const allow = (scopes: Scope[]) => async (req: Request, _res: Response, next: NextFunction) => {
   const token = tokenFrom(req);
-  const userId = token ? await readSession(token) : null;
-  if (!userId) return next(new HttpError(401, "Not signed in"));
-  const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
-  if (!user) return next(new HttpError(401, "Not signed in"));
+  const session = token ? await openSession(token) : null;
+  if (!session) return next(new HttpError(401, "Not signed in"));
+  const [user] = await db.select().from(schema.users).where(eq(schema.users.id, session.userId));
+  if (!user || user.sessionVersion !== session.version) return next(new HttpError(401, "Not signed in"));
+  if (!scopes.includes(session.scope)) return next(new HttpError(403, "The extension can't do this. Open Miso instead."));
   req.user = user;
-  next();
-}
+  actingFor(user.id, next);
+};
+
+export const requireAuth = allow(["web"]);
+/** For the extension's own routes; the website may use them too. */
+export const requireExtension = allow(["web", "extension"]);
 
 export function requireOrgAdmin(req: Request, _res: Response, next: NextFunction) {
   if (!req.user?.orgId || req.user.orgRole !== "admin") return next(new HttpError(403, "Organization admins only"));
   next();
+}
+
+/** Runs this Miso. Anybody can sign up with any address, so it only counts once it's confirmed. */
+export const isAdmin = (u: Pick<SessionUser, "email" | "emailVerifiedAt">) => Boolean(u.emailVerifiedAt) && adminEmails.includes(u.email.toLowerCase());
+
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  next(req.user && isAdmin(req.user) ? undefined : new HttpError(404, "Not found"));
 }
 
 /** Narrow `req.user` for handlers mounted after requireAuth. */

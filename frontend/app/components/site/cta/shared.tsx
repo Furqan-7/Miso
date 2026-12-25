@@ -11,7 +11,7 @@ export function CtaCopy({ center = false }: { center?: boolean }) {
         <span className="block text-[#a9a9a9]">with one good email.</span>
       </h2>
       <p className={`mt-[22px] max-w-[440px] text-[15px] leading-[23px] tracking-[-0.01em] text-[#bcbcbc] ${center ? "mx-auto" : ""}`}>
-        Upload your resume, connect your inbox, and wake up to drafts worth sending.
+        Upload your resume, connect your inbox, and wake up to jobs that fit you.
       </p>
       <div className={`mt-[30px] flex items-center gap-2 ${center ? "justify-center" : ""}`}>
         <Link

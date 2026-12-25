@@ -8,36 +8,86 @@
 /** Same-origin path that next.config.ts proxies to the API. */
 export const API_BASE = "/backend";
 
+/** Fired on `window` after every request that changed something, so counts in the menu stay right. */
+export const CHANGED = "miso:changed";
+/** These end the session. Loading anything again after them would only ask the user to sign in. */
+const LEAVING = ["/auth/logout", "/account/delete"];
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public details?: unknown) {
     super(message);
   }
 }
 
-/** Calls the Node API through Next's /api rewrite (same origin, so the session cookie is sent). */
-export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+// Off to the sign-in page, once: a second redirect cuts off the first, and the window the browser
+// opens for the extension's sign-in takes that for a page that failed to load
+let leaving = false;
+if (typeof window !== "undefined") window.addEventListener("pageshow", (e) => e.persisted && leaving && window.location.reload()); // back again with the Back button
+
+/** The request itself. Throws ApiError with the server's own words when it says no. */
+async function request(path: string, init: RequestInit & { json?: unknown }): Promise<Response> {
   const { json, ...rest } = init;
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
     ...rest,
     headers: { ...(json !== undefined ? { "content-type": "application/json" } : {}), ...(rest.headers ?? {}) },
     body: json !== undefined ? JSON.stringify(json) : rest.body,
+  }).catch(() => {
+    throw new ApiError(0, "Can't reach Miso. Check your connection and try again.");
   });
-  const text = await res.text();
-  const data = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
-  if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/auth")) {
-      window.location.href = new URL(`/auth/signin?next=${encodeURIComponent(location.pathname)}`, window.location.origin).toString();
-    }
-    throw new ApiError(res.status, (data as { error?: string })?.error ?? res.statusText, (data as { details?: unknown })?.details);
+  if (res.ok) return res;
+  if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/auth")) {
+    if (!leaving) window.location.href = new URL(`/auth/signin?next=${encodeURIComponent(location.pathname + location.search)}`, window.location.origin).toString();
+    leaving = true;
+    // The page is on its way out: nothing to show, and nothing should run after this
+    return new Promise(() => undefined);
   }
+  const said = parse(await res.text()) as { error?: string; details?: unknown } | null;
+  throw new ApiError(res.status, said?.error || unexplained(res.status), said?.details);
+}
+
+/** For an answer without words of its own: something between here and the API sent it. */
+const unexplained = (status: number) =>
+  status >= 500 ? "Something went wrong on our side. Try again in a moment." : status === 413 ? "That's too big to send." : `That didn't work (error ${status}). Try again in a moment.`;
+
+function parse(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return text;
+  }
+}
+
+/** Calls the API on this same site, so the session cookie goes along. */
+export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const data = parse(await (await request(path, init)).text());
+  if (init.method && init.method !== "GET" && !LEAVING.includes(path) && typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED));
   return data as T;
+}
+
+/** Fetches a file and hands it to the browser to save, so a refusal shows up as a message and not as a broken page. */
+export async function download(path: string, name: string): Promise<void> {
+  const url = URL.createObjectURL(await (await request(path, {})).blob());
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export const post = <T = unknown>(path: string, json?: unknown) => api<T>(path, { method: "POST", json: json ?? {} });
 export const put = <T = unknown>(path: string, json: unknown) => api<T>(path, { method: "PUT", json });
 export const patch = <T = unknown>(path: string, json: unknown) => api<T>(path, { method: "PATCH", json });
 export const del = <T = unknown>(path: string) => api<T>(path, { method: "DELETE" });
+
+/**
+ * For public pages, which are drawn on the server and ask the API directly. null means there is no such page.
+ * Any other trouble throws, so a visitor reads "try again" and not "this doesn't exist".
+ */
+export async function publicPage<T>(path: string): Promise<T | null> {
+  const backend = (process.env.BACKEND_URL ?? "http://localhost:3001").replace(/\/+$/, "");
+  const res = await fetch(`${backend}/api/public/${path}`, { cache: "no-store" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`The API answered ${res.status}`);
+  return res.json();
+}
 
 export function errorMessage(e: unknown) {
   return e instanceof Error ? e.message : String(e);

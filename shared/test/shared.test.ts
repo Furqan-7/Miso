@@ -86,6 +86,14 @@ describe("dedupe", () => {
     expect(merged).toHaveLength(2);
     expect(merged[0].sources).toHaveLength(2);
   });
+  it("knows two spellings of one place, and two jobs that differ by a sign or a script", () => {
+    const key = (title: string, location = "Pune", company = "Acme") => dedupeKey({ company, title, location });
+    for (const [a, b] of [["Bangalore, India", "Bengaluru"], ["NYC", "New York City, NY"], ["San Francisco HQ", "SF"], ["Hybrid - Berlin", "Berlin (Hybrid)"], ["New York, NY; London, UK", "New York"], ["São Paulo", "Sao Paulo, Brazil"]]) expect(key("Engineer", a), a).toBe(key("Engineer", b));
+    expect(key("Engineer", "Pune", "Café Zoë")).toBe(key("Engineer", "Pune", "Cafe Zoe"));
+    expect(key("Engineer (f/m/d)")).toBe(key("Engineer (m/w/d)"));
+    expect(new Set(["C Developer", "C++ Developer", "C# Developer", ".NET Developer", "ソフトウェアエンジニア", "プロダクトマネージャー", "Engineer(Search)", "Engineer (Payments)"].map((t) => key(t))).size).toBe(8);
+    expect(key("Engineer", "Tokyo", "株式会社あおぞら")).not.toBe(key("Engineer", "Tokyo", "株式会社みどり"));
+  });
 });
 
 describe("scam detection", () => {
@@ -135,6 +143,11 @@ describe("email patterns", () => {
     const c = generateCandidates("Priya Sharma", "acme.io", d);
     expect(c[0].email).toBe("p.sharma@acme.io");
     expect(c[0].confidence).toBeGreaterThan(80);
+  });
+  it("counts people, not how often we saw them", () => {
+    const often = Array.from({ length: 50 }, () => ({ email: "neha@acme.dev", name: "Neha Rao" }));
+    const d = detectPattern([...often, { email: "omar.aziz@acme.dev", name: "Omar Aziz" }, { email: "zane.hall@acme.dev", name: "Zane Hall" }], "acme.dev");
+    expect(d).toMatchObject({ pattern: "{first}.{last}", sampleSize: 3 });
   });
   it("applies patterns and handles accents", () => {
     expect(applyPattern("{first}.{last}", "José", "Núñez", "x.com")).toBe("jose.nunez@x.com");
@@ -268,6 +281,31 @@ B.Tech in Computer Science, 2019 - 2023, CGPA: 8.7/10
     expect(r.projects.map((p) => p.name)).toEqual(["ShopSmart", "ChatDocs"]);
     expect(r.education[0].institution).toMatch(/National Institute of Technology/);
     expect(r.yearsExperience).toBeGreaterThan(2);
+    // Two bullets are two sentences, also when nobody typed a full stop
+    expect(r.experience[0].description).toBe("Built dashboards in React and TypeScript. Reduced API latency by 30% with Redis caching.");
+  });
+
+  it("puts a bullet that wraps in the PDF back together", () => {
+    const r = parseResumeText(`Asha Verma
+
+EXPERIENCE
+Software Engineer Intern | Razorpay | Jan 2025 - Jun 2025
+• Built the checkout page with Stripe and
+React, used by 2,000 students
+• Cut the time a page takes to load
+by half
+Software Engineer | Zeta | Jul 2023 - Present
+• Payments APIs in Node.js
+
+PROJECTS
+ShopSmart | Next.js
+• Storefront with payments
+• Admin panel for orders
+`);
+    expect(r.experience.map((e) => e.company)).toEqual(["Razorpay", "Zeta"]);
+    expect(r.experience[0].description).toBe("Built the checkout page with Stripe and React, used by 2,000 students. Cut the time a page takes to load by half.");
+    expect(r.projects).toHaveLength(1);
+    expect(r.projects[0].description).toBe("Storefront with payments. Admin panel for orders.");
   });
 });
 

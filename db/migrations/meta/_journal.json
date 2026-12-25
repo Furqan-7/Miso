@@ -15,6 +15,48 @@
       "when": 1795801839994,
       "tag": "0001_weekly_goal",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798070892079,
+      "tag": "0002_safety_and_features",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798077551951,
+      "tag": "0003_job_open_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798091757320,
+      "tag": "0004_emails_outlive_applications",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798097030004,
+      "tag": "0005_jobs_people_add",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798122978701,
+      "tag": "0006_one_job_per_posting",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798137331362,
+      "tag": "0007_match_concerns",
+      "breakpoints": true
     }
   ]
 }

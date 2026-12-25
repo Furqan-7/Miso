@@ -83,9 +83,12 @@ export interface PatternDetection {
 /** Detect a company's pattern from known (email, name) examples found on the web, commits, etc. */
 export function detectPattern(examples: { email: string; name: string }[], domain: string): PatternDetection {
   const votes: Partial<Record<EmailPattern, number>> = {};
+  const seen = new Set<string>(); // fifty commits by one person are still one example
   let usable = 0;
   for (const ex of examples) {
-    if (!ex.email.toLowerCase().endsWith(`@${domain.toLowerCase()}`)) continue;
+    const address = ex.email.toLowerCase();
+    if (!address.endsWith(`@${domain.toLowerCase()}`) || seen.has(address)) continue;
+    seen.add(address);
     const matches = inferPatternFromExample(ex.email, ex.name);
     if (!matches.length) continue;
     usable++;

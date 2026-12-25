@@ -7,6 +7,9 @@ function Toaster(props: ToasterProps) {
     <Sonner
       theme="dark"
       position="bottom-right"
+      // Above the bar with the Save button, which would sit right under it
+      offset={{ bottom: 72 }}
+      mobileOffset={{ bottom: 72 }}
       className="toaster group"
       toastOptions={{
         classNames: {

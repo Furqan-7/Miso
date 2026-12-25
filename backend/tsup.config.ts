@@ -2,7 +2,7 @@ import { cpSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/worker.ts", "src/seed.ts"],
+  entry: { index: "src/index.ts", worker: "src/worker.ts", seed: "src/seed.ts", pdfReader: "src/lib/pdfReader.ts" },
   format: ["esm"],
   platform: "node",
   target: "node20",

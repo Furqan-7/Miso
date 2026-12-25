@@ -3,37 +3,31 @@
 import { Building2, Ellipsis, SquareKanban } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { STAGE_LABEL, type ReplyCategory, type Stage } from "shared";
 import { cn } from "@/app/lib/utils";
 import type { DashboardActivity } from "@/app/types/api";
 import { Empty, initials, StatusPill, timeAgo } from "../common";
+import { CATEGORY } from "../inbox/CategoryBadge";
+import { STAGE_TONE } from "../tracker/stage";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 
-type Tone = "neutral" | "brand" | "ok" | "warn" | "bad" | "violet";
+type Tone = React.ComponentProps<typeof StatusPill>["tone"];
 type Filter = "all" | "replies" | "emails" | "stages";
-
-const STAGE_LABEL: Record<string, string> = { found: "Found", emailed: "Emailed", replied: "Replied", interview: "Interview", offer: "Offer", rejected: "Closed" };
-const REPLY_LABEL: Record<string, [string, Tone]> = {
-  interested: ["Interested", "ok"],
-  asked_for_resume: ["Resume", "violet"],
-  referral: ["Referral", "brand"],
-  rejected: ["Not now", "bad"],
-  other: ["Reply", "neutral"],
-};
 
 function describe(a: DashboardActivity): { text: ReactNode; pill: [string, Tone]; kind: Filter } | null {
   const b = (s: string | null | undefined) => <span className="font-medium text-foreground">{s}</span>;
   const p = a.payload;
   switch (a.type) {
     case "email_sent":
-      return { text: <>You emailed {b(a.contact ?? (p.to as string))} at {b(a.company)}{Number(p.step) > 0 ? ` (follow-up ${p.step})` : ""}</>, pill: ["Sent", "brand"], kind: "emails" };
+      return { text: <>You {p.kind === "reply" ? "answered" : "emailed"} {b(a.contact ?? (p.to as string))} at {b(a.company)}{Number(p.step) > 0 ? ` (follow-up ${p.step})` : ""}</>, pill: ["Sent", "brand"], kind: "emails" };
     case "reply": {
-      const [l, t] = REPLY_LABEL[String(p.category)] ?? REPLY_LABEL.other;
-      return { text: <>{b(a.contact ?? a.company)} replied{p.summary ? `: “${String(p.summary).slice(0, 70)}”` : ""}</>, pill: [l, t], kind: "replies" };
+      const c = CATEGORY[p.category as ReplyCategory] ?? CATEGORY.other;
+      return { text: <>{b(a.contact ?? a.company)} replied{p.summary ? `: ${String(p.summary).slice(0, 90)}` : ""}</>, pill: [c.label, c.tone], kind: "replies" };
     }
     case "stage_changed": {
-      const to = String(p.to);
-      if (to === "emailed") return null; // implied by the "You emailed …" row
-      return { text: <>Moved {b(a.company)} to {b(STAGE_LABEL[to] ?? to)}</>, pill: [STAGE_LABEL[to] ?? to, to === "interview" ? "warn" : to === "offer" ? "ok" : to === "rejected" ? "bad" : "neutral"], kind: "stages" };
+      const to = p.to as Stage;
+      if (to === "emailed" && p.reason !== "moved by you") return null; // implied by the "You emailed …" row
+      return { text: <>Moved {b(a.company)} to {b(STAGE_LABEL[to])}</>, pill: [STAGE_LABEL[to], STAGE_TONE[to]], kind: "stages" };
     }
     case "interview_scheduled":
       return { text: <>Interview booked with {b(a.company)}</>, pill: ["Interview", "warn"], kind: "stages" };
@@ -42,9 +36,9 @@ function describe(a: DashboardActivity): { text: ReactNode; pill: [string, Tone]
     case "note":
       return { text: <>Note on {b(a.company)}: {String(p.text).slice(0, 80)}</>, pill: ["Note", "neutral"], kind: "stages" };
     case "bounced":
-      return { text: <>Email to {b(a.company)} bounced; address suppressed</>, pill: ["Bounced", "bad"], kind: "emails" };
+      return { text: <>The email to {b(p.to as string)} came back. We won&apos;t write there again</>, pill: ["Bounced", "bad"], kind: "emails" };
     case "out_of_office":
-      return { text: <>{b(a.contact ?? a.company)} is out of office; follow-ups moved back</>, pill: ["Away", "neutral"], kind: "replies" };
+      return { text: <>{b(a.contact ?? a.company)} is out of office. Follow-ups wait until they&apos;re back</>, pill: ["Away", "neutral"], kind: "replies" };
     case "created":
       return { text: <>Started tracking {b(a.company)}{a.roleTitle ? ` · ${a.roleTitle}` : ""}</>, pill: ["Found", "neutral"], kind: "stages" };
     default:

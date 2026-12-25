@@ -1,30 +1,45 @@
 "use client";
 
-import { CircleCheck, CircleX, Flame, MailCheck, ShieldCheck, ShieldOff, Stethoscope } from "lucide-react";
+import { CircleCheck, CircleHelp, CircleX, Flame, MailCheck, PauseCircle, Plus, RefreshCw, ShieldCheck, ShieldOff, Stethoscope, X } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, CardHeader, Empty, Input, LinkButton, Loading, PageHeader, Score, Select, StatusPill, timeAgo, useToast } from "@/app/components/common";
+import { PLAN_LIMITS } from "shared";
+import { useSession } from "@/app/(app)/AppShell";
+import { Badge, Button, Card, CardHeader, Empty, ErrorNote, Input, LinkButton, Loading, Note, PageHeader, plural, Score, Select, StatusPill, timeAgo } from "@/app/components/common";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/app/components/ui/accordion";
 import { Progress } from "@/app/components/ui/progress";
+import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
-import { errorMessage, post } from "@/app/services/api";
+import { del, post } from "@/app/services/api";
 import type { EmailAccount } from "@/app/types/api";
 
 interface Check { ok: boolean; record?: string | null; issues?: string[]; selectors?: string[]; hosts?: string[]; provider?: string | null; policy?: string | null }
 interface DnsResult { domain: string; hostedProvider: boolean; mx: Check; spf: Check; dkim: Check; dmarc: Check; score: number; guides: { title: string; steps: string[] }[] }
+interface Placement { id: string; seedEmail: string; result: "pending" | "inbox" | "spam" | "missing"; createdAt: string }
+interface Blocked { id: string; email: string; reason: "bounce" | "unsubscribe" | "complaint" | "manual"; scope: "user" | "platform"; createdAt: string }
 interface Health {
   health: { score: number; factors: { label: string; impact: number }[]; stats: { sent: number; bounced: number; replies: number } };
   lastCheck: { result: DnsResult; createdAt: string } | null;
-  placementTests: { id: string; seedEmail: string; result: string; createdAt: string }[];
-  suppressions: { id: string; email: string; reason: string; createdAt: string }[];
+  placementTests: Placement[];
+  suppressions: Blocked[];
 }
 
 const RECORD_HELP: Record<string, string> = { MX: "Where your domain receives mail", SPF: "Which servers may send as you", DKIM: "Cryptographic signature on every email", DMARC: "What receivers do when checks fail" };
 
-function Row({ name, check, detail }: { name: string; check: Check; detail?: string }) {
+const PLACED = { pending: ["neutral", "On its way"], inbox: ["ok", "Inbox"], spam: ["bad", "Spam"], missing: ["warn", "Never arrived"] } as const;
+const BLOCKED: Record<Blocked["reason"], string> = { bounce: "Came back", unsubscribe: "Asked us to stop", complaint: "Asked us to stop", manual: "Added by you" };
+/** Somebody who asked not to be emailed stays on the list. */
+const canUnblock = (b: Blocked) => b.scope === "user" && (b.reason === "bounce" || b.reason === "manual");
+
+/** `unsure`: not found, which isn't the same as not there. */
+function Row({ name, check, detail, unsure }: { name: string; check: Check; detail?: string; unsure?: boolean }) {
+  const look = check.ok ? "border-success/30 bg-success/10 text-success" : unsure ? "border-warning/30 bg-warning/10 text-warning" : "border-destructive/30 bg-destructive/10 text-destructive";
+  const Icon = check.ok ? CircleCheck : unsure ? CircleHelp : CircleX;
   return (
     <div className="flex items-start gap-3 px-4 py-3">
-      <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border", check.ok ? "border-success/30 bg-success/10 text-success" : "border-destructive/30 bg-destructive/10 text-destructive")}>{check.ok ? <CircleCheck className="size-3.5" /> : <CircleX className="size-3.5" />}</span>
+      <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border", look)}>
+        <Icon className="size-3.5" />
+      </span>
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-medium text-foreground">
           {name} <span className="font-normal text-subtle-foreground">· {RECORD_HELP[name]}</span>
@@ -36,23 +51,24 @@ function Row({ name, check, detail }: { name: string; check: Check; detail?: str
           </p>
         ))}
       </div>
-      <StatusPill tone={check.ok ? "ok" : "bad"}>{check.ok ? "Pass" : "Fix"}</StatusPill>
+      <StatusPill tone={check.ok ? "ok" : unsure ? "warn" : "bad"}>{check.ok ? "Pass" : unsure ? "Not found" : "Fix"}</StatusPill>
     </div>
   );
 }
 
 export default function DeliverabilityPage() {
-  const toast = useToast();
+  const { user } = useSession();
   const accounts = useApi<{ items: EmailAccount[] }>("/mailboxes");
   const [selected, setSelected] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [seed, setSeed] = useState("");
+  const { busy, run } = useAction({ toastErrors: true });
+  const [picked, setPicked] = useState("");
+  const [block, setBlock] = useState("");
   const account = accounts.data?.items.find((a) => a.id === selected) ?? accounts.data?.items[0];
 
   const health = useApi<Health>(account ? `/mailboxes/${account.id}/health` : null);
   const h = health.data;
 
-  if (accounts.loading && !accounts.data) return <Loading />;
+  if (!accounts.data) return accounts.error ? <ErrorNote>{accounts.error}</ErrorNote> : <Loading />;
   if (!account)
     return (
       <>
@@ -72,17 +88,26 @@ export default function DeliverabilityPage() {
       </>
     );
 
-  const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
-    setBusy(what);
-    try {
-      await fn();
-      toast(ok);
-      await Promise.all([health.reload(), accounts.reload()]);
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-    } finally {
-      setBusy(null);
-    }
+  const act = <T,>(what: string, fn: () => Promise<T>, ok: string | ((r: T) => string)) =>
+    run(
+      what,
+      async () => {
+        const r = await fn();
+        await Promise.all([health.reload(), accounts.reload()]);
+        return r;
+      },
+      ok,
+    );
+  // Where a test landed can only be looked up in Gmail
+  const seeds = accounts.data.items.filter((a) => a.id !== account.id && a.provider !== "outlook" && a.status !== "error");
+  const seed = seeds.find((s) => s.id === picked) ?? seeds[0];
+  const waiting = h?.placementTests.some((t) => t.result === "pending");
+  const blockAddress = (e: React.FormEvent) => {
+    e.preventDefault();
+    void act("block", () => post<{ cancelled: number }>("/mailboxes/suppressions", { email: block }), ({ cancelled }) => {
+      setBlock("");
+      return cancelled ? `Added. ${plural(cancelled, "waiting email")} won't go out` : "Added. We won't write there";
+    });
   };
   const dns = h?.lastCheck?.result;
   const passed = dns ? [dns.mx, dns.spf, dns.dkim, dns.dmarc].filter((c) => c.ok).length : 0;
@@ -95,21 +120,40 @@ export default function DeliverabilityPage() {
         subtitle="Keep your emails out of spam and your account safe."
         actions={
           <>
-            {(accounts.data?.items.length ?? 0) > 1 && (
+            {accounts.data.items.length > 1 && (
               <Select aria-label="Mailbox" value={account.id} onChange={(e) => setSelected(e.target.value)} className="w-64">
-                {accounts.data!.items.map((a) => (
+                {accounts.data.items.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.email}
                   </option>
                 ))}
               </Select>
             )}
-            <Button loading={busy === "check"} onClick={() => act("check", () => post(`/mailboxes/${account.id}/check`), "DNS records checked")}>
+            <Button loading={busy === "check"} onClick={() => void act("check", () => post(`/mailboxes/${account.id}/check`), "DNS records checked")}>
               <Stethoscope /> Run checks
             </Button>
           </>
         }
       />
+      {(health.error || account.status !== "active") && (
+        <div className="mb-4 space-y-3">
+          {health.error && <ErrorNote>{health.error}</ErrorNote>}
+          {account.status !== "active" && (
+            <Note
+              tone="warn"
+              icon={<PauseCircle />}
+              title={account.status === "paused" ? "This mailbox is paused" : "This mailbox is disconnected"}
+              action={
+                <LinkButton size="sm" variant="secondary" href="/settings?tab=mailboxes">
+                  Open settings
+                </LinkButton>
+              }
+            >
+              {account.status === "paused" ? (account.pauseReason ?? "Nothing is sent from it until you resume it.") : "Connect it again to send from it."}
+            </Note>
+          )}
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-4">
           <Card className="overflow-hidden">
@@ -118,11 +162,13 @@ export default function DeliverabilityPage() {
               subtitle={dns ? `${dns.domain} · checked ${timeAgo(h?.lastCheck?.createdAt)}` : "Run checks to see SPF, DKIM and DMARC"}
               action={dns && <Badge tone={passed === 4 ? "ok" : passed >= 2 ? "warn" : "bad"}>{passed}/4 passing</Badge>}
             />
-            {dns ? (
+            {dns?.hostedProvider ? (
+              <p className="px-4 py-5 text-[13px] text-secondary-foreground">{dns.domain} signs and authenticates your emails for you. There&apos;s nothing to set up.</p>
+            ) : dns ? (
               <div className="divide-y">
                 <Row name="MX" check={dns.mx} detail={dns.mx.hosts?.slice(0, 2).join(", ") || dns.mx.provider || ""} />
                 <Row name="SPF" check={dns.spf} detail={dns.spf.record ?? "missing"} />
-                <Row name="DKIM" check={dns.dkim} detail={dns.dkim.selectors?.join(", ") || "no selector found"} />
+                <Row name="DKIM" check={dns.dkim} detail={dns.dkim.selectors?.join(", ")} unsure />
                 <Row name="DMARC" check={dns.dmarc} detail={dns.dmarc.record ?? "missing"} />
               </div>
             ) : (
@@ -152,22 +198,36 @@ export default function DeliverabilityPage() {
             </Card>
           ) : null}
           <Card className="overflow-hidden">
-            <CardHeader title="Inbox placement test" subtitle="Send a test to another mailbox you own and see whether it lands in Inbox or Spam" />
-            <div className="flex flex-wrap items-end gap-2 p-4">
-              <div className="min-w-56 flex-1">
-                <Input label="Seed address" type="email" value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="your-other-account@gmail.com" />
-              </div>
-              <Button loading={busy === "seed"} disabled={!seed} onClick={() => act("seed", () => post(`/mailboxes/${account.id}/placement-test`, { seedEmail: seed }), "Test email sent")}>
-                <MailCheck /> Send test
-              </Button>
-              {accounts.data!.items
-                .filter((a) => a.id !== account.id && a.provider === "gmail")
-                .map((s) => (
-                  <Button key={s.id} variant="secondary" loading={busy === "chk"} onClick={() => act("chk", () => post(`/mailboxes/${account.id}/placement-check`, { seedAccountId: s.id }), "Placement checked")}>
-                    Check via {s.email}
+            <CardHeader title="Inbox placement test" subtitle="Send a test to another mailbox of yours and see whether it lands in the inbox or in spam" />
+            {seed ? (
+              <div className="flex flex-wrap items-end gap-2 p-4">
+                <div className="min-w-56 flex-1">
+                  <Select label="Send it to" value={seed.id} onChange={(e) => setPicked(e.target.value)}>
+                    {seeds.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.email}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <Button loading={busy === "seed"} onClick={() => void act("seed", () => post(`/mailboxes/${account.id}/placement-test`, { seedAccountId: seed.id }), "Test sent. Check in a minute where it landed")}>
+                  <MailCheck /> Send test
+                </Button>
+                {waiting && (
+                  <Button
+                    variant="secondary"
+                    loading={busy === "look"}
+                    onClick={() => void act("look", () => post<{ results: Placement[] }>(`/mailboxes/${account.id}/placement-check`), ({ results }) => (results.length ? "Found it" : "Not there yet. Try again in a minute"))}
+                  >
+                    <RefreshCw /> See where it landed
                   </Button>
-                ))}
-            </div>
+                )}
+              </div>
+            ) : (
+              <p className="px-4 py-5 text-[13px] text-muted-foreground">
+                {PLAN_LIMITS[user.plan].mailboxes > 1 ? "Connect a second mailbox (Gmail) in Settings, and Miso looks where your test lands in it." : "This needs a second mailbox (Gmail) to send the test to. The Free plan has room for one."}
+              </p>
+            )}
             {(h?.placementTests.length ?? 0) > 0 && (
               <ul className="divide-y border-t">
                 {h!.placementTests.map((t) => (
@@ -175,7 +235,7 @@ export default function DeliverabilityPage() {
                     <span className="text-secondary-foreground">
                       {t.seedEmail} <span className="text-subtle-foreground">· {timeAgo(t.createdAt)}</span>
                     </span>
-                    <StatusPill tone={t.result === "inbox" ? "ok" : t.result === "spam" ? "bad" : "neutral"}>{t.result}</StatusPill>
+                    <StatusPill tone={PLACED[t.result][0]}>{PLACED[t.result][1]}</StatusPill>
                   </li>
                 ))}
               </ul>
@@ -186,7 +246,7 @@ export default function DeliverabilityPage() {
         <aside className="space-y-4">
           <Card className="p-4">
             <div className="flex items-center gap-3.5">
-              <Score value={h?.health.score ?? account.healthScore} size="lg" />
+              <Score value={h?.health.score ?? account.healthScore} size="lg" label="Inbox health" />
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold text-foreground">Inbox health</p>
                 <p className="truncate text-xs text-muted-foreground">{account.email}</p>
@@ -228,29 +288,46 @@ export default function DeliverabilityPage() {
             {account.warmupEnabled ? (
               <>
                 <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  Day {account.warmupDay ?? 1}: up to <span className="font-semibold text-foreground">{account.todayLimit}</span> emails today (target {account.dailyLimit} a day). Grows about 20% a day.
+                  Day {account.warmupDay ?? 1}: up to <span className="font-semibold text-foreground">{account.todayLimit}</span> emails a day now, growing about 20% a day until {account.dailyLimit}.
                 </p>
                 <Progress value={warm} className="mt-3" aria-label="Warm-up progress" />
               </>
             ) : (
               <p className="mt-1.5 text-xs text-muted-foreground">Off. Sending up to {account.todayLimit} a day.</p>
             )}
-            <p className="mt-3 text-[11px] text-subtle-foreground">Sent today: {account.sentToday}. Change limits in Settings.</p>
+            <p className="mt-3 text-[11px] text-subtle-foreground">{account.sentToday} sent in the last 24 hours. Change limits in Settings.</p>
           </Card>
           <Card className="overflow-hidden">
-            <CardHeader title="Suppression list" subtitle="Bounced or unsubscribed: never emailed again" />
-            {(h?.suppressions.length ?? 0) === 0 ? (
-              <p className="px-4 py-5 text-xs text-muted-foreground">Clean list.</p>
-            ) : (
-              <ul className="max-h-64 divide-y overflow-y-auto">
-                {h!.suppressions.map((s) => (
-                  <li key={s.id} className="flex items-center justify-between gap-2 px-4 py-2">
-                    <span className="truncate font-mono text-[11px] text-secondary-foreground">{s.email}</span>
-                    <Badge>{s.reason}</Badge>
+            <CardHeader title="Do not contact" subtitle="Miso never writes to these addresses" />
+            <form onSubmit={blockAddress} className="flex gap-2 border-b p-3">
+              <div className="min-w-0 flex-1">
+                <Input aria-label="Address to add" type="email" required value={block} onChange={(e) => setBlock(e.target.value)} placeholder="someone@company.com" />
+              </div>
+              <Button type="submit" variant="secondary" size="sm" loading={busy === "block"} disabled={!block} aria-label="Add to the list" className="h-8">
+                <Plus /> Add
+              </Button>
+            </form>
+            {h && h.suppressions.length === 0 && <p className="px-4 py-5 text-xs text-muted-foreground">Nobody yet. Addresses that come back, and people who ask us to stop, are added on their own.</p>}
+            {h && h.suppressions.length > 0 && (
+              <ul className="max-h-72 divide-y overflow-y-auto">
+                {h.suppressions.map((b) => (
+                  <li key={b.id} className="flex items-center gap-2 px-4 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs text-secondary-foreground" title={b.email}>
+                        {b.email}
+                      </p>
+                      <p className="text-[11px] text-subtle-foreground">{BLOCKED[b.reason]}</p>
+                    </div>
+                    {canUnblock(b) && (
+                      <Button size="sm" variant="ghost" aria-label={`Take ${b.email} off the list`} loading={busy === b.id} onClick={() => void act(b.id, () => del(`/mailboxes/suppressions/${b.id}`), `${b.email} can be emailed again`)}>
+                        <X />
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
+            {h?.suppressions.length === 100 && <p className="border-t px-4 py-2 text-[11px] text-subtle-foreground">The latest 100</p>}
           </Card>
         </aside>
       </div>

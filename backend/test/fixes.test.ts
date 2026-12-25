@@ -63,6 +63,7 @@ describe("analytics timeline", () => {
 
 describe("base64 polyfills vs pdf.js", () => {
   it("JWT sessions still work after a PDF has been parsed", async () => {
+    await import("../src/lib/polyfills"); // as in app.ts
     const { signSession, readSession } = await import("../src/lib/auth");
     const { pdfToText } = await import("../src/services/resume");
     const { makePdf } = await import("./pdf");

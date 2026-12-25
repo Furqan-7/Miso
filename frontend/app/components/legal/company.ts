@@ -28,7 +28,7 @@ export const COMPANY = {
   /** Floor of the liability cap, in US dollars, for people who paid nothing. */
   liabilityFloorUsd: 50,
   /** When either document last changed. */
-  updated: "11 December 2026",
+  updated: "24 December 2026",
 };
 
 /** True while a value is still a [placeholder]. */

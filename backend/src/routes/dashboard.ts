@@ -1,27 +1,26 @@
-import { computeInsights, effectiveDailyLimit, groupRates, PLAN_LIMITS, STAGES } from "shared";
-import { and, asc, desc, eq, gte, inArray, lt, lte, ne, sql } from "drizzle-orm";
+import { computeInsights, groupRates, localParts, PLAN_LIMITS, STAGES, zonedTimeToUtc } from "shared";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { db, schema } from "db";
 import { me } from "../lib/auth";
 import { outreachRecords } from "../services/analytics";
+import { OUT, outAt } from "../services/gate";
+import { mailboxLimit } from "../services/mailboxes";
 
 export const dashboardRouter = Router();
 
 const DAY = 86400000;
 
-function startOfUtcDay(d = new Date()) {
-  const x = new Date(d);
-  x.setUTCHours(0, 0, 0, 0);
-  return x;
+/** Monday 00:00 where the user lives. */
+function startOfWeek(tz: string, now = new Date()) {
+  const p = localParts(tz, now);
+  const monday = new Date(Date.UTC(p.year, p.month - 1, p.day - ((p.weekday + 6) % 7)));
+  return zonedTimeToUtc(tz, monday.getUTCFullYear(), monday.getUTCMonth() + 1, monday.getUTCDate(), 0);
 }
 
-/** Monday 00:00 UTC of the current week. */
-function startOfWeek(d = new Date()) {
-  const x = startOfUtcDay(d);
-  const dow = (x.getUTCDay() + 6) % 7;
-  return new Date(x.getTime() - dow * DAY);
-}
+/** Emails that used the day's limit: everything that left in the last 24 hours, except the user's own answers. */
+const usedToday = (userId: string, now = new Date()) => and(eq(schema.messages.userId, userId), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, [...OUT]), gt(outAt, new Date(now.getTime() - DAY)));
 
 async function count(q: Promise<{ n: number }[]>) {
   const [r] = await q;
@@ -31,17 +30,20 @@ async function count(q: Promise<{ n: number }[]>) {
 /** Sidebar badges: approvals waiting, unhandled replies, pipeline by stage, today's sends. */
 dashboardRouter.get("/nav-counts", async (req, res) => {
   const user = me(req);
-  const pendingApproval = await count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), eq(schema.messages.status, "pending_approval"))));
+  const waiting = await db
+    .select({ status: schema.messages.status, n: sql<number>`count(*)::int` })
+    .from(schema.messages)
+    .where(and(eq(schema.messages.userId, user.id), inArray(schema.messages.status, ["pending_approval", "held"])))
+    .groupBy(schema.messages.status);
   const unhandledReplies = await count(
     db.select({ n: sql<number>`count(*)::int` }).from(schema.replies).where(and(eq(schema.replies.userId, user.id), eq(schema.replies.handled, false), ne(schema.replies.category, "out_of_office"))),
   );
   const stageRows = await db.select({ stage: schema.applications.stage, n: sql<number>`count(*)::int` }).from(schema.applications).where(eq(schema.applications.userId, user.id)).groupBy(schema.applications.stage);
-  const sentToday = await count(
-    db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), gte(schema.messages.sentAt, startOfUtcDay()))),
-  );
+  const sentToday = await count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(usedToday(user.id)));
   const mailboxes = await count(db.select({ n: sql<number>`count(*)::int` }).from(schema.emailAccounts).where(and(eq(schema.emailAccounts.userId, user.id), eq(schema.emailAccounts.status, "active"))));
   res.json({
-    pendingApproval,
+    pendingApproval: waiting.find((w) => w.status === "pending_approval")?.n ?? 0,
+    held: waiting.find((w) => w.status === "held")?.n ?? 0,
     unhandledReplies,
     stages: Object.fromEntries(STAGES.map((s) => [s, stageRows.find((r) => r.stage === s)?.n ?? 0])),
     sentToday,
@@ -59,11 +61,19 @@ dashboardRouter.get("/dashboard", async (req, res) => {
 
   // ---- overview
   const sentIn = (from: Date, to: Date) =>
-    count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), inArray(schema.messages.status, ["sent", "bounced"]), gte(schema.messages.sentAt, from), lt(schema.messages.sentAt, to))));
+    count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, ["sent", "bounced"]), gte(schema.messages.sentAt, from), lt(schema.messages.sentAt, to))));
   const repliesIn = (from: Date, to: Date) =>
     count(db.select({ n: sql<number>`count(*)::int` }).from(schema.replies).where(and(eq(schema.replies.userId, user.id), ne(schema.replies.category, "out_of_office"), gte(schema.replies.receivedAt, from), lt(schema.replies.receivedAt, to))));
+  // Only what the list of jobs shows: open, not a scam, not hidden, and this user can apply
+  const { jobMatches: m, jobs: j } = schema;
   const matchesIn = (from: Date, to: Date) =>
-    count(db.select({ n: sql<number>`count(*)::int` }).from(schema.jobMatches).where(and(eq(schema.jobMatches.userId, user.id), gte(schema.jobMatches.score, 50), gte(schema.jobMatches.createdAt, from), lt(schema.jobMatches.createdAt, to))));
+    count(
+      db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(m)
+        .innerJoin(j, eq(m.jobId, j.id))
+        .where(and(eq(m.userId, user.id), gte(m.score, 50), eq(m.eligible, true), ne(m.status, "dismissed"), isNull(j.closedAt), lt(j.scamScore, 50), gte(m.createdAt, from), lt(m.createdAt, to))),
+    );
   const [sent, sentPrev, replies, repliesPrev, matches, matchesToday] = await Promise.all([
     sentIn(since, now),
     sentIn(prevSince, since),
@@ -91,16 +101,14 @@ dashboardRouter.get("/dashboard", async (req, res) => {
 
   // ---- sending capacity today (same limit the sender enforces)
   const accounts = await db.select().from(schema.emailAccounts).where(and(eq(schema.emailAccounts.userId, user.id), eq(schema.emailAccounts.status, "active")));
-  const limit = accounts.reduce(
-    (sum, a) => sum + effectiveDailyLimit({ planLimit: PLAN_LIMITS[user.plan].dailySends, accountLimit: a.dailyLimit, warmupEnabled: a.warmupEnabled, warmupStartedAt: a.warmupStartedAt, healthScore: a.healthScore, now }),
-    0,
-  );
-  const cappedLimit = Math.min(limit, PLAN_LIMITS[user.plan].dailySends);
-  const dayStart = startOfUtcDay(now);
-  const dayEnd = new Date(dayStart.getTime() + DAY);
-  const sentToday = await count(db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), gte(schema.messages.sentAt, dayStart))));
+  const limits = await Promise.all(accounts.map((a) => mailboxLimit(user, a, now)));
+  const cappedLimit = Math.min(limits.reduce((a, b) => a + b, 0), PLAN_LIMITS[user.plan].dailySends);
+  const [{ n: sentToday, first }] = await db.select({ n: sql<number>`count(*)::int`, first: sql<Date | null>`min(${outAt})`.mapWith(schema.messages.sentAt) }).from(schema.messages).where(usedToday(user.id, now));
   const scheduledToday = await count(
-    db.select({ n: sql<number>`count(*)::int` }).from(schema.messages).where(and(eq(schema.messages.userId, user.id), eq(schema.messages.status, "scheduled"), lte(schema.messages.scheduledAt, dayEnd))),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.userId, user.id), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, ["scheduled", "planned"]), lte(schema.messages.scheduledAt, new Date(now.getTime() + DAY)))),
   );
   const capacity = {
     limit: cappedLimit,
@@ -108,7 +116,8 @@ dashboardRouter.get("/dashboard", async (req, res) => {
     scheduled: Math.min(scheduledToday, Math.max(0, cappedLimit - sentToday)),
     free: Math.max(0, cappedLimit - sentToday - scheduledToday),
     mailboxes: accounts.length,
-    resetsInHours: Math.ceil((dayEnd.getTime() - now.getTime()) / 3600000),
+    // Limits look at the last 24 hours, so the next place opens a day after the oldest of those emails
+    resetsInHours: first ? Math.max(1, Math.ceil((first.getTime() + DAY - now.getTime()) / 3600000)) : null,
     paused: user.sendingPaused,
   };
 
@@ -146,7 +155,7 @@ dashboardRouter.get("/dashboard", async (req, res) => {
 
   // ---- upcoming: open reminders + next scheduled follow-ups
   const reminders = await db
-    .select({ id: schema.reminders.id, text: schema.reminders.text, dueAt: schema.reminders.dueAt, applicationId: schema.reminders.applicationId })
+    .select({ id: schema.reminders.id, kind: schema.reminders.kind, text: schema.reminders.text, dueAt: schema.reminders.dueAt, applicationId: schema.reminders.applicationId })
     .from(schema.reminders)
     .where(and(eq(schema.reminders.userId, user.id), eq(schema.reminders.done, false)))
     .orderBy(asc(schema.reminders.dueAt))
@@ -156,18 +165,19 @@ dashboardRouter.get("/dashboard", async (req, res) => {
     .from(schema.messages)
     .leftJoin(schema.contacts, eq(schema.messages.contactId, schema.contacts.id))
     .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id))
-    .where(and(eq(schema.messages.userId, user.id), eq(schema.messages.status, "scheduled")))
+    .where(and(eq(schema.messages.userId, user.id), inArray(schema.messages.status, ["scheduled", "planned"])))
     .orderBy(asc(schema.messages.scheduledAt))
     .limit(3);
   const upcoming = [
-    ...reminders.map((r) => ({ id: r.id, kind: /interview/i.test(r.text) ? "interview" : "reminder", title: r.text, at: r.dueAt, applicationId: r.applicationId })),
+    ...reminders.map((r) => ({ id: r.id, kind: r.kind === "interview" ? "interview" : "reminder", title: r.text, at: r.dueAt, applicationId: r.applicationId })),
     ...nextSends.map((m) => ({ id: m.id, kind: "send", title: `${m.step === 0 ? "Email" : `Follow-up ${m.step}`} to ${m.company ?? "contact"}`, at: m.scheduledAt, applicationId: m.applicationId })),
   ]
     .sort((a, b) => new Date(a.at ?? 0).getTime() - new Date(b.at ?? 0).getTime())
     .slice(0, 5);
 
   // ---- weekly goal + recap
-  const weekStart = startOfWeek(now);
+  const [{ timezone }] = await db.select({ timezone: schema.profiles.timezone }).from(schema.profiles).where(eq(schema.profiles.userId, user.id));
+  const weekStart = startOfWeek(timezone, now);
   const sentThisWeek = await sentIn(weekStart, new Date(now.getTime() + 1000));
   const weekRecords = records.filter((r) => r.sentAt >= new Date(now.getTime() - 7 * DAY));
   const interviews = await count(

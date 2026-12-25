@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { cn } from "@/app/lib/utils";
 import type { DashboardData, RateRow } from "@/app/types/api";
-import { pct } from "../common";
+import { pct, plural } from "../common";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
@@ -32,16 +32,16 @@ export function CapacityCard({ data }: { data: DashboardData }) {
         <div>
           <h3 className="text-[13px] font-semibold text-foreground">Sending capacity</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Today · resets in {c.resetsInHours}h · {c.mailboxes} {c.mailboxes === 1 ? "mailbox" : "mailboxes"}
+            {c.free === 0 && c.resetsInHours ? `Full. Room for another in ${c.resetsInHours}h` : "Counts the last 24 hours"} · {plural(c.mailboxes, "mailbox", "mailboxes")}
           </p>
         </div>
         <span className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground">
-          <Clock className="size-3" /> Today
+          <Clock className="size-3" /> 24 hours
         </span>
       </div>
       <p className="mt-5 flex items-baseline gap-2">
         <span className="text-[34px] font-semibold leading-none tracking-tight tabular text-foreground">{c.limit}</span>
-        <span className="text-[13px] text-muted-foreground">emails you can send today</span>
+        <span className="text-[13px] text-muted-foreground">{c.limit === 1 ? "email" : "emails"} a day</span>
       </p>
 
       {c.mailboxes === 0 ? (

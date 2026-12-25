@@ -13,22 +13,26 @@ import {
   LogOut,
   Mail,
   Menu,
+  PauseCircle,
   Plus,
   Puzzle,
   Search,
   Send,
+  ServerCog,
   Settings,
   Share2,
   ShieldCheck,
   SquareKanban,
   UserPlus,
   UserRound,
+  Users,
+  X,
   Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { initials, Loading, timeAgo, useToast } from "@/app/components/common";
+import { initials, Loading, Note, timeAgo, useToast } from "@/app/components/common";
 import { CommandMenu } from "@/app/components/shell/CommandMenu";
 import { LogoMark } from "@/app/components/Logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/app/components/ui/avatar";
@@ -40,16 +44,19 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/app/components/ui/pop
 import { Progress } from "@/app/components/ui/progress";
 import { Sheet, SheetContent, SheetTitle } from "@/app/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
+import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
+import { forgetAllEdits } from "@/app/hooks/useEdits";
+import { stopPush } from "@/app/lib/push";
 import { cn } from "@/app/lib/utils";
 import { api, post } from "@/app/services/api";
-import type { Notification, Profile, User } from "@/app/types/api";
+import type { Notification, Org, Profile, User } from "@/app/types/api";
 
 interface Session {
   user: User;
   profile: Profile;
-  org: { id: string; name: string; inviteCode: string; seats: number } | null;
-  reload: () => Promise<void>;
+  org: Org | null;
+  reload: () => Promise<boolean>;
 }
 const SessionCtx = createContext<Session | null>(null);
 export function useSession() {
@@ -60,6 +67,8 @@ export function useSession() {
 
 export interface NavCounts {
   pendingApproval: number;
+  /** Emails that failed a check and wait for a look. */
+  held: number;
   unhandledReplies: number;
   stages: Record<string, number>;
   sentToday: number;
@@ -84,10 +93,12 @@ const SECTION_TITLES: Record<string, string> = {
   campaigns: "Campaigns",
   inbox: "Inbox",
   tracker: "Tracker",
+  network: "Connections",
   analytics: "Analytics",
   deliverability: "Deliverability",
   settings: "Settings",
   org: "Placement cell",
+  admin: "Server",
 };
 
 const STAGE_META = [
@@ -108,8 +119,60 @@ function avatarUrl(profile: Profile) {
   return gh ? `https://github.com/${gh}.png?size=96` : undefined;
 }
 
+// ------------------------------------------------------------------ notifications
+/** The list opens where you are; opening it marks everything as read. */
+function Bells({ side, className }: { side: "right" | "bottom"; className?: string }) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  // the path in the query makes this refresh on every navigation
+  const { data } = useApi<{ items: Notification[]; unread: number }>(`/notifications?at=${encodeURIComponent(pathname)}`, { live: true });
+  const items = data?.items ?? [];
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o && data?.unread) void post("/notifications/read-all").catch(() => undefined);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button aria-label={data?.unread ? `Notifications, ${data.unread} new` : "Notifications"} className={cn("relative flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground", className)}>
+          <Bell className="size-[18px]" />
+          {!!data?.unread && <span className="absolute right-2 top-2 size-2 rounded-full bg-destructive ring-2 ring-sidebar" />}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side={side} align="end" className="w-80 p-0">
+        <p className="border-b px-3 py-2.5 text-[13px] font-semibold">Notifications</p>
+        <ul className="max-h-96 overflow-y-auto">
+          {items.length === 0 && <li className="px-3 py-8 text-center text-xs text-muted-foreground">You&apos;re all caught up</li>}
+          {items.map((n) => {
+            const text = (
+              <>
+                <p className="text-[13px] text-foreground">{n.title}</p>
+                {n.body && <p className="line-clamp-2 text-xs text-muted-foreground">{n.body}</p>}
+                <p className="mt-1 text-[11px] text-subtle-foreground">{timeAgo(n.createdAt)}</p>
+              </>
+            );
+            return (
+              <li key={n.id} className="border-b last:border-0">
+                {n.link ? (
+                  <Link href={n.link} onClick={() => setOpen(false)} className="block px-3 py-2.5 hover:bg-accent">
+                    {text}
+                  </Link>
+                ) : (
+                  <div className="px-3 py-2.5">{text}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 // ------------------------------------------------------------------ rail
-function Rail({ user, profile, onSignOut, unread, notifications, onOpenNotes, onHelp }: { user: User; profile: Profile; onSignOut: () => void; unread: number; notifications: Notification[]; onOpenNotes: () => void; onHelp: () => void }) {
+function Rail({ user, profile, onSignOut, onHelp }: { user: User; profile: Profile; onSignOut: () => void; onHelp: () => void }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Primary" className="hidden w-[52px] shrink-0 flex-col items-center gap-1 py-3 md:flex">
@@ -139,29 +202,7 @@ function Rail({ user, profile, onSignOut, unread, notifications, onOpenNotes, on
           </TooltipTrigger>
           <TooltipContent side="right">Help &amp; shortcuts</TooltipContent>
         </Tooltip>
-        <Popover onOpenChange={(o) => o && onOpenNotes()}>
-          <PopoverTrigger asChild>
-            <button aria-label="Notifications" className="relative flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
-              <Bell className="size-[18px]" />
-              {unread > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-destructive ring-2 ring-sidebar" />}
-            </button>
-          </PopoverTrigger>
-          <PopoverContent side="right" align="end" className="w-80 p-0">
-            <p className="border-b px-3 py-2.5 text-[13px] font-semibold">Notifications</p>
-            <ul className="max-h-96 overflow-y-auto">
-              {notifications.length === 0 && <li className="px-3 py-8 text-center text-xs text-muted-foreground">You&apos;re all caught up</li>}
-              {notifications.map((n) => (
-                <li key={n.id} className="border-b last:border-0">
-                  <Link href={n.link ?? "#"} className="block px-3 py-2.5 hover:bg-accent">
-                    <p className="text-[13px] text-foreground">{n.title}</p>
-                    {n.body && <p className="line-clamp-2 text-xs text-muted-foreground">{n.body}</p>}
-                    <p className="mt-1 text-[11px] text-subtle-foreground">{timeAgo(n.createdAt)}</p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </PopoverContent>
-        </Popover>
+        <Bells side="right" />
         <Tooltip>
           <TooltipTrigger asChild>
             <Link href="/settings" aria-label="Settings" className={cn("flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground", isActive(pathname, "/settings") && "bg-accent text-foreground")}>
@@ -183,7 +224,7 @@ function Rail({ user, profile, onSignOut, unread, notifications, onOpenNotes, on
               <p className="truncate text-[11px] font-normal text-muted-foreground">{user.email}</p>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {user.publicSlug && (
+            {user.publicSlug && profile.publicVisible && (
               <DropdownMenuItem asChild>
                 <a href={`/p/${user.publicSlug}`} target="_blank" rel="noreferrer">
                   <UserRound /> Public profile
@@ -245,7 +286,7 @@ function StageIcon({ className }: { className?: string }) {
   );
 }
 
-function Sidebar({ session, counts, onNavigate, onExtension }: { session: Session; counts: NavCounts | null; onNavigate?: () => void; onExtension: () => void }) {
+function Sidebar({ session, counts, onNavigate, onExtension, onSignOut }: { session: Session; counts: NavCounts | null; onNavigate?: () => void; onExtension: () => void; onSignOut?: () => void }) {
   const { user } = session;
   const limit = counts?.dailySendLimit ?? 0;
   const used = counts?.sentToday ?? 0;
@@ -263,14 +304,22 @@ function Sidebar({ session, counts, onNavigate, onExtension }: { session: Sessio
           <NavItem href="/dashboard" label="Home" icon={LayoutDashboard} onNavigate={onNavigate} />
           <NavItem href="/jobs" label="Jobs" icon={Briefcase} onNavigate={onNavigate} />
           <NavItem href="/outreach" label="Needs approval" icon={Send} count={counts?.pendingApproval} onNavigate={onNavigate} />
+          {!!counts?.held && (
+            <Link href="/outreach?tab=attention" onClick={onNavigate} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-warning transition hover:bg-accent">
+              <PauseCircle className="size-4" /> On hold
+              <span className="ml-auto text-[11px] tabular">{counts.held}</span>
+            </Link>
+          )}
           <NavItem href="/inbox" label="Inbox" icon={Inbox} count={counts?.unhandledReplies} onNavigate={onNavigate} />
           <NavItem href="/tracker" label="Tracker" icon={SquareKanban} onNavigate={onNavigate} />
         </div>
         <SidebarSection title="Workspace">
           <NavItem href="/campaigns" label="Campaigns" icon={Zap} onNavigate={onNavigate} />
+          <NavItem href="/network" label="Connections" icon={Users} onNavigate={onNavigate} />
           <NavItem href="/analytics" label="Analytics" icon={BarChart3} onNavigate={onNavigate} />
           <NavItem href="/deliverability" label="Deliverability" icon={ShieldCheck} onNavigate={onNavigate} />
-          {user.orgRole === "admin" && <NavItem href="/org" label="Placement cell" icon={GraduationCap} onNavigate={onNavigate} />}
+          {user.orgId && <NavItem href="/org" label="Placement cell" icon={GraduationCap} onNavigate={onNavigate} />}
+          {user.admin && <NavItem href="/admin" label="Server" icon={ServerCog} onNavigate={onNavigate} />}
         </SidebarSection>
         <SidebarSection title="Pipeline">
           {STAGE_META.map((s) => (
@@ -294,6 +343,15 @@ function Sidebar({ session, counts, onNavigate, onExtension }: { session: Sessio
             <Zap className="size-4 text-muted-foreground" /> Weekly AI recap
           </Link>
         </SidebarSection>
+        {onSignOut && (
+          // On a phone the icon column isn't there, so its last two buttons are here
+          <div className="mt-5 flex flex-col gap-0.5 border-t pt-3 md:hidden">
+            <NavItem href="/settings" label="Settings" icon={Settings} onNavigate={onNavigate} />
+            <button onClick={onSignOut} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
+              <LogOut className="size-4 text-muted-foreground" /> Sign out
+            </button>
+          </div>
+        )}
       </div>
       <div className="m-2 rounded-xl border bg-card p-3">
         <div className="flex items-center justify-between">
@@ -304,7 +362,7 @@ function Sidebar({ session, counts, onNavigate, onExtension }: { session: Sessio
         </div>
         <Progress value={limit ? Math.min(100, (used / limit) * 100) : 0} className="mt-2.5" />
         <div className="mt-2.5 flex items-center justify-between text-[11px]">
-          <span className="text-subtle-foreground">Resets at 00:00 UTC</span>
+          <span className="text-subtle-foreground">In the last 24 hours</span>
           {user.plan === "free" ? (
             <Link href="/settings?tab=plan" className="font-medium text-foreground hover:underline">
               Upgrade
@@ -328,7 +386,8 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
   const exportCsv = async () => {
     const board = await api<{ columns: Record<string, { company: { name: string }; job: { title: string; url: string } | null; contact: { name: string } | null; stage: string; source: string; updatedAt: string }[]> }>("/crm/board");
     const rows = Object.values(board.columns).flat();
-    const esc = (v: string) => `"${(v ?? "").replace(/"/g, '""')}"`;
+    // A spreadsheet runs a cell that starts with one of these, so it gets a ' in front
+    const esc = (v: string) => `"${(v ?? "").replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
     const csv = ["Company,Role,Contact,Stage,Source,Updated,Link", ...rows.map((r) => [r.company.name, r.job?.title ?? "", r.contact?.name ?? "", r.stage, r.source, r.updatedAt, r.job?.url ?? ""].map(esc).join(","))].join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `miso-pipeline-${new Date().toISOString().slice(0, 10)}.csv` });
@@ -345,7 +404,7 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
     toast("Profile link copied");
   };
   const invite = async () => {
-    await navigator.clipboard.writeText(`${location.origin}/auth/signup?invite=${org!.inviteCode}`);
+    await navigator.clipboard.writeText(`${location.origin}/auth/signup?invite=${encodeURIComponent(org!.inviteCode!)}`);
     toast("Student invite link copied");
   };
 
@@ -354,24 +413,25 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
       <button onClick={onMenu} aria-label="Open menu" className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground lg:hidden">
         <Menu className="size-4" />
       </button>
-      <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-[13px] sm:flex">
+      <nav aria-label="Breadcrumb" className="hidden shrink-0 items-center gap-1.5 text-[13px] sm:flex">
         <span className="text-muted-foreground">Miso</span>
         <span className="text-subtle-foreground">/</span>
-        <span className="truncate font-medium text-foreground">{section}</span>
+        <span className="font-medium text-foreground">{section}</span>
       </nav>
-      <button onClick={onSearch} className="mx-auto flex h-8 w-full max-w-[380px] items-center gap-2 rounded-lg border bg-card px-2.5 text-[13px] text-subtle-foreground transition hover:border-border-strong hover:text-muted-foreground">
-        <Search className="size-3.5" />
-        <span className="truncate">Search jobs, companies, people</span>
+      <button onClick={onSearch} className="mx-auto flex h-8 w-full min-w-0 max-w-[380px] items-center gap-2 rounded-lg border bg-card px-2.5 text-[13px] text-subtle-foreground transition hover:border-border-strong hover:text-muted-foreground">
+        <Search className="size-3.5 shrink-0" />
+        <span className="truncate">Search jobs, companies, pages</span>
         <Kbd className="ml-auto hidden sm:inline-flex">⌘K</Kbd>
       </button>
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5">
         <Button variant="outline" onClick={exportCsv} className="hidden bg-transparent md:inline-flex">
           <Download /> Export
         </Button>
         <Button variant="outline" onClick={share} className="hidden bg-transparent sm:inline-flex">
           <Share2 /> Share
         </Button>
-        {user.orgRole === "admin" && org ? (
+        <Bells side="bottom" className="md:hidden" />
+        {org?.inviteCode && org.approvedAt ? (
           <Button onClick={invite}>
             <UserPlus /> Invite
           </Button>
@@ -385,6 +445,27 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
   );
 }
 
+/** Until the address is confirmed there's no way back in after a forgotten password. */
+function ConfirmEmail({ email }: { email: string }) {
+  const { busy, run } = useAction({ toastErrors: true });
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
+  return (
+    <div className="flex items-center gap-3 border-b bg-muted/40 px-3 py-2 text-xs text-muted-foreground md:px-4">
+      <Mail className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        Confirm your email: we sent a link to <span className="text-foreground">{email}</span>. You need it to reset your password and to get email notices.
+      </p>
+      <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => run("resend", () => post("/auth/verify/resend"), "Sent. Check your spam folder too")}>
+        Send it again
+      </Button>
+      <button aria-label="Hide" onClick={() => setHidden(true)} className="rounded-md p-1 hover:bg-accent hover:text-foreground">
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ dialogs
 function ExtensionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
@@ -392,10 +473,10 @@ function ExtensionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Chrome extension</DialogTitle>
-          <DialogDescription>One click on any careers page or profile finds the right email and drafts a message.</DialogDescription>
+          <DialogDescription>On a careers page it saves the job, finds who to email and fills in the application form. You press submit.</DialogDescription>
         </DialogHeader>
         <ol className="grid gap-3 text-[13px] text-secondary-foreground">
-          {["Run pnpm build:extension in the project (or use the extension/ folder as is).", "Open chrome://extensions, turn on Developer mode, and choose Load unpacked.", "Pick the extension folder, pin Miso, and sign in from its popup."].map((t, i) => (
+          {["Run pnpm build:extension in the project (or use the extension/ folder as is).", "Open chrome://extensions, turn on Developer mode, and choose Load unpacked.", "Pick the extension folder, pin Miso, click its icon and choose Sign in. You sign in on this site, never in the extension."].map((t, i) => (
             <li key={t} className="flex gap-3">
               <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-muted text-[11px] tabular text-foreground">{i + 1}</span>
               {t}
@@ -410,8 +491,9 @@ function ExtensionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const rows = [
     ["⌘K", "Search jobs, companies and pages"],
-    ["Pause all", "Live switch on the dashboard stops every send instantly"],
-    ["Approval mode", "Every draft waits in Needs approval until you send it"],
+    ["Undo", "Approved emails wait five minutes, and you can take them back until they leave"],
+    ["On hold", "A check failed, so the email waits for you with the reason"],
+    ["Pause all", "The switch on the dashboard stops every send at once"],
   ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -437,35 +519,18 @@ function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [session, setSession] = useState<Omit<Session, "reload"> | null>(null);
+  const { data: session, error: failed, reload } = useApi<Omit<Session, "reload">>("/auth/me");
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [extOpen, setExtOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  // the path in the query makes these refresh on every navigation
-  const counts = useApi<NavCounts>(`/nav-counts?at=${encodeURIComponent(pathname)}`);
-  const notifications = useApi<{ items: Notification[]; unread: number }>(`/notifications?at=${encodeURIComponent(pathname)}`);
+  // the path in the query makes this refresh on every navigation
+  const counts = useApi<NavCounts>(`/nav-counts?at=${encodeURIComponent(pathname)}`, { live: true });
 
-  const load = async () => {
-    try {
-      setSession(await api<Omit<Session, "reload">>("/auth/me"));
-    } catch {
-      /* api() sends you to the sign-in page on 401 */
-    }
-  };
+  const newcomer = session !== null && !session.user.onboardedAt;
   useEffect(() => {
-    let alive = true;
-    api<Omit<Session, "reload">>("/auth/me")
-      .then((s) => {
-        if (!alive) return;
-        setSession(s);
-        if (!s.user.onboardedAt) router.replace("/onboarding");
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [router]);
+    if (newcomer) router.replace("/onboarding");
+  }, [newcomer, router]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -481,15 +546,24 @@ export function Shell({ children }: { children: ReactNode }) {
   if (!session) {
     return (
       <div className="ui-type flex min-h-dvh items-center justify-center bg-background">
-        <div className="w-full max-w-md">
-          <Loading label="Loading your workspace…" />
+        <div className="w-full max-w-md px-4">
+          {failed ? (
+            <Note tone="bad" title="Your workspace didn't load" action={<Button onClick={() => void reload()}>Try again</Button>}>
+              {failed}
+            </Note>
+          ) : (
+            <Loading label="Loading your workspace…" />
+          )}
         </div>
       </div>
     );
   }
-  const full: Session = { ...session, reload: load };
+  const full: Session = { ...session, reload };
   const signOut = async () => {
+    // Whoever uses this browser next shouldn't see this account's replies pop up
+    await stopPush().catch(() => undefined);
     await post("/auth/logout");
+    forgetAllEdits();
     router.push("/auth/signin");
   };
   const fullBleed = pathname === "/dashboard";
@@ -499,25 +573,26 @@ export function Shell({ children }: { children: ReactNode }) {
     <SessionCtx.Provider value={full}>
       <div className="ui-type flex h-dvh overflow-hidden bg-[#090909] text-[13px] text-foreground md:p-1.5">
         <div className="flex min-w-0 flex-1 overflow-hidden bg-sidebar md:rounded-2xl md:border md:border-border">
-          <Rail user={session.user} profile={session.profile} onSignOut={signOut} unread={notifications.data?.unread ?? 0} notifications={notifications.data?.items ?? []} onOpenNotes={() => notifications.data?.unread && void post("/notifications/read-all")} onHelp={() => setHelpOpen(true)} />
+          <Rail user={session.user} profile={session.profile} onSignOut={signOut} onHelp={() => setHelpOpen(true)} />
           <aside aria-label="Workspace" className="hidden w-[232px] shrink-0 border-r md:border-l lg:block">
             <Sidebar session={full} counts={counts.data} onExtension={() => setExtOpen(true)} />
           </aside>
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetContent side="left" className="w-[264px] gap-0 p-0">
               <SheetTitle className="sr-only">Navigation</SheetTitle>
-              <Sidebar session={full} counts={counts.data} onNavigate={() => setMenuOpen(false)} onExtension={() => setExtOpen(true)} />
+              <Sidebar session={full} counts={counts.data} onNavigate={() => setMenuOpen(false)} onExtension={() => setExtOpen(true)} onSignOut={signOut} />
             </SheetContent>
           </Sheet>
           <div className="flex min-w-0 flex-1 flex-col bg-background">
             <TopBar session={full} onMenu={() => setMenuOpen(true)} onSearch={() => setSearchOpen(true)} />
-            <main id="main" className="min-h-0 flex-1 overflow-y-auto">
+            {!session.user.emailVerified && <ConfirmEmail email={session.user.email} />}
+            <main id="main" className="relative min-h-0 flex-1 overflow-y-auto">
               {fullBleed ? children : <div className={cn("mx-auto w-full px-4 py-6 md:px-8 md:py-8", !wide && "max-w-6xl")}>{children}</div>}
             </main>
           </div>
         </div>
       </div>
-      <CommandMenu open={searchOpen} onOpenChange={setSearchOpen} isAdmin={session.user.orgRole === "admin"} />
+      <CommandMenu open={searchOpen} onOpenChange={setSearchOpen} user={session.user} onSendingChanged={reload} />
       <ExtensionDialog open={extOpen} onOpenChange={setExtOpen} />
       <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </SessionCtx.Provider>

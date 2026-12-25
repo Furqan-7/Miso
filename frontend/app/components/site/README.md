@@ -153,7 +153,7 @@ buttons and figures.
 | Display | `clamp(32px,3.2vw,46px)` / `1.04` | `-0.045em` | white, then `#a9a9a9` | hero `h1` |
 | Closing | `44px/48px`, `md:52px/56px` | `-0.05em` | white, then `#a9a9a9` | closing `h2` |
 | Section | `34px/40px` | `-0.045em` | white, then `#a9a9a9` | every section `h2` |
-| FAQ card | `27px/34px` | `-0.035em` | white | the question on a card |
+| FAQ card | `27px/34px` (`23px/30px` on phones) | `-0.035em` | white | the question on a card |
 | Row title | `26px/32px` | `-0.04em` | white | deep-dive `h3` |
 | Step title | `20px` | `-0.035em` | white | how-it-works `h3` |
 | Card title | `17px` | `-0.03em` | white | safety, extension and pricing `h3` |
@@ -220,7 +220,7 @@ this shape:
 <div>
   <h2 className="text-[34px] font-medium leading-[40px] tracking-[-0.045em]">
     <span className="block text-white">Every step to the offer.</span>
-    <span className="block text-[#a9a9a9]">Nothing to copy-paste.</span>
+    <span className="block text-[#a9a9a9]">All in one place.</span>
   </h2>
   <p className="mt-[24px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc]">
     Find roles, reach the right person, follow up and track every reply, all from your own inbox.
@@ -611,7 +611,7 @@ text can change without touching layout.
 - A scan band sweeps down. Corner brackets lock onto the title, company and description, with mono
   labels to the right.
 - The popup then drops in at the top right and reveals its rows one by one.
-- Below, a three-cell hairline row explains each kind of page.
+- Below, a hairline row of four cells (two by two on tablets) explains each kind of page.
 
 ### 10. Pricing (`#pricing`)
 
@@ -627,7 +627,8 @@ text can change without touching layout.
   - the top card flips on click to show the answer;
   - Next throws the top card off to the left;
   - Back brings it back.
-- Controls: Back, dot indicators, Answer/Question, and a primary Next.
+- Controls: Back, dot indicators (not on phones, where they don't fit), Answer/Question, and a primary Next.
+- Only the top card takes clicks. The hidden ones reach over the controls, so they let clicks through.
 - The deck is `aria-hidden`; a visually hidden `<dl>` holds every question and answer for screen
   readers.
 

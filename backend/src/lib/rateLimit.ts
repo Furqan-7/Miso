@@ -1,26 +1,38 @@
+import { lt, sql } from "drizzle-orm";
 import type { NextFunction, Request, Response } from "express";
+import { db, schema } from "db";
+import { fingerprint } from "./crypto";
 import { HttpError } from "./errors";
 
-/**
- * Small in-memory fixed-window limiter (per process). Good enough for auth endpoints on a single
- * API instance; put a shared store (Redis) behind it if you run several API replicas.
- */
-export function rateLimit(opts: { windowMs: number; max: number; key: (req: Request) => string }) {
-  const hits = new Map<string, { count: number; resetAt: number }>();
-  return (req: Request, res: Response, next: NextFunction) => {
-    const now = Date.now();
-    if (hits.size > 10_000) for (const [k, v] of hits) if (v.resetAt < now) hits.delete(k);
-    const k = opts.key(req);
-    const e = hits.get(k);
-    if (!e || e.resetAt < now) {
-      hits.set(k, { count: 1, resetAt: now + opts.windowMs });
-      return next();
+/** Count one attempt. Kept in Postgres, so every API process sees the same number. */
+export async function hit(name: string, key: string, windowMs: number): Promise<{ count: number; resetAt: Date }> {
+  const { rateLimits: r } = schema;
+  const over = lt(r.resetAt, sql`now()`);
+  const [row] = await db
+    .insert(r)
+    .values({ key: fingerprint(`${name}:${key}`), count: 1, resetAt: new Date(Date.now() + windowMs) })
+    .onConflictDoUpdate({ target: r.key, set: { count: sql`case when ${over} then 1 else ${r.count} + 1 end`, resetAt: sql`case when ${over} then excluded.reset_at else ${r.resetAt} end` } })
+    .returning({ count: r.count, resetAt: r.resetAt });
+  return row;
+}
+
+/** Throws once `max` attempts in the window are used up. */
+export async function limit(name: string, key: string, max: number, windowMs: number, message = "Too many attempts. Try again in a few minutes.") {
+  const r = await hit(name, key, windowMs);
+  if (r.count <= max) return;
+  const err = new HttpError(429, message);
+  err.retryAfter = Math.max(1, Math.ceil((r.resetAt.getTime() - Date.now()) / 1000));
+  throw err;
+}
+
+/** The same as middleware. */
+export function rateLimit(opts: { windowMs: number; max: number; key: (req: Request) => string; name?: string }) {
+  return async (req: Request, _res: Response, next: NextFunction) => {
+    try {
+      await limit(opts.name ?? "", opts.key(req), opts.max, opts.windowMs);
+      next();
+    } catch (e) {
+      next(e);
     }
-    e.count++;
-    if (e.count > opts.max) {
-      res.setHeader("retry-after", Math.ceil((e.resetAt - now) / 1000));
-      return next(new HttpError(429, "Too many attempts. Try again in a few minutes."));
-    }
-    next();
   };
 }

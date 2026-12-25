@@ -1,38 +1,47 @@
 "use client";
 
-import { ArrowLeft, Bookmark, Check, CircleCheck, ExternalLink, OctagonAlert, Sparkles, Users } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkCheck, ExternalLink, Info, OctagonAlert, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
+import { payText } from "shared";
+import { PeopleYouKnow } from "@/app/components/companies/PeopleYouKnow";
+import { ProofCard } from "@/app/components/companies/ProofCard";
+import { Badge, Button, Card, CardHeader, Empty, ErrorNote, LinkButton, Loading, Note, PageHeader, Score, Sign } from "@/app/components/common";
+import { ApplyCard } from "@/app/components/jobs/ApplyCard";
+import { GhostCard } from "@/app/components/jobs/GhostCard";
+import { SOURCE_LABEL } from "@/app/components/jobs/JobCard";
 import { ContactRow } from "@/app/components/outreach/ContactRow";
-import { salary, SOURCE_LABEL } from "@/app/components/jobs/JobCard";
-import { Badge, Button, Card, CardHeader, Empty, ErrorNote, LinkButton, Loading, PageHeader, Score, useToast } from "@/app/components/common";
 import { buttonVariants } from "@/app/components/ui/button";
-import { cn } from "@/app/lib/utils";
+import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
-import { errorMessage, post } from "@/app/services/api";
-import type { Company, Contact, Job, Match } from "@/app/types/api";
+import { cn } from "@/app/lib/utils";
+import { post } from "@/app/services/api";
+import type { JobDetail as Detail } from "@/app/types/api";
 
-export default function JobDetail({ params }: { params: Promise<{ id: string }> }) {
+interface Opinion {
+  score: number;
+  reasons: string[];
+  concerns: string[];
+  source: "ai" | "fallback";
+}
+
+/** The yearly amount, when the post gives it by the hour or month. */
+function yearly({ job, yearlyPay }: Detail) {
+  if (!yearlyPay || !job.salaryPeriod || job.salaryPeriod === "year") return null;
+  return payText({ salaryMin: yearlyPay.min, salaryMax: yearlyPay.max, currency: yearlyPay.currency, salaryPeriod: "year" });
+}
+
+export default function JobPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const toast = useToast();
-  const { data, loading, error, reload } = useApi<{ job: Job; match: Match | null; company: Company | null; contacts: Contact[] }>(`/jobs/${id}`);
-  const [ai, setAi] = useState<{ score: number; reasons: string[]; concerns: string[]; source: string } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { data, loading, error, reload } = useApi<Detail>(`/jobs/${id}`);
+  const { busy, run } = useAction({ toastErrors: true });
+  const [opinion, setOpinion] = useState<Opinion | null>(null);
 
   if (loading && !data) return <Loading />;
-  if (error || !data) return <ErrorNote>{error ?? "Not found"}</ErrorNote>;
+  if (!data) return <ErrorNote>{error ?? "Not found"}</ErrorNote>;
   const { job, match, company, contacts } = data;
-
-  const run = async (what: string, fn: () => Promise<void>) => {
-    setBusy(what);
-    try {
-      await fn();
-    } catch (e) {
-      toast(errorMessage(e), "bad");
-    } finally {
-      setBusy(null);
-    }
-  };
+  const saved = match?.status === "saved";
+  const pay = [payText(job), yearly(data) && `about ${yearly(data)}`].filter(Boolean).join(", ");
 
   return (
     <>
@@ -51,7 +60,7 @@ export default function JobDetail({ params }: { params: Promise<{ id: string }> 
               job.companyName
             )}
             {job.location ? ` · ${job.location}` : ""}
-            {salary(job) ? ` · ${salary(job)}` : ""}
+            {pay && ` · ${pay}`}
           </>
         }
         actions={
@@ -59,33 +68,46 @@ export default function JobDetail({ params }: { params: Promise<{ id: string }> 
             <a href={job.url} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline" }), "bg-transparent")}>
               <ExternalLink /> Open posting
             </a>
-            <Button variant="secondary" onClick={() => run("save", async () => { await post(`/jobs/${job.id}/status`, { status: "saved" }); toast("Saved to tracker"); })} loading={busy === "save"}>
-              <Bookmark /> Save
-            </Button>
-            <Button onClick={() => run("applied", async () => { await post(`/jobs/${job.id}/status`, { status: "applied" }); toast("Logged as applied"); })} loading={busy === "applied"}>
-              <CircleCheck /> I applied
-            </Button>
+            {match?.status !== "applied" && (
+              <Button variant="secondary" loading={busy === "save"} onClick={() => run("save", () => post(`/jobs/${job.id}/status`, { status: saved ? "new" : "saved" }), saved ? "Not saved any more. It's still in your tracker" : "Saved to your tracker").then(reload)}>
+                {saved ? <BookmarkCheck /> : <Bookmark />} {saved ? "Saved" : "Save"}
+              </Button>
+            )}
           </>
         }
       />
 
-      {job.scamScore >= 25 && (
-        <div role="alert" className="mb-4 flex gap-3 rounded-xl border border-destructive/30 bg-destructive/[0.07] p-4 text-[13px] text-destructive">
-          <OctagonAlert className="mt-0.5 size-4 shrink-0" />
-          <div>
-            <p className="font-semibold">This posting has signs of a scam ({job.scamScore}/100)</p>
+      <div className="mb-4 grid gap-3 empty:hidden">
+        {error && <ErrorNote>{error}</ErrorNote>}
+        {job.scamScore >= 25 && (
+          <Note tone="bad" icon={<OctagonAlert />} title={`This posting has signs of a scam (${job.scamScore}/100)`}>
             <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">
               {job.scamReasons.map((r) => (
                 <li key={r}>{r}</li>
               ))}
             </ul>
             <p className="mt-2 text-xs">Never pay to apply, and never share bank or ID documents before an offer.</p>
-          </div>
-        </div>
-      )}
+          </Note>
+        )}
+        {match && !match.eligible && (
+          <Note tone="warn" title="You probably can't apply for this one">
+            {match.ineligibleReason ?? "It's closed to people in your country"}. If that&apos;s wrong, set the countries where you can work in{" "}
+            <Link href="/settings?tab=search" className="underline underline-offset-2">
+              Settings
+            </Link>
+            .
+          </Note>
+        )}
+        {match?.eligible && match.headsUp && (
+          <Note icon={<Info />} title="Check this before you apply">
+            {match.headsUp}
+          </Note>
+        )}
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-4">
+          <ApplyCard jobId={job.id} onChanged={reload} />
           <Card className="overflow-hidden">
             <CardHeader
               title="People to contact"
@@ -101,14 +123,14 @@ export default function JobDetail({ params }: { params: Promise<{ id: string }> 
             {contacts.length ? (
               <div className="divide-y">
                 {contacts.map((c) => (
-                  <ContactRow key={c.id} contact={c} jobId={job.id} onChange={reload} />
+                  <ContactRow key={c.id} contact={c} jobs={[job]} onChange={reload} />
                 ))}
               </div>
             ) : (
               <Empty
                 icon={<Users className="size-4" />}
                 title="No contacts yet"
-                body="Open the company page to find the founder, CTO or recruiter and verify their email."
+                body={company ? "Open the company page to look for the founder, CTO or recruiter." : "We don't know which company this is, so we can't look for people there."}
                 action={
                   company && (
                     <LinkButton href={`/companies/${company.id}`} variant="secondary" size="sm">
@@ -119,9 +141,11 @@ export default function JobDetail({ params }: { params: Promise<{ id: string }> 
               />
             )}
           </Card>
+          {company && <PeopleYouKnow company={company} jobId={job.id} connections={data.connections} intros={data.intros} onChanged={reload} />}
+          {company && <ProofCard company={company} jobId={job.id} page={data.proof} onChanged={reload} />}
           <Card>
             <CardHeader title="Job description" />
-            <div className="prose-plain max-h-[32rem] overflow-y-auto p-4 text-[13px] leading-relaxed text-secondary-foreground">{job.description || "No description provided."}</div>
+            <div className="prose-plain max-h-[32rem] overflow-y-auto p-4 text-[13px] leading-relaxed text-secondary-foreground">{job.description || "The post has no description. Open the posting to read it."}</div>
           </Card>
         </div>
 
@@ -131,15 +155,15 @@ export default function JobDetail({ params }: { params: Promise<{ id: string }> 
               <Score value={match?.score ?? 0} size="lg" />
               <div>
                 <p className="text-[13px] font-semibold text-foreground">Match score</p>
-                <p className="text-xs text-muted-foreground">How well this fits your profile</p>
+                <p className="text-xs text-muted-foreground">{match ? "How well this fits your profile" : "Not scored yet"}</p>
               </div>
             </div>
             {match && (
               <>
                 <ul className="mt-4 space-y-2 text-xs text-secondary-foreground">
-                  {match.reasons.map((r) => (
+                  {match.reasons.filter((r) => !r.startsWith("Gaps: ")).map((r) => (
                     <li key={r} className="flex gap-2">
-                      <Check className="mt-px size-3.5 shrink-0 text-success" /> {r}
+                      <Sign good={!match.concerns.includes(r)} /> {r}
                     </li>
                   ))}
                 </ul>
@@ -157,22 +181,32 @@ export default function JobDetail({ params }: { params: Promise<{ id: string }> 
                 )}
               </>
             )}
-            <Button className="mt-4 w-full" variant="secondary" loading={busy === "ai"} onClick={() => run("ai", async () => { setAi(await post(`/jobs/${job.id}/ai-match`)); void reload(); })}>
+            <Button
+              className="mt-4 w-full"
+              variant="secondary"
+              loading={busy === "ai"}
+              onClick={() =>
+                run("ai", async () => {
+                  setOpinion(await post<Opinion>(`/jobs/${job.id}/ai-match`));
+                  await reload();
+                })
+              }
+            >
               <Sparkles /> Ask AI for a second opinion
             </Button>
-            {ai && (
+            {opinion && (
               <div className="mt-3 rounded-lg border bg-muted/40 p-3 text-xs">
                 <p className="font-medium text-foreground">
-                  AI score {ai.score}
-                  {ai.source === "fallback" && <span className="font-normal text-subtle-foreground"> · rule-based (AI not configured)</span>}
+                  {opinion.source === "ai" ? `AI score ${opinion.score}` : `Score ${opinion.score}`}
+                  {opinion.source === "fallback" && <span className="font-normal text-subtle-foreground"> · by our own rules, the AI wasn&apos;t available</span>}
                 </p>
                 <ul className="mt-1.5 space-y-1">
-                  {ai.reasons.map((r) => (
+                  {opinion.reasons.map((r) => (
                     <li key={r} className="text-secondary-foreground">
                       + {r}
                     </li>
                   ))}
-                  {ai.concerns.map((r) => (
+                  {opinion.concerns.map((r) => (
                     <li key={r} className="text-muted-foreground">
                       – {r}
                     </li>
@@ -181,6 +215,7 @@ export default function JobDetail({ params }: { params: Promise<{ id: string }> 
               </div>
             )}
           </Card>
+          <GhostCard jobId={job.id} ghost={data.ghost} replyScore={data.replyScore} onChecked={reload} />
           <Card className="p-4 text-xs">
             <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">Found on</p>
             <ul className="space-y-1.5">

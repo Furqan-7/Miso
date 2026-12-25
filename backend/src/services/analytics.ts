@@ -1,9 +1,10 @@
-import { abWinner, computeInsights, groupRates, type OutreachRecord } from "shared";
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { abSummary, abWinner, computeInsights, groupRates, localParts, pickTimezone, type OutreachRecord } from "shared";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { aiStructured } from "../lib/llm";
 import { db, schema } from "db";
 import { notify } from "./notify";
+import { spendQuota, type PlanUser } from "./usage";
 
 const POSITIVE = ["interested", "asked_for_resume", "referral"];
 
@@ -28,12 +29,16 @@ export async function outreachRecords(userId: string, sinceDays = 90): Promise<O
     .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id))
     .leftJoin(schema.applications, eq(schema.messages.applicationId, schema.applications.id))
     .leftJoin(schema.jobs, eq(schema.applications.jobId, schema.jobs.id))
-    .where(and(eq(schema.messages.userId, userId), inArray(schema.messages.status, ["sent", "bounced"]), gte(schema.messages.sentAt, since)));
+    .where(and(eq(schema.messages.userId, userId), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, ["sent", "bounced"]), gte(schema.messages.sentAt, since)));
   const msgIds = rows.map((r) => r.msg.id);
   const reps = msgIds.length ? await db.select({ messageId: schema.replies.messageId, category: schema.replies.category }).from(schema.replies).where(inArray(schema.replies.messageId, msgIds)) : [];
-  const replyBy = new Map(reps.map((r) => [r.messageId, r.category]));
+  // The best thing that came back counts: "I'm away" followed by "let's talk" is a yes
+  const rank = (c: string) => (POSITIVE.includes(c) ? 2 : c === "out_of_office" ? 0 : 1);
+  const replyBy = new Map<string, string>();
+  for (const r of reps) if (r.messageId && (!replyBy.has(r.messageId) || rank(r.category) > rank(replyBy.get(r.messageId)!))) replyBy.set(r.messageId, r.category);
   return rows.map(({ msg, contact, company, job }) => {
     const cat = replyBy.get(msg.id);
+    const tz = pickTimezone(contact?.timezone, company?.timezone);
     return {
       sentAt: msg.sentAt ?? msg.createdAt,
       opened: Boolean(msg.openedAt),
@@ -47,16 +52,22 @@ export async function outreachRecords(userId: string, sinceDays = 90): Promise<O
       companySize: company?.size ?? "unknown",
       contactRole: contact?.role ?? "other",
       step: msg.step,
+      ...(tz && msg.sentAt ? { localHour: localParts(tz, msg.sentAt).hour } : {}),
     };
   });
 }
 
-/** Continuous day-by-day series (zero days included) from the first send to today. */
-export function fillDays(m: Map<string, { date: string; sent: number; replies: number }>) {
+/** The calendar day where somebody lives, like "2026-03-09". */
+const dayIn = (tz: string, at: Date) => {
+  const p = localParts(tz, at);
+  return [p.year, String(p.month).padStart(2, "0"), String(p.day).padStart(2, "0")].join("-");
+};
+
+/** Continuous day-by-day series (zero days included) from the first send to `end`. */
+export function fillDays(m: Map<string, { date: string; sent: number; replies: number }>, end = new Date().toISOString().slice(0, 10)) {
   const dates = [...m.keys()].sort();
   if (!dates.length) return [];
   const out: { date: string; sent: number; replies: number }[] = [];
-  const end = new Date().toISOString().slice(0, 10);
   for (let d = new Date(`${dates[0]}T00:00:00Z`); ; d = new Date(d.getTime() + 86400000)) {
     const key = d.toISOString().slice(0, 10);
     out.push(m.get(key) ?? { date: key, sent: 0, replies: 0 });
@@ -70,16 +81,17 @@ export async function analyticsOverview(userId: string, sinceDays = 90) {
   const delivered = recs.filter((r) => !r.bounced);
   const sent = recs.length;
   const pct = (n: number, d: number) => (d ? n / d : 0);
-  // A/B per campaign
+  // A/B per campaign: how many people answered, whichever email of the sequence got them to
+  const answered = sql`(${schema.messages.repliedAt} is not null or exists (select 1 from messages f where f.kind = 'followup' and f.replied_at is not null and f.application_id = ${schema.messages.applicationId} and f.to_email = ${schema.messages.toEmail}))`;
   const ab = await db
     .select({
       campaignId: schema.messages.campaignId,
       variant: schema.messages.variant,
       sent: sql<number>`count(*)::int`,
-      replies: sql<number>`count(${schema.messages.repliedAt})::int`,
+      replies: sql<number>`(count(*) filter (where ${answered}))::int`,
     })
     .from(schema.messages)
-    .where(and(eq(schema.messages.userId, userId), eq(schema.messages.status, "sent"), sql`${schema.messages.variant} is not null`))
+    .where(and(eq(schema.messages.userId, userId), eq(schema.messages.status, "sent"), eq(schema.messages.kind, "cold"), sql`${schema.messages.variant} is not null`))
     .groupBy(schema.messages.campaignId, schema.messages.variant);
   const byCampaign = new Map<string, { A?: { sent: number; replies: number }; B?: { sent: number; replies: number } }>();
   for (const r of ab) {
@@ -88,12 +100,15 @@ export async function analyticsOverview(userId: string, sinceDays = 90) {
     e[r.variant as "A" | "B"] = { sent: r.sent, replies: r.replies };
     byCampaign.set(k, e);
   }
-  const abTests = [...byCampaign.entries()].map(([campaignId, v]) => ({ campaignId, ...v, winner: v.A && v.B ? abWinner(v.A, v.B) : null }));
+  const ids = [...byCampaign.keys()].filter((k) => k !== "none");
+  const names = new Map(ids.length ? (await db.select({ id: schema.campaigns.id, name: schema.campaigns.name }).from(schema.campaigns).where(inArray(schema.campaigns.id, ids))).map((c) => [c.id, c.name]) : []);
+  const abTests = [...byCampaign.entries()].map(([campaignId, v]) => ({ campaignId, name: names.get(campaignId) ?? "Emails outside a campaign", ...v, winner: v.A && v.B ? abWinner(v.A, v.B) : null, summary: v.A && v.B ? abSummary(v.A, v.B) : "Only one version has gone out so far." }));
 
-  // Daily timeline
+  // Daily timeline, in the user's own days
+  const [{ timezone }] = await db.select({ timezone: schema.profiles.timezone }).from(schema.profiles).where(eq(schema.profiles.userId, userId));
   const timeline = new Map<string, { date: string; sent: number; replies: number }>();
   for (const r of recs) {
-    const d = r.sentAt.toISOString().slice(0, 10);
+    const d = dayIn(timezone, r.sentAt);
     const e = timeline.get(d) ?? { date: d, sent: 0, replies: 0 };
     e.sent++;
     if (r.replied) e.replies++;
@@ -120,7 +135,7 @@ export async function analyticsOverview(userId: string, sinceDays = 90) {
     byTone: groupRates(recs, (r) => r.tone),
     byStep: groupRates(recs, (r) => (r.step === 0 ? "initial" : `follow-up ${r.step}`)),
     abTests,
-    timeline: fillDays(timeline),
+    timeline: fillDays(timeline, dayIn(timezone, new Date())),
     insights: computeInsights(recs),
   };
 }
@@ -128,8 +143,9 @@ export async function analyticsOverview(userId: string, sinceDays = 90) {
 const AdviceSchema = z.object({ suggestions: z.array(z.object({ title: z.string(), detail: z.string() })) });
 
 /** AI suggestions on what to change, grounded in the user's own numbers. */
-export async function aiAdvice(userId: string) {
-  const o = await analyticsOverview(userId);
+export async function aiAdvice(user: PlanUser) {
+  await spendQuota(user, "ai_actions");
+  const o = await analyticsOverview(user.id);
   const { data } = await aiStructured({
     task: "advice",
     schema: AdviceSchema,
@@ -146,12 +162,15 @@ export async function aiAdvice(userId: string) {
   return data.suggestions;
 }
 
-export async function weeklyReport(userId: string) {
+/** The last seven days in a few lines, sent to the user unless `send` is off. Null, and nothing sent, when there's nothing to report. */
+export async function weeklyReport(userId: string, { send = true } = {}) {
   const o = await analyticsOverview(userId, 7);
+  if (!o.totals.sent) return null;
+  const { sent, replyRate, positive } = o.totals;
   const lines = [
-    `${o.totals.sent} emails sent, ${Math.round(o.totals.replyRate * 100)}% reply rate, ${o.totals.positive} positive replies.`,
+    `${sent} ${sent === 1 ? "email" : "emails"} sent, ${Math.round(replyRate * 100)}% reply rate, ${positive} positive ${positive === 1 ? "reply" : "replies"}.`,
     ...o.insights.slice(0, 3).map((i) => i.text),
   ];
-  await notify(userId, { type: "weekly_report", title: "Your weekly outreach report", body: lines.join(" "), link: "/analytics" });
+  if (send) await notify(userId, { type: "weekly_report", title: "Your weekly outreach report", body: lines.join(" "), link: "/analytics" });
   return { ...o, summary: lines };
 }
