@@ -5,6 +5,7 @@ import { z } from "zod";
 import { chunks, inSteps, mapLimit } from "../lib/async";
 import { aiStructured } from "../lib/llm";
 import { db, schema } from "db";
+import { config, SOURCES } from "../config";
 import { httpUrl } from "../lib/http";
 import { logger } from "../lib/logger";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
@@ -252,14 +253,14 @@ export async function ingestFunding(items: FundingItem[]): Promise<number> {
   return n;
 }
 
-export type SourceName = "ats" | "remotive" | "remoteok" | "hn" | "yc" | "x" | "funding";
-export const ALL_SOURCES: SourceName[] = ["ats", "remotive", "remoteok", "hn", "yc", "x", "funding"];
+export type SourceName = (typeof SOURCES)[number];
 
 /** Remotive asks to be read at most four times a day. The schedule does that, so a search in between leaves it out. */
 const REMOTIVE_PAUSE = 5.9 * 3_600_000;
 
 /** Pull from every configured source, ingest, and score for all users. Each source fails independently. */
-export async function runDiscovery(sources: SourceName[] = ALL_SOURCES) {
+export async function runDiscovery(wanted: readonly SourceName[] = SOURCES) {
+  const sources = wanted.filter((s) => !config.DISCOVERY_SKIP.includes(s));
   const report: Record<string, { ok: boolean; count: number; error?: string }> = {};
   const all: RawJob[] = [];
   const whole: { board: Board; ids: string[] }[] = [];

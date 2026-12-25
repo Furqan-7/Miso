@@ -2,13 +2,14 @@ import { companyKey } from "shared";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
+import { SOURCES } from "../config";
 import { me } from "../lib/auth";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
 import { WebLink } from "../lib/http";
 import { companyDomain, findOrCreateCompany, nameFromDomain } from "../services/companies";
 import { contactsFor } from "../services/contacts";
-import { addUserJobs, aiMatch, ALL_SOURCES, companyForBoard, dailyFeed, ingestJobs, runDiscovery, scoreJobsForUser, searchEverywhere, shownMatch, yearlyPay, type SourceName } from "../ingest";
+import { addUserJobs, aiMatch, companyForBoard, dailyFeed, ingestJobs, runDiscovery, scoreJobsForUser, searchEverywhere, shownMatch, yearlyPay } from "../ingest";
 import { needsCheck, recheckJob } from "../ingest/jobCheck";
 import { detectAts, fetchAts, type RawJob } from "../ingest/sources";
 import { upsertApplication } from "../services/applications";
@@ -149,13 +150,13 @@ jobsRouter.post("/import", async (req, res) => {
 
 /** Run discovery now (normally the worker does this on a schedule). */
 jobsRouter.post("/discover", async (req, res) => {
-  const { sources } = z.object({ sources: z.array(z.enum(ALL_SOURCES as [SourceName, ...SourceName[]])).max(ALL_SOURCES.length).optional() }).parse(req.body ?? {});
+  const { sources } = z.object({ sources: z.array(z.enum(SOURCES)).max(SOURCES.length).optional() }).parse(req.body ?? {});
   const user = me(req);
   await spendQuota(user, "discoveries");
   // The sources are the same for everyone: right after a full run there's nothing new to fetch
   const last = (await heartbeats()).discovery;
   const fresh = last?.ok && Date.now() - new Date(last.at).getTime() < 30 * 60_000;
-  const everywhere = !sources || ALL_SOURCES.every((s) => sources.includes(s));
+  const everywhere = !sources || SOURCES.every((s) => sources.includes(s));
   const result = fresh ? { report: {}, ingest: { received: 0, inserted: 0, merged: 0, jobIds: [], updatedIds: [] }, funding: 0, closed: 0, failed: [] } : everywhere ? await searchEverywhere() : await runDiscovery(sources);
   if (everywhere && !fresh) await heartbeat("discovery", true);
   const scored = await scoreJobsForUser(user.id);

@@ -22,12 +22,18 @@ export function jobSearch(typed: string, as: "whole" | "start" = "whole"): { whe
   return { where: and(...words.map((w) => or(w.onTop, w.inText)))!, rank: sql.join(words.map((w) => sql`(${w.onTop})::int`), sql` + `) };
 }
 
-/** The same for a list that changes while somebody types: no job says "fron", but many have a word that begins like that. */
+/**
+ * The same for a list that changes while somebody types: no job says "fron", but many have a word that begins like
+ * that. Going through all the texts is the slow part, so it happens once here and the list only gets what was found.
+ */
 export async function typedSearch(userId: string, typed: string): Promise<ReturnType<typeof jobSearch>> {
   const { jobs, jobMatches } = schema;
-  const words = jobSearch(typed);
-  const [found] = await db.select({ id: jobs.id }).from(jobMatches).innerJoin(jobs, eq(jobMatches.jobId, jobs.id)).where(and(eq(jobMatches.userId, userId), ne(jobMatches.status, "dismissed"), words.where)).limit(1);
-  return found ? words : jobSearch(typed, "start");
+  const find = async (as: "whole" | "start") => {
+    const { where, rank } = jobSearch(typed, as);
+    const found = await db.select({ id: jobs.id }).from(jobMatches).innerJoin(jobs, eq(jobMatches.jobId, jobs.id)).where(and(eq(jobMatches.userId, userId), ne(jobMatches.status, "dismissed"), where));
+    return found.length ? { where: sql`${jobs.id} = any(${sql.param(found.map((j) => j.id))}::uuid[])`, rank } : null;
+  };
+  return (await find("whole")) ?? (await find("start")) ?? { where: sql`false` };
 }
 
 /** One of those jobs. Anybody else's doesn't exist, as far as this user can tell. */

@@ -551,6 +551,7 @@ describe("searching the list", () => {
     expect(engineers[2]).toBe("Frontend Intern"); // only its text speaks of engineers
     expect(await titles("java")).toEqual([]);
     expect(await titles("100% _")).toEqual([]);
+    expect(await titles("findly zzyzx")).toEqual([]);
     expect(await titles("(((")).toEqual([]);
     const picked = async (query: string) => ((await user.agent.post("/api/campaigns/preview").send({ filters: { query, minScore: 0 } }).expect(200)).body.items as { job: { title: string } }[]).map((t) => t.job.title).sort();
     expect(await picked("intern")).toEqual(["Backend Engineer", "Frontend Intern"]);
@@ -788,6 +789,16 @@ describe("the search for jobs", () => {
     expect(web.asked.filter((u) => u === REMOTIVE)).toHaveLength(1);
     await db.update(schema.platformSettings).set({ value: { remotive: new Date(Date.now() - 6 * HOUR).toISOString() } }).where(eq(schema.platformSettings.key, "read"));
     expect((await runDiscovery(["remotive"])).report).toEqual({ remotive: { ok: true, count: 1 } });
+  });
+
+  it("leaves out a source that the settings switch off, whoever asks", async () => {
+    await fromScratch();
+    config.DISCOVERY_SKIP = ["remotive"];
+    onTestFinished(() => void (config.DISCOVERY_SKIP = []));
+    web.page(REMOTIVE, { jobs: [{ id: 990_002, url: "https://remotive.com/remote-jobs/software-dev/engineer-990002", title: "Remote Engineer", company_name: "Farfield", description: WORK }] });
+    expect(Object.keys((await runDiscovery(["remotive", "remoteok"])).report)).toEqual(["remoteok"]);
+    expect((await runDiscovery()).report).not.toHaveProperty("remotive");
+    expect(web.asked).not.toContain(REMOTIVE);
   });
 
   it("says which sources gave no answer: down, moved, or suddenly empty", async () => {

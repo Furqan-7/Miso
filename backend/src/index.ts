@@ -1,3 +1,4 @@
+import type { Server } from "node:http";
 import { createApp } from "./app";
 import { config, productionWarnings } from "./config";
 import { runMigrations } from "db/migrate";
@@ -8,7 +9,11 @@ async function main() {
   await runMigrations();
   if (config.NODE_ENV === "production") for (const w of productionWarnings(config)) logger.warn(w);
   const app = createApp();
-  const server = app.listen(config.PORT, () => logger.info(`API listening on :${config.PORT}`, { ai: Boolean(config.ANTHROPIC_API_KEY) }));
+  const server = await new Promise<Server>((resolve, reject) => {
+    // Express also calls back when it could not listen, because another program has the port
+    const s = app.listen(config.PORT, (error) => (error ? reject(error) : resolve(s)));
+  });
+  logger.info(`API listening on :${config.PORT}`, { ai: Boolean(config.ANTHROPIC_API_KEY) });
 
   // Without a separate worker/Redis (e.g. quick local runs), run the light tasks in-process.
   if (config.RUN_SCHEDULER_INLINE) {

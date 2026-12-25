@@ -1,9 +1,12 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { and, eq, sql } from "drizzle-orm";
 import { SignJWT, UnsecuredJWT } from "jose";
 import request from "supertest";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db, pool, schema } from "db";
 import { decodeWords, mail } from "./mailServer";
 import { account, after, approved, campaign, colleague, connect, DAY, HOUR, job, message, MINUTE, newUser, NO_GAP, notices, person, quiet, type TestUser } from "./helpers";
@@ -835,6 +838,22 @@ describe("starting the live server", () => {
     expect(productionProblems({ ...good, ENCRYPTION_KEY: good.JWT_SECRET })).toHaveLength(1);
     expect(productionProblems({ ...good, APP_URL: "http://miso.example.org" })).toHaveLength(1);
     expect(productionProblems({ ...good, GOOGLE_PUBSUB_TOPIC: "projects/x/topics/y" })).toHaveLength(1);
+  });
+
+  it("stops with the reason when another program has the port", async () => {
+    const other = createServer().listen(0);
+    await once(other, "listening");
+    const { port } = other.address() as AddressInfo;
+    const api = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], { env: { ...process.env, NODE_ENV: "development", LOG_LEVEL: "info", PORT: String(port) } });
+    onTestFinished(() => {
+      api.kill("SIGKILL");
+      other.close();
+    });
+    let said = "";
+    for (const out of [api.stdout, api.stderr]) out.on("data", (d) => (said += d));
+    expect(await once(api, "exit")).toEqual([1, null]);
+    expect(said).toContain("EADDRINUSE");
+    expect(said).not.toContain("API listening");
   });
 });
 

@@ -16,6 +16,11 @@ const amount = (def: number) =>
     .transform((v) => (v === undefined || v.trim() === "" ? def : Number(v)))
     .pipe(z.number().min(0));
 
+const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+
+/** Where jobs and news come from. "ats" is the companies' own hiring pages. */
+export const SOURCES = ["ats", "remotive", "remoteok", "hn", "yc", "x", "funding"] as const;
+
 const DEFAULT_JWT = "dev-secret-change-me-please-32chars";
 const DEFAULT_ENC = "dev-encryption-key-change-me-32bytes!";
 
@@ -71,6 +76,7 @@ const Env = z.object({
   SMTP_VERIFY_FROM: z.string().default("verify@example.com"),
   SMTP_VERIFY_ENABLED: bool(true),
   DISCOVERY_COMPANIES: z.string().optional(), // comma list like greenhouse:stripe,lever:meesho
+  DISCOVERY_SKIP: z.string().default("").transform((s) => list(s.toLowerCase())).pipe(z.array(z.enum(SOURCES))), // comma list of SOURCES to leave out
   OFFLINE: bool(false), // skip all outbound network calls (tests)
   RUN_SCHEDULER_INLINE: bool(false), // run ticks in the API process when no worker
 });
@@ -95,12 +101,13 @@ export function productionProblems(c: Pick<Config, "JWT_SECRET" | "ENCRYPTION_KE
 }
 
 /** Things that work badly rather than unsafely, so they only show up in the log. */
-export function productionWarnings(c: Pick<Config, "RESEND_API_KEY" | "ADMIN_EMAILS" | "DATABASE_URL" | "ANTHROPIC_API_KEY">): string[] {
+export function productionWarnings(c: Pick<Config, "RESEND_API_KEY" | "ADMIN_EMAILS" | "DATABASE_URL" | "ANTHROPIC_API_KEY" | "DISCOVERY_SKIP">): string[] {
   return [
     ...(c.RESEND_API_KEY ? [] : ["RESEND_API_KEY is not set: nobody can reset a password or confirm their email"]),
     ...(c.ADMIN_EMAILS.trim() ? [] : ["ADMIN_EMAILS is not set: nobody can stop sending, approve colleges or see alerts"]),
     ...(/:postgres@/.test(c.DATABASE_URL) ? ["the database still has its default password"] : []),
     ...(c.ANTHROPIC_API_KEY ? [] : ["ANTHROPIC_API_KEY is not set: emails come from templates and always wait for approval"]),
+    ...(c.DISCOVERY_SKIP.includes("remotive") ? [] : ["Remotive's terms forbid showing their jobs only after a sign-up: ask them first, or set DISCOVERY_SKIP=remotive"]),
   ];
 }
 
@@ -109,7 +116,6 @@ if (config.NODE_ENV === "production") {
   if (problems.length) throw new Error(`Miso won't start in production yet:\n- ${problems.join("\n- ")}`);
 }
 
-const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 export const adminEmails = list(config.ADMIN_EMAILS.toLowerCase());
 export const extensionIds = list(config.EXTENSION_IDS);
 export const isExtensionId = (id: string) => /^[a-p]{32}$/.test(id) && (extensionIds.includes(id) || config.NODE_ENV !== "production");
