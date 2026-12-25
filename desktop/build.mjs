@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync,
 import { createRequire } from "node:module";
 import path from "node:path";
 import { build } from "esbuild";
+import { NtExecutable, NtExecutableResource } from "resedit";
 
 const here = import.meta.dirname;
 const root = path.join(here, "..");
@@ -64,7 +65,7 @@ execFileSync(process.execPath, [createRequire(path.join(frontend, "package.json"
 const built = path.join(frontend, ".next-laptop");
 const website = path.join(parts, "website");
 const standalone = path.join(built, "standalone");
-const real = (from) => !from.includes(`${path.sep}node_modules`);
+const real = (from) => path.basename(from) !== "node_modules"; // some of Next's own files start with that name
 cpSync(path.join(standalone, "frontend"), path.join(website, "frontend"), { recursive: true, filter: real });
 cpSync(path.join(built, "static"), path.join(website, "frontend", ".next-laptop", "static"), { recursive: true });
 cpSync(path.join(frontend, "public"), path.join(website, "frontend", "public"), { recursive: true });
@@ -87,6 +88,25 @@ const place = (from) => {
 place(realpathSync(path.join(standalone, "frontend", "node_modules", "next")));
 
 // ---------------------------------------------------------------- PostgreSQL
+/**
+ * PostgreSQL's Windows programs read names in the computer's old character set, and stop at a folder like
+ * C:\\Users\\Zoë, or can't even name it. A line in the program's manifest makes Windows give them UTF-8.
+ */
+function namesInUtf8(file) {
+  const program = NtExecutable.from(readFileSync(file), { ignoreCert: true });
+  const resources = NtExecutableResource.from(program);
+  if (resources.entries.some((e) => e.type === 24)) throw new Error(`${file} has a manifest of its own now. Add the line to that one.`);
+  const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage></windowsSettings></application>
+</assembly>
+`;
+  const bin = new TextEncoder().encode(manifest);
+  resources.entries.push({ type: 24, id: 1, lang: 1033, codepage: 65001, bin: bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength) });
+  resources.outputResource(program);
+  writeFileSync(file, Buffer.from(program.generate()));
+}
 say("PostgreSQL");
 const pkg = `@embedded-postgres/${windows ? "windows" : process.platform}-${process.arch}`;
 const postgres = path.join(path.dirname(createRequire(path.join(here, "package.json")).resolve(pkg)), "..");
@@ -116,6 +136,7 @@ for (let i = 0; i < keep.length; i++) {
   for (const [name, source] of links) if (text.includes(`${name.toLowerCase()}\0`) && !existsSync(path.join(to, libFolder, name))) put(`${libFolder}/${name}`, source);
 }
 if (windows) {
+  for (const p of ["postgres", "initdb", "pg_ctl"]) namesInUtf8(path.join(to, "bin", `${p}.exe`));
   // Microsoft's C++ runtime, which a new computer doesn't have. It may be passed on with a program.
   const studio = "C:\\Program Files\\Microsoft Visual Studio";
   const inside = (dir, name) => (existsSync(dir) ? readdirSync(dir).filter((n) => name.test(n)).map((n) => path.join(dir, n)) : []);

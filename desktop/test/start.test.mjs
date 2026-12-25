@@ -10,8 +10,8 @@ import { afterEach, test } from "node:test";
 
 const PROGRAM = process.env.MISO_PROGRAM;
 const RUN = path.join(import.meta.dirname, "..", "app", "run.mjs");
-// A name with a space and an accent, as many people's folders have
-const home = path.join(mkdtempSync(path.join(tmpdir(), "miso ")), "Zoë's Miso");
+// A name with a space, an accent and letters that many Windows computers have no character set for
+const home = path.join(mkdtempSync(path.join(tmpdir(), "miso ")), "Zoë 李's Miso");
 const running = new Set();
 afterEach(() => running.forEach((p) => p.kill("SIGKILL"))); // of a test that broke off
 
@@ -69,6 +69,8 @@ test("the first start makes everything, and one link signs in once", async () =>
   const files = [...page.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)].map((x) => x[1]);
   assert.ok(files.length > 3);
   for (const f of files) assert.ok(await answers(`${m.url}${f}`), f);
+  for (const where of ["/onboarding", "/dashboard", "/jobs", "/jobs/x", "/companies/x", "/campaigns", "/campaigns/new", "/campaigns/x", "/outreach", "/inbox", "/tracker", "/network", "/settings", "/terms", "/privacy"]) assert.ok(await answers(`${m.url}${where}`), where);
+  assert.equal((await fetch(`${m.url}/p/x`)).status, 404); // public pages are only online
   const signIn = () => call(m, "/auth/open", { method: "POST", body: JSON.stringify({ code: m.code }) });
   const first = await signIn();
   assert.equal(first.status, 200, await first.clone().text());
