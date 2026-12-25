@@ -1,5 +1,6 @@
 node_modules
 .next
+.next-laptop
 .env
 .env.*
 !.env.example
@@ -7,6 +8,7 @@ node_modules
 .vscode
 dist
 /backend/uploads
+/ai-comparison.html
 extension/dist/
 coverage
 *.log
@@ -15,3 +17,6 @@ next-env.d.ts
 test-results
 playwright-report
 dump.rdb
+/desktop/app
+/desktop/installers
+/deploy/backups

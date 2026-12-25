@@ -8,6 +8,7 @@ import { HttpError, notFound } from "../lib/errors";
 import { logger } from "../lib/logger";
 import { untrusted, UNTRUSTED_RULE } from "../lib/untrusted";
 import { researchCompany } from "./research";
+import { textsOf } from "./texts";
 import { spendQuota, type PlanUser } from "./usage";
 
 const PrepSchema = z.object({
@@ -96,6 +97,7 @@ export async function buildPrepPack(user: PlanUser, applicationId: string) {
   const [job] = app.jobId ? await db.select().from(schema.jobs).where(eq(schema.jobs.id, app.jobId)) : [null];
   const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, userId));
   const replies = await db.select().from(schema.replies).where(eq(schema.replies.applicationId, applicationId)).orderBy(desc(schema.replies.receivedAt)).limit(3);
+  const theirs = (await textsOf(replies)).filter((t) => typeof t === "string");
   const fresher = profile.experienceLevel === "fresher";
   const { data } = await aiStructured({
     task: "prep_pack",
@@ -111,7 +113,7 @@ ${UNTRUSTED_RULE}`,
     prompt: `${untrusted("company research", JSON.stringify({ name: company.name, product: company.product, stack: company.techStack, news: company.recentNews.filter((n) => newsIsAbout(n.title, company)).slice(0, 5), size: company.size, teamSize: company.teamSize }))}
 ${job ? untrusted("job post", JSON.stringify({ title: job.title, description: job.description.slice(0, 6000) })) : "No specific job: a general interview."}
 <candidate>${JSON.stringify({ level: profile.experienceLevel, years: profile.yearsExperience, skills: profile.skills, projects: profile.projects, experience: profile.experience })}</candidate>
-${replies.length ? untrusted("their recent emails", replies.map((r) => r.body.slice(0, 1500)).join("\n---\n")) : ""}`,
+${theirs.length ? untrusted("their recent emails", theirs.map((t) => t.slice(0, 1500)).join("\n---\n")) : ""}`,
     effort: "medium",
     fallback: () => fallbackPrep({ company, job, profile, fresher }),
   });

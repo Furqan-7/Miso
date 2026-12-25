@@ -14,6 +14,8 @@ COPY shared shared
 COPY db db
 COPY backend backend
 RUN pnpm --filter backend build
+# A new volume here belongs to whoever this folder belongs to, so the server needn't run as root
+RUN mkdir -p backend/uploads && chown node:node backend/uploads
 
 ENV NODE_ENV=production PORT=3001 UPLOAD_DIR=/app/backend/uploads
 EXPOSE 3001

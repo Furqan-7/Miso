@@ -2,11 +2,36 @@
 
 import { AUTOPILOT_RULES, PLAN_LIMITS } from "shared";
 
-const free = PLAN_LIMITS.free;
+const { pro, trial } = PLAN_LIMITS;
 
 export type FaqItem = { q: string; a: string; short: string };
 
 export const FAQS: FaqItem[] = [
+  {
+    q: "Is Miso free?",
+    a: `On your laptop, yes. You install it, add your own Claude, Gemini or OpenAI key, and pay only that company for the AI you use. Online it's $${pro.priceMonthlyUsd} a month with the AI included, and your first ${trial.aiEmails} AI emails are free.`,
+    short: `FREE OR $${pro.priceMonthlyUsd}`,
+  },
+  {
+    q: "Laptop or online: what's the difference?",
+    a: "It's the same Miso. On your laptop everything is kept on your computer, which has to be awake for emails to go out. Online there's nothing to install, and it goes on working while your laptop is closed.",
+    short: "SAME MISO",
+  },
+  {
+    q: "Who can read my emails?",
+    a: "On your laptop, nobody at Miso: they stay on your computer. Online, the text of an email leaves our database a day after it was sent or read, and your resume is encrypted. Either way, the AI company sees what it needs to write for you.",
+    short: "NOT KEPT",
+  },
+  {
+    q: "Is it open source?",
+    a: "Yes, under the AGPL licence. All of the code is on GitHub, so anybody can check what Miso does with an inbox, and the online version runs that same code.",
+    short: "ON GITHUB",
+  },
+  {
+    q: "Which AI writes the emails?",
+    a: "On your laptop you choose between Claude, Gemini and OpenAI. You can switch at any time, and you set the most it may cost in a day. Online, Miso picks the AI and pays for it.",
+    short: "YOUR PICK",
+  },
   {
     q: "Does Miso send email from its own servers?",
     a: "No. You connect your own Gmail or Outlook and every email goes out from your mailbox, at a human pace, with daily limits and 90 seconds to 7 minutes between sends.",
@@ -24,7 +49,7 @@ export const FAQS: FaqItem[] = [
   },
   {
     q: "Do I have to approve every email?",
-    a: `At first, yes, and each one waits five minutes in case you change your mind. On Pro, autopilot unlocks after ${AUTOPILOT_RULES.approvals} emails you approved with few changes, and it still shows you every tenth one.`,
+    a: `At first, yes, and each one waits five minutes in case you change your mind. Autopilot unlocks after ${AUTOPILOT_RULES.approvals} emails you approved with few changes, and it still shows you every tenth one.`,
     short: "YOUR CALL",
   },
   {
@@ -43,13 +68,8 @@ export const FAQS: FaqItem[] = [
     short: "NO SCRAPING",
   },
   {
-    q: "Is there a free plan?",
-    a: `Yes. Free stays free, with ${free.dailySends} sends a day and ${free.monthlyAiDrafts} AI drafts a month, and no card. Pro is $${PLAN_LIMITS.pro.priceMonthlyUsd} a month when you want more.`,
-    short: "$0 FOREVER",
-  },
-  {
     q: "Can my college use it?",
-    a: "Yes. The College plan gives every student Pro's features, with invite codes and a dashboard that counts each student's applications at every stage. It never shows their emails or replies.",
+    a: "Yes. The College plan gives every student the online version, with invite codes and a dashboard that counts each student's applications at every stage. It never shows their emails or replies.",
     short: "PER SEAT",
   },
 ];

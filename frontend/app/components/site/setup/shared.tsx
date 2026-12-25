@@ -20,7 +20,7 @@ export const STEPS = [
   {
     key: "pace",
     title: "Choose your pace",
-    body: `Approve each email yourself. Once ${AUTOPILOT_RULES.approvals} have gone out with few changes, Pro can put a campaign on autopilot.`,
+    body: `Approve each email yourself. Once ${AUTOPILOT_RULES.approvals} have gone out with few changes, you can put a campaign on autopilot.`,
     seconds: 90,
   },
 ] as const;

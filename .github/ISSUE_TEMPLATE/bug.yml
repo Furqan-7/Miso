@@ -1,0 +1,44 @@
+name: Something doesn't work
+description: Tell us what went wrong, so that we can fix it.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this. Leave out names, email addresses, keys and the text of your emails, also in pictures.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      placeholder: |
+        1. Open …
+        2. Press …
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you use Miso?
+      options:
+        - On my laptop, installed
+        - On my laptop, from the source code
+        - Online
+        - On my own server
+        - The Chrome extension
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Computer and version
+      placeholder: Windows 11, Miso 1.0.0, Chrome
+  - type: textarea
+    id: log
+    attributes:
+      label: Error message or log
+      description: On a laptop it's in the folder "logs" of Miso's data folder. Look through it for private things before you paste it.
+      render: text

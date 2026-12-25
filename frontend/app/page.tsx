@@ -11,15 +11,17 @@ import { Extension } from "@/app/components/site/extension/Extension";
 import { Pricing } from "@/app/components/site/pricing/Pricing";
 import { Faq } from "@/app/components/site/faq/Faq";
 import { Closing } from "@/app/components/site/cta/Closing";
+import { onlineNow } from "@/app/services/api";
 
 export const metadata: Metadata = { title: { absolute: "Miso: stop sending forms, start conversations" } };
 
-export default function MisoLanding() {
+export default async function MisoLanding() {
+  const online = await onlineNow();
   return (
     <div className="min-h-screen overflow-x-clip bg-[#0f0f0f] font-sans antialiased [font-optical-sizing:none]">
-      <Nav />
+      <Nav open={online.open} />
       <main>
-        <Hero />
+        <Hero open={online.open} />
         <Sources />
         <Features />
         <div id="product" className="scroll-mt-[80px] pb-[160px] pt-[64px]">
@@ -38,13 +40,13 @@ export default function MisoLanding() {
           <Extension />
         </div>
         <div id="pricing" className="scroll-mt-[80px] pb-[160px]">
-          <Pricing />
+          <Pricing online={online} />
         </div>
         <div id="faq" className="scroll-mt-[80px] pb-[160px]">
           <Faq />
         </div>
       </main>
-      <Closing />
+      <Closing open={online.open} />
     </div>
   );
 }

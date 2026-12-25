@@ -106,6 +106,14 @@ export function parseMime(raw: string): { headers: Record<string, string>; text:
   return out;
 }
 
+/** What Outlook makes of an email with HTML only when it's asked for text. */
+const asText = (html: string) =>
+  html
+    .replace(/<br>/g, "\r\n")
+    .replace(/<\/p>/g, "\r\n\r\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(lt|gt|quot|#39|amp);/g, (_, c: string) => ({ lt: "<", gt: ">", quot: '"', "#39": "'", amp: "&" })[c]!);
+
 /** `=?UTF-8?B?…?=` back to text. */
 export const decodeWords = (s: string) =>
   s
@@ -329,7 +337,7 @@ class MailServer {
       isDraft: m.labels.includes("DRAFT"),
       from: { emailAddress: { address: addressOf(m.headers.From), name: m.headers.From?.replace(/\s*<[^>]*>$/, "") } },
       subject: m.headers.Subject,
-      body: { contentType: /body-content-type="text"/.test(call.headers.prefer ?? "") ? "text" : "html", content: m.text || m.html },
+      body: /body-content-type="text"/.test(call.headers.prefer ?? "") ? { contentType: "text", content: m.text || asText(m.html) } : { contentType: "html", content: m.html || m.text },
       receivedDateTime: m.at.toISOString(),
       sentDateTime: m.at.toISOString(),
       internetMessageHeaders: Object.entries(m.headers).map(([name, value]) => ({ name, value })),

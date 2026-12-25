@@ -22,6 +22,7 @@ export interface SentenceCheck {
 
 /** Said when the words don't match. A second look for meaning may clear this one, never a wrong number or name. */
 export const NOT_IN_RESUME = "We couldn't find this in your resume";
+const FIRST_EMAIL = "Your first email";
 
 /** "ShopSmart. A storefront. Next.js, Stripe": one full stop between the parts, whether or not they bring their own. */
 const sentences = (parts: (string | null | undefined)[]) =>
@@ -61,7 +62,7 @@ export function collectSources(ctx: EmailContext): SourceLine[] {
   add("person", ctx.recipient.name, [ctx.recipient.name, ctx.recipient.title].filter(Boolean).join(", "));
   for (const p of ctx.recipient.recentPosts ?? []) add("post", `${possessive(ctx.recipient.name)} post`, p.title, p.url);
   for (const f of ctx.facts ?? []) add("profile", "What you told us", f);
-  if (ctx.previous) add("profile", "Your first email", `${ctx.previous.subject}. ${ctx.previous.body}`);
+  if (ctx.previous) add("profile", FIRST_EMAIL, `${ctx.previous.subject}. ${ctx.previous.body}`);
   if (ctx.received) add("person", "What they wrote", ctx.received);
   return out;
 }
@@ -309,7 +310,9 @@ export function recheckFacts(body: string, ctx: EmailContext, before: SentenceCh
   return checkFacts(body, ctx, theirs).map((now) => {
     const then = known.get(now.sentence);
     if (!then) return now;
-    if (now.status === "not_found") return now.problems.every((p) => p === NOT_IN_RESUME) ? then : now;
+    // What we wrote before can't change, so it still holds when its text isn't at hand any more
+    const saidBefore = then.source?.label === FIRST_EMAIL && !ctx.previous?.body;
+    if (now.status === "not_found") return saidBefore || now.problems.every((p) => p === NOT_IN_RESUME) ? then : now;
     const doubted = then.status === "not_found" && then.problems.some((p) => p.startsWith(noSourceFor("").slice(0, -1)));
     return then.status === "not_found" && !doubted ? now : then;
   });

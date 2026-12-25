@@ -1,7 +1,7 @@
 import { parseResumeText, skillNames, withinReason, type ParsedResume } from "shared";
 import { z } from "zod";
 import { webAddress } from "../lib/http";
-import { aiStructured, pdfBlock } from "../lib/llm";
+import { aiStructured } from "../lib/llm";
 import { logger } from "../lib/logger";
 import { readPdf } from "../lib/pdf";
 import type { PdfText } from "../lib/pdfText";
@@ -92,14 +92,13 @@ export async function parseResume(input: { pdf?: Buffer; text?: string }): Promi
   const text = withinReason(read.text);
   const heuristic = parseResumeText(text, { biggest: read.biggest });
   const links = read.links.map((l) => `- ${l.words}: ${l.url}`).join("\n").slice(0, 4000);
-  const prompt = input.pdf
-    ? [pdfBlock(input.pdf), { type: "text" as const, text: `Extract this resume.${links ? ` These words in it are links:\n<links>\n${links}\n</links>` : ""}` }]
-    : `Extract this resume:\n\n<resume>\n${text}\n</resume>`;
+  const prompt = input.pdf ? `Extract this resume.${links ? ` These words in it are links:\n<links>\n${links}\n</links>` : ""}` : `Extract this resume:\n\n<resume>\n${text}\n</resume>`;
   const { data, source } = await aiStructured({
     task: "resume",
     schema: ResumeSchema,
     system: SYSTEM,
     prompt,
+    pdf: input.pdf,
     effort: "low",
     fallback: () => heuristic,
   });

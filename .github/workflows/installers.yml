@@ -1,0 +1,148 @@
+# Builds the installers for Windows, Mac and Linux, installs them, and starts what was installed.
+# A tag like v1.0.0 also makes a draft release with the files, which somebody then publishes on GitHub.
+name: Installers
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths:
+      - desktop/**
+      - db/migrations/**
+      - backend/src/index.ts
+      - backend/src/config/**
+      - frontend/next.config.ts
+      - pnpm-lock.yaml
+      - .github/workflows/installers.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            desktop/pnpm-lock.yaml
+      - run: pnpm --dir .. install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+
+      - name: Put the parts together
+        run: node build.mjs
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+
+      - name: Start it without a window
+        run: pnpm test
+
+      - name: Make the installers
+        run: |
+          # A secret that nobody set arrives as an empty one, which would count as a wrong certificate
+          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; do [ -n "${!v}" ] || unset "$v"; done
+          npx electron-builder --config builder.config.mjs --publish never ${{ runner.os == 'macOS' && '--arm64 --x64' || '' }}
+        env:
+          # Optional. Without them the installers aren't signed, and people have to allow Miso by hand
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+
+      - name: Install it and start it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./installers/Miso-Linux.deb
+          MISO_PROGRAM=/opt/Miso/miso MISO_PARTS=/opt/Miso/resources/parts MISO_WINDOW=/opt/Miso/miso xvfb-run -a npm test
+
+      - name: Install it and start it (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          ./installers/Miso-Windows.exe //S
+          AT=$(dirname "$(find "$LOCALAPPDATA/Programs" -maxdepth 2 -name Miso.exe | head -1)")
+          echo "Installed in $AT"
+          MISO_PROGRAM="$AT/Miso.exe" MISO_PARTS="$AT/resources/parts" MISO_WINDOW="$AT/Miso.exe" npm test
+
+      - name: Install it and start it (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" installers/Miso-Mac-arm64.dmg
+          cp -R "$RUNNER_TEMP/dmg/Miso.app" "$RUNNER_TEMP/Miso.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          AT="$RUNNER_TEMP/Miso.app/Contents"
+          codesign --verify --deep "$RUNNER_TEMP/Miso.app"
+          MISO_PROGRAM="$AT/MacOS/Miso" MISO_PARTS="$AT/Resources/parts" MISO_WINDOW="$AT/MacOS/Miso" npm test
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            desktop/installers/Miso-*
+            desktop/installers/latest*.yml
+            desktop/app/run.mjs
+
+  intel-mac:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: macOS
+          path: desktop
+      - name: Start it
+        run: |
+          ditto -xk installers/Miso-Mac-x64.zip "$RUNNER_TEMP"
+          AT="$RUNNER_TEMP/Miso.app/Contents"
+          MISO_PROGRAM="$AT/MacOS/Miso" MISO_PARTS="$AT/Resources/parts" MISO_WINDOW="$AT/MacOS/Miso" npm test
+        working-directory: desktop
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, intel-mac]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SIGNED_MAC: ${{ secrets.CSC_LINK != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag and the program say the same version
+        run: test "v$(node -p "require('./desktop/package.json').version")" = "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+      - name: Draft the release
+        run: |
+          # A Mac only updates itself to something Apple's signature vouches for
+          [ "$SIGNED_MAC" = true ] || find files -name latest-mac.yml -delete
+          find files -type f \( -name 'Miso-*' -o -name 'latest*.yml' \) -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" --draft --generate-notes --title "Miso ${GITHUB_REF_NAME#v}"

@@ -321,6 +321,17 @@ describe("analytics", () => {
     const ins = computeInsights(recs);
     expect(ins.some((x) => /Startups reply 3\.0× more than MNCs/.test(x.text))).toBe(true);
   });
+  it("speaks about opened emails only where somebody can tell", () => {
+    const sent = (opened: boolean | null) =>
+      computeInsights(
+        Array.from({ length: 40 }, () => ({
+          sentAt: new Date(Date.UTC(2026, 0, 1, 15)), opened, replied: false, positive: false, bounced: false,
+          templateKey: "t", subject: "A", tone: "casual", role: "frontend", companySize: "startup", contactRole: "founder", step: 0,
+        })),
+      ).map((x) => x.text);
+    expect(sent(false)).toEqual([expect.stringMatching(/^Only 0% of emails are opened/)]);
+    expect(sent(null)).toEqual([]);
+  });
   it("picks A/B winners only with significance", () => {
     expect(abWinner({ sent: 100, replies: 20 }, { sent: 100, replies: 5 })).toBe("A");
     expect(abWinner({ sent: 10, replies: 5 }, { sent: 10, replies: 1 })).toBeNull();

@@ -39,7 +39,7 @@ function LiveSwitch({ paused, onToggle, busy }: { paused: boolean; onToggle: () 
 }
 
 function DashboardInner() {
-  const { user, profile, reload } = useSession();
+  const { user, profile, local, reload } = useSession();
   const params = useSearchParams();
   const [days, setDays] = useState(7);
   const tab = params.get("tab") ?? "summary";
@@ -172,7 +172,7 @@ function DashboardInner() {
       </div>
 
       <aside aria-label="Your profile" className="w-full shrink-0 border-t px-4 py-5 md:px-6 xl:w-[320px] xl:border-l xl:border-t-0 xl:px-4">
-        {data ? <ProfilePanel user={user} profile={profile} data={data} onRecap={() => setParam("recap", "1")} /> : !dash.error && <Loading />}
+        {data ? <ProfilePanel user={user} profile={profile} local={local} data={data} onRecap={() => setParam("recap", "1")} /> : !dash.error && <Loading />}
       </aside>
       <RecapDialog open={recapOpen} onOpenChange={(o) => setParam("recap", o ? "1" : null)} />
     </div>

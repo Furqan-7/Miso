@@ -1,4 +1,5 @@
 import type {
+  AiProvider,
   AutopilotStatus,
   CheckLine,
   EducationItem,
@@ -9,6 +10,7 @@ import type {
   MessageKind,
   MessageStatus,
   PayPeriod,
+  Plan,
   Preferences,
   Project,
   ReplyCategory,
@@ -22,7 +24,7 @@ export interface User {
   id: string;
   email: string;
   name: string;
-  plan: "free" | "pro" | "college";
+  plan: Plan;
   orgId: string | null;
   orgRole: "admin" | "member" | null;
   publicSlug: string | null;
@@ -39,6 +41,31 @@ export interface User {
   google: boolean;
   /** Runs this Miso server. */
   admin: boolean;
+}
+
+/** Which Miso this is: the website, or the one on somebody's own computer. */
+export type Edition = "cloud" | "local";
+
+export interface AiModelChoice {
+  id: string;
+  name: string;
+  about: string;
+  emailUsd: number;
+  /** False: the price is a careful guess. */
+  priceKnown: boolean;
+}
+/** The AI page of a laptop. */
+export interface AiState {
+  provider: AiProvider | null;
+  /** Null: nobody does the AI work. */
+  model: string | null;
+  fromFile: boolean;
+  /** The last characters of each saved key. */
+  keys: Partial<Record<AiProvider, string>>;
+  models: Record<AiProvider, string>;
+  dailyLimitUsd: number;
+  spentTodayUsd: number;
+  trouble: { provider: AiProvider; kind: string; advice: string; at: string } | null;
 }
 
 export interface Org {
@@ -184,6 +211,8 @@ export interface Message {
   step: number;
   subject: string;
   body: string;
+  /** Online, a text leaves our database a day after it was sent. Then it only comes with one opened email. */
+  textGoneAt: string | null;
   subjectVariants: string[];
   variant: string | null;
   tone: string;
@@ -212,14 +241,22 @@ export interface Message {
   company?: Company | null;
 }
 
+/** The text of an email. When there's none to show, `textNote` says why. */
+export interface EmailBody {
+  body: string;
+  textNote?: string | null;
+}
+
 /** One email with the reasons behind it. */
 export interface MessageDetail {
-  message: Message;
+  message: Message & EmailBody;
+  /** The page made for this company, where it goes along as a PDF. */
+  page: { id: string; headline: string } | null;
   contact: Contact | null;
   company: Company | null;
   job: { id: string; title: string; url: string; closedAt: string | null } | null;
   mailbox: { id: string; email: string; status: string } | null;
-  earlier: { id: string; subject: string; body: string; sentAt: string | null; step: number; kind: MessageKind }[];
+  earlier: (EmailBody & { id: string; subject: string; sentAt: string | null; step: number; kind: MessageKind })[];
   checks: CheckLine[];
   issues: GateIssue[];
 }
@@ -243,19 +280,23 @@ export interface Reply {
   applicationId: string | null;
   fromEmail: string;
   subject: string;
-  body: string;
+  /** What it comes down to. The text itself comes with `OpenedReply`. */
+  preview: string;
   receivedAt: string;
   category: ReplyCategory;
   confidence: number;
   angry: boolean;
   suggestedReply: string | null;
   handled: boolean;
-  original: { id: string; subject: string; body: string; sentAt: string | null } | null;
+  original: { id: string; subject: string; sentAt: string | null } | null;
   contact: Contact | null;
   company: Company | null;
   /** What the user wrote back and that hasn't left yet. */
   answer: Pick<Message, "id" | "status" | "body" | "scheduledAt" | "holdReasons"> | null;
 }
+
+/** What they wrote, and the email it answers. */
+export type OpenedReply = EmailBody & { original: EmailBody | null };
 
 export interface Campaign {
   id: string;
@@ -288,7 +329,9 @@ export interface Application {
 
 export interface EmailAccount {
   id: string;
-  provider: "gmail" | "outlook" | "dev";
+  /** "imap" = with an app password, on somebody's own computer. */
+  provider: "gmail" | "outlook" | "imap" | "dev";
+  server: { imap: { host: string } } | null;
   email: string;
   dailyLimit: number;
   warmupEnabled: boolean;
@@ -307,6 +350,14 @@ export interface EmailAccount {
   warmupDay: number | null;
   /** Emails that wait for this mailbox. */
   waiting: number;
+}
+
+export interface Mailboxes {
+  items: EmailAccount[];
+  /** Which sign-ins work here. */
+  oauth: { google: boolean; microsoft: boolean; dev: boolean };
+  /** On a laptop: the sign-in keys the user made, and the address Google and Microsoft have to know. */
+  ownKeys?: Record<"google" | "microsoft", { id: string | null; returnTo: string }>;
 }
 
 export interface Notification {
@@ -409,7 +460,8 @@ export interface ProofPage {
   id: string;
   companyId: string;
   slug: string;
-  url: string;
+  /** Null on a laptop: there the page goes along with the email as a PDF. */
+  url: string | null;
   kind: "idea" | "fix" | "demo";
   content: ProofContent;
   published: boolean;

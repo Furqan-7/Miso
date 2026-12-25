@@ -58,13 +58,14 @@ describe("upgrading a database with data in it", () => {
     const appOther = await insert("applications", { user_id: user.id, company_id: co.id, role_title: "Designer", stage: "found" });
     let n = 0;
     const msg = (m: Record<string, unknown>) => insert("messages", { user_id: user.id, to_email: "Found@acme.io", subject: "s", body: "b", tracking_id: `t${n++}`, contact_id: found.id, ...m });
-    const first = await msg({ application_id: appEarly.id, status: "sent", sent_at: "2026-03-01", email_account_id: boxOld.id, campaign_id: auto.id });
+    const first = await msg({ application_id: appEarly.id, body: "I wrote my idea down: https://miso.test/for/acme-x1Y_2-z. Worth a look?", status: "sent", sent_at: "2026-03-01", email_account_id: boxOld.id, campaign_id: auto.id });
     const followA = await msg({ application_id: appEarly.id, step: 1, status: "scheduled", created_at: "2026-03-01T01:00:00Z" });
     const followB = await msg({ application_id: appEarly.id, step: 1, status: "pending_approval", created_at: "2026-03-01T02:00:00Z" });
     const template = await msg({ application_id: appOther.id, status: "pending_approval", template_key: "fallback:casual:step0" });
     const own = await msg({ application_id: appFar.id, status: "scheduled", template_key: "manual:response" });
-    const reply = await insert("replies", { user_id: user.id, message_id: first.id, application_id: appEarly.id, from_email: "found@acme.io", body: "hi", provider_message_id: "p1" });
+    const reply = await insert("replies", { user_id: user.id, message_id: first.id, application_id: appEarly.id, from_email: "found@acme.io", body: "hi", provider_message_id: "p1", handled: true });
     await insert("application_events", { application_id: appEarly.id, type: "note" });
+    await insert("application_events", { application_id: appEarly.id, type: "reply", payload: JSON.stringify({ replyId: reply.id, category: "interested", summary: "They want to talk." }) });
     const job = (key: string, source: string) => insert("jobs", { source, url: `https://acme.io/${key}`, title: "Engineer", company_name: "Acme", dedupe_key: key });
     const [read, pasted, orphan] = [await job("read", "greenhouse"), await job("pasted", "linkedin"), await job("orphan", "manual")];
     await insert("job_matches", { user_id: other.id, job_id: pasted.id, score: 1, created_at: "2026-02-02" });
@@ -82,6 +83,10 @@ describe("upgrading a database with data in it", () => {
     expect(await all("select id from messages")).toHaveLength(5);
     const get = (id: string) => one("select * from messages where id=$1", [id]);
     expect(await get(first.id)).toMatchObject({ kind: "cold", text_by: "ai", approved_by: "autopilot", to_email: "found@acme.io", email_account_id: boxNew.id, application_id: appFar.id });
+    // What a text was needed for is known without it
+    expect((await get(first.id)).proof_slug).toBe("acme-x1Y_2-z");
+    expect(await one("select payload from application_events where type='reply'")).toEqual({ payload: { replyId: reply.id, category: "interested" } });
+    expect((await one("select read_at from replies where id=$1", [reply.id])).read_at).not.toBeNull();
     expect(await get(followA.id)).toMatchObject({ kind: "followup", parent_id: first.id, status: "scheduled", approved_by: "user" });
     expect(await get(followB.id)).toMatchObject({ kind: "followup", status: "cancelled" });
     expect(await get(template.id)).toMatchObject({ kind: "cold", text_by: "template", approved_by: null });

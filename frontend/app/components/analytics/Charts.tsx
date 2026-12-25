@@ -75,7 +75,7 @@ export function TimelineChart({ data }: { data: { date: string; sent: number; re
 }
 
 /** Reply rate per group as horizontal bars on a hatched track; value printed at the end, details on hover. */
-export function RateBars({ rows, label, color = "var(--chart-1)" }: { rows: RateRow[]; label: (k: string) => string; color?: string }) {
+export function RateBars({ rows, label, color = "var(--chart-1)", opens }: { rows: RateRow[]; label: (k: string) => string; color?: string; opens: boolean }) {
   const visible = rows.filter((r) => r.sent > 0).slice(0, 6);
   if (!visible.length) return <p className="px-4 py-8 text-center text-xs text-muted-foreground">Not enough data yet.</p>;
   const max = Math.max(0.01, ...visible.map((r) => r.replyRate));
@@ -97,7 +97,7 @@ export function RateBars({ rows, label, color = "var(--chart-1)" }: { rows: Rate
             </li>
           </TooltipTrigger>
           <TooltipContent>
-            {label(r.key)}: {r.sent} sent · {r.opens} opened ({pct(r.openRate)}) · {r.replies} replied · {r.positive} positive
+            {label(r.key)}: {r.sent} sent · {opens && `${r.opens} opened (${pct(r.openRate)}) · `}{r.replies} replied · {r.positive} positive
           </TooltipContent>
         </Tooltip>
       ))}

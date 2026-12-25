@@ -3,6 +3,7 @@
 import { Bot, Ellipsis, Pause, Play, RefreshCw, Trash2, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
+import { useSession } from "@/app/(app)/AppShell";
 import { LaunchCard } from "@/app/components/campaigns/LaunchCard";
 import { MessageList } from "@/app/components/outreach/MessageList";
 import { Button, Card, ConfirmDialog, Empty, ErrorNote, Loading, PageHeader, pct, StatusPill } from "@/app/components/common";
@@ -28,6 +29,7 @@ type Filter = keyof typeof FILTERS;
 export default function CampaignDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const { local } = useSession();
   const { busy, run } = useAction({ toastErrors: true });
   const { data, loading, error, reload } = useApi<{ campaign: Campaign; messages: Message[] }>(`/campaigns/${id}`);
   const [filter, setFilter] = useState<Filter>("all");
@@ -61,7 +63,7 @@ export default function CampaignDetail({ params }: { params: Promise<{ id: strin
     { label: "Need approval", value: count("pending") + count("held"), tone: "text-warning" },
     { label: "Scheduled", value: count("scheduled"), tone: "text-brand" },
     { label: "Sent", value: sent, tone: "text-foreground" },
-    { label: "Opened, roughly", value: sent ? pct(opened / sent) : "–", tone: "text-foreground" },
+    ...(local ? [] : [{ label: "Opened, roughly", value: sent ? pct(opened / sent) : "–", tone: "text-foreground" }]),
     { label: "Reply rate", value: sent ? pct(count("replied") / sent) : "–", tone: "text-success" },
   ];
 
@@ -121,7 +123,7 @@ export default function CampaignDetail({ params }: { params: Promise<{ id: strin
 
       <LaunchCard campaign={campaign} />
 
-      <div className="mb-4 grid grid-cols-2 overflow-hidden rounded-xl border bg-card sm:grid-cols-5 sm:divide-x">
+      <div className={cn("mb-4 grid grid-cols-2 overflow-hidden rounded-xl border bg-card sm:divide-x", local ? "sm:grid-cols-4" : "sm:grid-cols-5")}>
         {stats.map((s) => (
           <div key={s.label} className="border-b px-4 py-3 sm:border-b-0">
             <p className="text-xs text-muted-foreground">{s.label}</p>

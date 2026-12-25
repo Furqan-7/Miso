@@ -1,17 +1,21 @@
-import { PLAN_LIMITS } from "shared";
+import { MAIL_PROVIDER, mailAccess, PLAN_LIMITS, type MailAccess } from "shared";
 import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { me } from "../lib/auth";
-import { config } from "../config";
+import { config, isLocal } from "../config";
 import { db, schema } from "db";
 import { decrypt, encrypt, randomToken } from "../lib/crypto";
+import { laptopOnly } from "../lib/edition";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { logger } from "../lib/logger";
 import type { Conn } from "../services/applications";
 import { checkPlacementTests, runDeliverabilityCheck, startPlacementTest } from "../services/deliverability";
+import { mailHosts } from "../services/emailVerify";
+import { closeMailbox, tryMailbox } from "../services/mail/imap";
 import { mailboxLimit, sentLastDay, waitingIn } from "../services/mailboxes";
 import { exchangeGoogleCode, exchangeMicrosoftCode, gmailWatch, googleAuthUrl, microsoftAuthUrl, outlookSubscribe, ProviderError, revokeAccess, type EmailAccount } from "../services/mail/providers";
+import { forgetSignInKey, MAKER, returnAddress, saveSignInKey, signInKey, signInOptions, SIGN_INS } from "../services/mail/signInKeys";
 import { recomputeHealth } from "../services/replies";
 import { lockUser, stopSequence } from "../services/sequencer";
 import { suppress } from "../services/suppression";
@@ -32,7 +36,7 @@ const mailboxesOf = (userId: string, q: Conn = db) => q.select().from(schema.ema
 
 function assertRoom(user: PlanUser, count: number) {
   const max = PLAN_LIMITS[user.plan].mailboxes;
-  if (count >= max) throw forbidden(`Your plan allows ${max} ${max === 1 ? "mailbox" : "mailboxes"}. Disconnect one first${user.plan === "free" ? ", or upgrade" : ""}.`);
+  if (count >= max) throw forbidden(`${user.plan === "local" ? "Miso works with" : "Your plan allows"} ${max} ${max === 1 ? "mailbox" : "mailboxes"}. Disconnect one first${user.plan === "trial" ? ", or upgrade" : ""}.`);
 }
 
 mailboxesRouter.get("/", async (req, res) => {
@@ -47,21 +51,30 @@ mailboxesRouter.get("/", async (req, res) => {
       waiting: await waitingIn(a.id),
     })),
   );
-  res.json({ items, oauth: { google: Boolean(config.GOOGLE_CLIENT_ID), microsoft: Boolean(config.MICROSOFT_CLIENT_ID), dev: config.NODE_ENV !== "production" } });
+  const { google, microsoft } = await signInOptions();
+  res.json({
+    items,
+    oauth: { google: google.works, microsoft: microsoft.works, dev: config.NODE_ENV !== "production" },
+    // On their own computer people can also use an app password, or a sign-in key they made themselves
+    ...(isLocal() ? { ownKeys: { google: { id: google.own, returnTo: returnAddress("google") }, microsoft: { id: microsoft.own, returnTo: returnAddress("microsoft") } } } : {}),
+  });
 });
+
+const SignInName = z.enum(SIGN_INS);
 
 /** Start OAuth: the user's own Gmail/Outlook sends the email, never a shared server. */
 mailboxesRouter.post("/oauth/:provider/start", async (req, res) => {
   const user = me(req);
-  const provider = z.enum(["google", "microsoft"]).parse(req.params.provider);
-  if (provider === "google" && !config.GOOGLE_CLIENT_ID) throw badRequest("Google OAuth isn't configured (set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)");
-  if (provider === "microsoft" && !config.MICROSOFT_CLIENT_ID) throw badRequest("Microsoft OAuth isn't configured (set MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET)");
+  const provider = SignInName.parse(req.params.provider);
+  const key = await signInKey(provider);
+  if (!key) throw badRequest(`Miso has no sign-in key for ${MAKER[provider]} yet${isLocal() ? ". Add yours first." : ` (set ${provider.toUpperCase()}_CLIENT_ID and ${provider.toUpperCase()}_CLIENT_SECRET)`}`);
   // A full plan can still reconnect what it has; a new address is turned away once we know it's new
   const boxes = await mailboxesOf(user.id);
   if (!boxes.some((b) => b.provider === (provider === "google" ? "gmail" : "outlook"))) assertRoom(user, boxes.length);
   const state = randomToken(24);
-  await db.insert(schema.oauthStates).values({ state, userId: user.id, provider, purpose: "mailbox" });
-  res.json({ url: provider === "google" ? googleAuthUrl(state) : microsoftAuthUrl(state) });
+  const verifier = key.secret ? null : randomToken(48);
+  await db.insert(schema.oauthStates).values({ state, userId: user.id, provider, purpose: "mailbox", codeVerifier: verifier && encrypt(verifier) });
+  res.json({ url: provider === "google" ? googleAuthUrl(key, state) : microsoftAuthUrl(key, state, verifier) });
 });
 
 /**
@@ -80,37 +93,100 @@ mailboxesRouter.post("/oauth/finish", async (req, res) => {
   const provider = st.provider === "google" ? ("gmail" as const) : ("outlook" as const);
   let r: Awaited<ReturnType<typeof exchangeGoogleCode>> | Awaited<ReturnType<typeof exchangeMicrosoftCode>>;
   try {
-    r = provider === "gmail" ? await exchangeGoogleCode(decrypt(st.code)) : await exchangeMicrosoftCode(decrypt(st.code));
+    r = provider === "gmail" ? await exchangeGoogleCode(decrypt(st.code)) : await exchangeMicrosoftCode(decrypt(st.code), st.codeVerifier && decrypt(st.codeVerifier));
   } catch (e) {
     logger.warn("mailbox connection failed", { provider, error: String(e) });
     throw badRequest(e instanceof ProviderError && e.kind === "auth" ? e.message : `${provider === "gmail" ? "Google" : "Microsoft"} didn't confirm the connection. Try again.`);
   }
+  const account = await keepMailbox(user, provider, r.email, r.historyId, (old) => ({
+    accessToken: encrypt(r.tokens.access_token),
+    refreshToken: r.tokens.refresh_token ? encrypt(r.tokens.refresh_token) : (old?.refreshToken ?? null),
+    tokenExpiresAt: new Date(Date.now() + r.tokens.expires_in * 1000),
+    scopes: r.tokens.scope ?? null,
+  }));
+  // Push notices make replies show up at once; without them the regular look still finds everything. They can't reach a laptop
+  if (!isLocal()) await (account.provider === "gmail" ? gmailWatch(account) : outlookSubscribe(account)).catch((e) => logger.warn("reply tracking subscription failed", { error: String(e) }));
+  res.json({ account: await firstLook(account) });
+});
+
+type Entry = Partial<Pick<EmailAccount, "accessToken" | "refreshToken" | "tokenExpiresAt" | "scopes" | "server">>;
+
+/** A mailbox we can get into: a new one if the plan has room, or one that was here before. */
+async function keepMailbox(user: PlanUser & { id: string; email: string }, provider: EmailAccount["provider"], email: string, cursor: string | null, entry: (old?: EmailAccount) => Entry): Promise<EmailAccount> {
   const account = await db.transaction(async (tx) => {
     await lockUser(tx, user.id);
-    const boxes = await mailboxesOf(user.id, tx);
-    const old = boxes.find((b) => b.email.toLowerCase() === r.email && b.provider === provider);
-    const values = {
-      accessToken: encrypt(r.tokens.access_token),
-      refreshToken: r.tokens.refresh_token ? encrypt(r.tokens.refresh_token) : (old?.refreshToken ?? null),
-      tokenExpiresAt: new Date(Date.now() + r.tokens.expires_in * 1000),
-      scopes: r.tokens.scope ?? null,
-      lastError: null,
-      syncError: null,
-      cooldownUntil: null,
-      cooldownCount: 0,
-    };
+    const boxes = (await mailboxesOf(user.id, tx)).filter((b) => b.provider !== "dev" || provider === "dev");
+    const same = boxes.filter((b) => b.email.toLowerCase() === email);
+    const old = same.find((b) => b.provider === provider);
+    // Two ways into one mailbox would count its emails twice, and send them from both
+    if (!old && same.length) throw conflict(`${email} is already connected ${same[0].provider === "imap" ? "with a password" : "through a sign-in"}. Disconnect it first, then connect it this way.`);
+    const values = { ...entry(old), lastError: null, syncError: null, cooldownUntil: null, cooldownCount: 0 };
     if (old) return (await tx.update(schema.emailAccounts).set({ ...values, ...(old.status === "error" ? { status: "active" as const, pauseReason: null, resumedAt: new Date() } : {}) }).where(eq(schema.emailAccounts.id, old.id)).returning())[0];
-    assertRoom(user, boxes.length);
-    return (await tx.insert(schema.emailAccounts).values({ ...values, userId: user.id, provider, email: r.email, syncCursor: r.historyId }).returning())[0];
+    assertRoom(user, (await mailboxesOf(user.id, tx)).length);
+    return (await tx.insert(schema.emailAccounts).values({ ...values, userId: user.id, provider, email, syncCursor: cursor }).returning())[0];
   });
   // They just proved it's their address
   if (account.email === user.email.toLowerCase()) await db.update(schema.users).set({ emailVerifiedAt: sql`coalesce(${schema.users.emailVerifiedAt}, now())` }).where(eq(schema.users.id, user.id));
-  // Push notices make replies show up at once; without them the hourly look still finds everything
-  await (account.provider === "gmail" ? gmailWatch(account) : outlookSubscribe(account)).catch((e) => logger.warn("reply tracking subscription failed", { error: String(e) }));
+  return account;
+}
+
+async function firstLook(account: EmailAccount) {
   await runDeliverabilityCheck(account).catch(() => undefined);
   void trySync(account).catch(() => undefined);
   const [fresh] = await db.select().from(schema.emailAccounts).where(eq(schema.emailAccounts.id, account.id));
-  res.json({ account: safeAccount(fresh ?? account) });
+  return safeAccount(fresh ?? account);
+}
+
+// ---------------------------------------------------------------- With a password (only on somebody's own computer)
+/** Who runs this mailbox? An address at a company says nothing about that, but where its mail goes does. */
+async function whoRuns(email: string): Promise<MailAccess> {
+  const access = mailAccess(email);
+  return access.kind === "unknown" ? mailAccess(email, (await mailHosts(email.split("@")[1])).hosts) : access;
+}
+
+mailboxesRouter.post("/find", laptopOnly, async (req, res) => {
+  const { email } = z.object({ email: Email }).parse(req.body);
+  res.json(await whoRuns(email));
+});
+
+const Place = z.object({ host: z.string().trim().toLowerCase().max(253).regex(/^[a-z0-9.-]+$/, "Only the name of the server, like imap.example.com"), port: z.coerce.number().int().min(1).max(65_535) });
+
+/** Connect with an app password. Miso logs in to both servers before it keeps anything. */
+mailboxesRouter.post("/password", laptopOnly, async (req, res) => {
+  const user = me(req);
+  const body = z.object({ email: Email, password: z.string().min(1, "Paste the app password").max(500), server: z.object({ user: z.string().trim().max(300).optional(), imap: Place, smtp: Place }).optional() }).parse(req.body);
+  const { email } = body;
+  const access = body.server ? null : await whoRuns(email);
+  if (access?.kind === "microsoft") throw badRequest("Microsoft doesn't let other programs in with a password, not even an app password. Connect this mailbox with “Connect Outlook”.");
+  if (access?.kind === "closed") throw badRequest(`${access.label} doesn't let other programs in, so Miso can't use this mailbox.`);
+  if (access?.kind === "unknown") throw badRequest("Miso doesn't know this mail provider. Type in its two mail servers.");
+  const places = body.server ?? access!;
+  // Shown in groups of four, which aren't part of it
+  const password = access && MAIL_PROVIDER[access.provider].spaces ? body.password.replace(/\s+/g, "") : body.password.trim();
+  let server: NonNullable<EmailAccount["server"]>;
+  try {
+    server = await tryMailbox(email, password, { user: body.server?.user || email, imap: places.imap, smtp: places.smtp });
+  } catch (e) {
+    logger.warn("mailbox connection failed", { host: places.imap.host, error: String(e) });
+    throw badRequest(e instanceof ProviderError ? e.message : "The mailbox couldn't be connected. Try again.");
+  }
+  const account = await keepMailbox(user, "imap", email, null, () => ({ accessToken: encrypt(password), server }));
+  closeMailbox(account.id); // whatever is still open was opened with the old password
+  res.json({ account: await firstLook(account) });
+});
+
+/** A sign-in key that the user made at Google or Microsoft. The only way to an Outlook mailbox without one of ours. */
+mailboxesRouter.put("/sign-in/:who", laptopOnly, async (req, res) => {
+  const who = SignInName.parse(req.params.who);
+  const Id = who === "google" ? z.string().trim().regex(/^[\w-]+\.apps\.googleusercontent\.com$/, "The client ID ends with .apps.googleusercontent.com") : z.string().trim().toLowerCase().pipe(z.uuid({ error: "The application (client) ID looks like 1a2b3c4d-… with 32 letters and numbers" }));
+  const { id, secret } = z.object({ id: Id, secret: z.string().trim().max(500).optional() }).parse(req.body);
+  if (who === "google" && !secret) throw badRequest("Google gives you a client secret too. Paste it here.");
+  await saveSignInKey(who, { id, secret: secret || null });
+  res.json({ ok: true });
+});
+mailboxesRouter.delete("/sign-in/:who", laptopOnly, async (req, res) => {
+  await forgetSignInKey(SignInName.parse(req.params.who));
+  res.json({ ok: true });
 });
 
 /** Local development mailbox: captures emails instead of delivering them. */

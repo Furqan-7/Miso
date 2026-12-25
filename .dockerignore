@@ -8,3 +8,6 @@ backend/uploads
 extension
 **/test-results
 **/playwright-report
+desktop/app
+desktop/installers
+deploy

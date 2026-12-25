@@ -1,16 +1,17 @@
 import { promises as dns } from "node:dns";
+import { isMailProvider } from "shared";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { config } from "../config";
 import { db, schema } from "db";
 import { randomToken } from "../lib/crypto";
 import { badRequest, conflict, HttpError } from "../lib/errors";
-import { devOutbox, gmailFindPlacement, sendEmail, type EmailAccount } from "./mail/providers";
+import { findPlacement, sendEmail, type EmailAccount } from "./mail/providers";
 import { FREE_PROVIDERS, mailHosts } from "./emailVerify";
 import { sendingSwitch } from "./platform";
 import { recomputeHealth } from "./replies";
 
 /** Personal addresses: the provider looks after the domain, there's nothing the user could set up. */
-const isPersonal = (domain: string) => FREE_PROVIDERS.has(domain) || /^(?:outlook|hotmail|live|msn|yahoo)\.[a-z]{2,3}(?:\.[a-z]{2})?$/.test(domain);
+const isPersonal = (domain: string) => FREE_PROVIDERS.has(domain) || isMailProvider(domain);
 const DKIM_SELECTORS = ["google", "selector1", "selector2", "default", "k1", "s1", "s2", "mail", "dkim", "zoho", "mxvault"];
 
 /** The TXT records of a name. A lookup that fails says nothing about them, so it's an error, not "none". */
@@ -161,7 +162,7 @@ export async function runDeliverabilityCheck(account: EmailAccount) {
  */
 export async function startPlacementTest(account: EmailAccount, seed: EmailAccount) {
   if (seed.id === account.id) throw badRequest("Pick a different mailbox than the one you're testing.");
-  if (seed.provider !== "gmail" && config.NODE_ENV === "production") throw badRequest("Pick a connected Gmail mailbox: that's the only kind whose folders Miso can look into.");
+  if ((seed.provider === "outlook" || seed.provider === "dev") && config.NODE_ENV === "production") throw badRequest("Pick another mailbox: Miso can't look into the folders of this one.");
   if (account.status !== "active") throw conflict(account.status === "paused" ? "This mailbox is paused. Resume it first." : "Reconnect this mailbox first.");
   if ((await sendingSwitch()).off) throw conflict("Sending is switched off for everyone right now. Try again later.");
   const [{ n }] = await db
@@ -187,7 +188,7 @@ export async function checkPlacementTests(account: EmailAccount, seeds: EmailAcc
     // Each test is looked up in the mailbox it was sent to, not in whichever one was picked last
     const seed = seeds.find((s) => s.provider !== "outlook" && s.status !== "error" && s.email === t.seedEmail);
     if (!seed) continue;
-    const placement = seed.provider === "dev" ? (devOutbox.some((m) => m.subject.includes(t.token)) ? "inbox" : "missing") : await gmailFindPlacement(seed, t.token);
+    const placement = await findPlacement(seed, t.token);
     if (placement === "missing" && Date.now() - t.createdAt.getTime() < 10 * 60_000) continue; // still on its way
     const [u] = await db.update(schema.placementTests).set({ result: placement, checkedAt: new Date() }).where(eq(schema.placementTests.id, t.id)).returning();
     results.push(u);

@@ -79,7 +79,8 @@ export type MessageKind = (typeof MESSAGE_KINDS)[number];
 export const PAY_PERIODS = ["hour", "day", "week", "month", "year"] as const;
 export type PayPeriod = (typeof PAY_PERIODS)[number];
 
-export const PLANS = ["free", "pro", "college"] as const;
+/** trial, pro and college are for people who sign up online; local is for Miso on somebody's own computer. */
+export const PLANS = ["trial", "pro", "college", "local"] as const;
 export type Plan = (typeof PLANS)[number];
 
 export const JOB_SOURCES = [

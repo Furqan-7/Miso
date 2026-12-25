@@ -1,3 +1,4 @@
+import { unsubscribeMail } from "shared";
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
 import { actingFor } from "../lib/actor";
@@ -13,7 +14,7 @@ const OVERLAP = 2 * HOUR;
 /** A very busy mailbox is read in this many goes, and the rest next time. */
 const ROUNDS = 5;
 
-/** Only mail that has to do with our emails is ever opened: same thread, an answer to one, or from someone we wrote to. */
+/** Only mail that has to do with our emails is ever opened: same thread, an answer to one, from someone we wrote to, or "unsubscribe". */
 async function relevant(account: EmailAccount, items: InboundMeta[]): Promise<InboundMeta[]> {
   const out: InboundMeta[] = [];
   for (let i = 0; i < items.length; i += 200) {
@@ -21,20 +22,22 @@ async function relevant(account: EmailAccount, items: InboundMeta[]): Promise<In
     const threads = [...new Set(batch.map((m) => m.threadId).filter((x): x is string => Boolean(x)))];
     const refs = [...new Set(batch.flatMap((m) => [m.inReplyTo, ...(m.references ?? [])]).filter((x): x is string => Boolean(x)))];
     const from = [...new Set(batch.map((m) => m.from))];
+    const unwanted = [...new Set(batch.map((m) => unsubscribeMail(m.subject)?.id).filter((x): x is string => Boolean(x)))];
     const known = await db
-      .select({ thread: schema.messages.providerThreadId, ref: schema.messages.rfcMessageId, to: schema.messages.toEmail })
+      .select({ thread: schema.messages.providerThreadId, ref: schema.messages.rfcMessageId, to: schema.messages.toEmail, id: schema.messages.trackingId })
       .from(schema.messages)
       .where(
         and(
           eq(schema.messages.userId, account.userId),
           or(inArray(schema.messages.status, ["sent", "bounced"]), isNotNull(schema.messages.claimedAt)),
-          or(threads.length ? inArray(schema.messages.providerThreadId, threads) : undefined, refs.length ? inArray(schema.messages.rfcMessageId, refs) : undefined, inArray(schema.messages.toEmail, from)),
+          or(threads.length ? inArray(schema.messages.providerThreadId, threads) : undefined, refs.length ? inArray(schema.messages.rfcMessageId, refs) : undefined, unwanted.length ? inArray(schema.messages.trackingId, unwanted) : undefined, inArray(schema.messages.toEmail, from)),
         ),
       );
     const t = new Set(known.map((k) => k.thread));
     const r = new Set(known.map((k) => k.ref));
     const a = new Set(known.map((k) => k.to));
-    out.push(...batch.filter((m) => !m.isReceipt && (m.isBounce || (m.threadId && t.has(m.threadId)) || [m.inReplyTo, ...(m.references ?? [])].some((x) => x && r.has(x)) || a.has(m.from))));
+    const u = new Set<string | undefined>(known.map((k) => k.id));
+    out.push(...batch.filter((m) => !m.isReceipt && (m.isBounce || (m.threadId && t.has(m.threadId)) || [m.inReplyTo, ...(m.references ?? [])].some((x) => x && r.has(x)) || a.has(m.from) || u.has(unsubscribeMail(m.subject)?.id))));
   }
   return out;
 }
@@ -89,8 +92,8 @@ async function readNew(account: EmailAccount, now: Date): Promise<SyncResult> {
         // More to read? Carry on exactly there, instead of jumping ahead
         lastSyncedAt: until ? new Date(Math.min(now.getTime(), until.getTime() + OVERLAP)) : now,
         syncError: null,
-        // Two syncs can overlap: only ever move forward
-        ...(cursor ? { syncCursor: sql`case when ${schema.emailAccounts.syncCursor} is null or ${schema.emailAccounts.syncCursor}::numeric < ${cursor}::numeric then ${cursor} else ${schema.emailAccounts.syncCursor} end` } : {}),
+        // Two syncs can overlap: only ever move forward. A place in many folders can't be compared, and reading twice does no harm
+        ...(!cursor ? {} : account.provider === "imap" ? { syncCursor: cursor } : { syncCursor: sql`case when ${schema.emailAccounts.syncCursor} is null or ${schema.emailAccounts.syncCursor}::numeric < ${cursor}::numeric then ${cursor} else ${schema.emailAccounts.syncCursor} end` }),
       })
       .where(eq(schema.emailAccounts.id, account.id));
     if (!until || until <= since) break;

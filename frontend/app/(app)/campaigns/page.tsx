@@ -2,6 +2,7 @@
 
 import { Bot, Megaphone, Plus, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useSession } from "@/app/(app)/AppShell";
 import { Card, Empty, ErrorNote, LinkButton, Loading, PageHeader, pct, StatusPill, timeAgo } from "@/app/components/common";
 import { Progress } from "@/app/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/app/components/ui/table";
@@ -12,6 +13,7 @@ const STATUS_TONE = { active: "ok", paused: "warn", draft: "neutral", completed:
 
 export default function CampaignsPage() {
   const router = useRouter();
+  const { local } = useSession();
   const { data, error, loading } = useApi<{ items: Campaign[]; autopilot: SendingState["autopilot"] }>("/campaigns");
   return (
     <>
@@ -48,7 +50,7 @@ export default function CampaignsPage() {
                 <TableHead>Status</TableHead>
                 <TableHead>Progress</TableHead>
                 <TableHead className="text-right">Sent</TableHead>
-                <TableHead className="text-right">Opened, roughly</TableHead>
+                {!local && <TableHead className="text-right">Opened, roughly</TableHead>}
                 <TableHead className="text-right">Replied</TableHead>
                 <TableHead className="pr-4 text-right">Created</TableHead>
               </TableRow>
@@ -90,7 +92,7 @@ export default function CampaignsPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-right tabular text-foreground">{s?.sent ?? 0}</TableCell>
-                    <TableCell className="text-right tabular text-secondary-foreground">{s?.sent ? pct(s.opened / s.sent) : "–"}</TableCell>
+                    {!local && <TableCell className="text-right tabular text-secondary-foreground">{s?.sent ? pct(s.opened / s.sent) : "–"}</TableCell>}
                     <TableCell className="text-right tabular font-medium text-foreground">{s?.sent ? pct(s.replied / s.sent) : "–"}</TableCell>
                     <TableCell className="pr-4 text-right text-xs text-subtle-foreground">{timeAgo(c.createdAt)}</TableCell>
                   </TableRow>

@@ -1,26 +1,31 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Briefcase, Check, ChevronDown, FileUp, GraduationCap, Link2, PenLine, SlidersHorizontal, Sparkles, UploadCloud } from "lucide-react";
+import { ArrowLeft, ArrowRight, Briefcase, Check, ChevronDown, FileUp, GraduationCap, Link2, PenLine, SlidersHorizontal, Sparkles, UploadCloud, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Badge, Button, ErrorNote, Input, Loading, plural, SwitchField, TagInput, Textarea, useToast } from "@/app/components/common";
 import { Logo } from "@/app/components/Logo";
 import { Field, PlaceFields, RoleFields } from "@/app/components/profile/PreferenceFields";
+import { AiKey } from "@/app/components/settings/AiKey";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/app/components/ui/collapsible";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
 import { api, post, put } from "@/app/services/api";
-import type { Profile, User } from "@/app/types/api";
+import type { AiState, Profile, User } from "@/app/types/api";
 
-const STEPS = [
+const ALL_STEPS = [
+  { id: "You", hint: "Name and email", icon: UserRound },
+  { id: "Your AI", hint: "The key it runs on", icon: Sparkles },
   { id: "Resume", hint: "Skills and projects", icon: FileUp },
   { id: "Links", hint: "GitHub and portfolio", icon: Link2 },
   { id: "Experience", hint: "Roles you want", icon: Briefcase },
   { id: "Preferences", hint: "Where and how", icon: SlidersHorizontal },
   { id: "Your voice", hint: "How you write", icon: PenLine },
 ] as const;
+/** Online, signing up has asked for the name already, and the AI comes with Miso. */
+const LAPTOP_ONLY: readonly string[] = ["You", "Your AI"];
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 function Heading({ title, body }: { title: string; body: string }) {
@@ -32,17 +37,21 @@ function Heading({ title, body }: { title: string; body: string }) {
   );
 }
 
-function Setup({ user, saved }: { user: User; saved: Profile }) {
+function Setup({ user, saved, local }: { user: User; saved: Profile; local: boolean }) {
+  const STEPS = ALL_STEPS.filter((s) => local || !LAPTOP_ONLY.includes(s.id));
   const router = useRouter();
   const toast = useToast();
   const { busy, error, setError, run } = useAction();
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
+  const [you, setYou] = useState({ name: user.name, email: user.email });
+  const ai = useApi<AiState>(local ? "/ai" : null);
   const [p, setP] = useState(saved);
   // Which links we already read, so going back and forth doesn't read them again
   const [read, setRead] = useState(saved.links);
   const [resumeText, setResumeText] = useState("");
   const set = (change: Partial<Profile>) => setP({ ...p, ...change });
+  const now = STEPS[step].id;
   const go = (to: number) => {
     setError(null);
     setDir(to > step ? 1 : -1);
@@ -65,7 +74,8 @@ function Setup({ user, saved }: { user: User; saved: Profile }) {
 
   const next = () =>
     run("next", async () => {
-      if (step === 1) {
+      if (now === "You") await put("/profile", you);
+      else if (now === "Links") {
         const links = Object.fromEntries((["github", "portfolio", "linkedin"] as const).filter((k) => (p.links[k] ?? "") !== (read[k] ?? "")).map((k) => [k, p.links[k] ?? ""]));
         if (Object.keys(links).length) {
           const r = await post<{ profile: Profile; errors: string[] }>("/profile/enrich", links);
@@ -73,7 +83,7 @@ function Setup({ user, saved }: { user: User; saved: Profile }) {
           setRead(r.profile.links);
           r.errors.forEach((e) => toast(e, "bad"));
         }
-      } else {
+      } else if (now !== "Your AI") {
         const { skills, experienceLevel, yearsExperience, targetRoles, preferences, publicVisible } = p;
         const r = await put<{ profile: Profile }>("/profile", {
           ...{ skills, experienceLevel, yearsExperience, targetRoles, preferences, publicVisible },
@@ -131,11 +141,28 @@ function Setup({ user, saved }: { user: User; saved: Profile }) {
               <span>
                 Step {step + 1} of {STEPS.length}
               </span>
-              <span>{STEPS[step].id}</span>
+              <span>{now}</span>
             </div>
             <AnimatePresence mode="wait" custom={dir} initial={false}>
               <motion.div key={step} custom={dir} initial={{ opacity: 0, x: dir * 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: dir * -24 }} transition={{ duration: 0.25, ease: EASE }} className="space-y-6 p-6">
-                {step === 0 && (
+                {now === "You" && (
+                  <>
+                    <Heading title="Who are you?" body="Your name goes under your emails, and both go into the application forms and resumes Miso fills in. There's no account: Miso keeps them on this computer." />
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Input label="Name" required maxLength={80} autoComplete="name" value={you.name} onChange={(e) => setYou({ ...you, name: e.target.value })} />
+                      <Input label="Email" type="email" required autoComplete="email" value={you.email} onChange={(e) => setYou({ ...you, email: e.target.value })} />
+                    </div>
+                  </>
+                )}
+
+                {now === "Your AI" && (
+                  <>
+                    <Heading title="Pick your AI" body="It reads your resume, looks at jobs and writes your emails. You use your own key and pay the company directly, usually a few cents an email. What it reads goes to that company and nobody else." />
+                    {ai.data ? <AiKey ai={ai.data} onChange={ai.setData} /> : ai.error ? <ErrorNote>{ai.error}</ErrorNote> : <Loading />}
+                  </>
+                )}
+
+                {now === "Resume" && (
                   <>
                     <Heading title="Upload your resume" body="PDF. We pull out your skills, projects, experience and education. LinkedIn's “Save to PDF” export works too." />
                     <label className="group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-muted/30 px-6 py-10 text-center transition-colors hover:border-brand/60 hover:bg-brand/[0.04]">
@@ -201,47 +228,47 @@ function Setup({ user, saved }: { user: User; saved: Profile }) {
                   </>
                 )}
 
-                {step === 1 && (
+                {now === "Links" && (
                   <>
                     <Heading title="Connect your work" body="We read your public GitHub repos and portfolio to find more projects and skills." />
                     <div className="grid gap-4">
                       <Input label="GitHub" placeholder="https://github.com/you" value={p.links.github ?? ""} onChange={(e) => set({ links: { ...p.links, github: e.target.value } })} />
                       <Input label="Portfolio" placeholder="https://you.dev" value={p.links.portfolio ?? ""} onChange={(e) => set({ links: { ...p.links, portfolio: e.target.value } })} />
-                      <Input label="LinkedIn" placeholder="https://linkedin.com/in/you" value={p.links.linkedin ?? ""} onChange={(e) => set({ links: { ...p.links, linkedin: e.target.value } })} hint="Saved as a link. LinkedIn doesn't allow profile reading, so upload its PDF export in step 1 if you want those details." />
+                      <Input label="LinkedIn" placeholder="https://linkedin.com/in/you" value={p.links.linkedin ?? ""} onChange={(e) => set({ links: { ...p.links, linkedin: e.target.value } })} hint="Saved as a link. LinkedIn doesn't allow profile reading, so upload its PDF export as your resume if you want those details." />
                     </div>
                   </>
                 )}
 
-                {step === 2 && (
+                {now === "Experience" && (
                   <>
                     <Heading title="Where are you in your career?" body="We use this to score jobs and pick the right people to email." />
                     <RoleFields profile={p} onChange={setP} />
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid items-start gap-4 sm:grid-cols-2">
                       <Input label="Headline" placeholder="Full-stack developer (Next.js, Node.js)" value={p.headline ?? ""} onChange={(e) => set({ headline: e.target.value })} />
                       <Input label="College" value={p.college ?? ""} onChange={(e) => set({ college: e.target.value })} hint="Used to find alumni at companies for referrals" />
                     </div>
                   </>
                 )}
 
-                {step === 3 && (
+                {now === "Preferences" && (
                   <>
                     <Heading title="Preferences" body="Jobs you can't take, because of where they are, stay out of your feed. The rest only changes the score." />
                     <PlaceFields profile={p} onChange={setP} />
                   </>
                 )}
 
-                {step === 4 && (
+                {now === "Your voice" && (
                   <>
                     <Heading title="How do you write?" body="Paste an email or message you wrote. Drafts will match your greeting, rhythm and sign-off." />
                     <Textarea aria-label="Writing sample" rows={8} value={p.writingSample ?? ""} onChange={(e) => set({ writingSample: e.target.value })} placeholder={"Hi Priya,\n\nThanks for the quick reply! …\n\nCheers,\nAsha"} />
-                    <div className="rounded-xl border bg-background/40 p-4">
+                    {!local && <div className="rounded-xl border bg-background/40 p-4">
                       <SwitchField label="Public profile page" description="A link you can put in emails and your bio. Shows your summary, projects, experience, education, links and your resume file, with the contact details that are in it." checked={p.publicVisible} onChange={(publicVisible) => set({ publicVisible })} />
                       {p.publicVisible && user.publicSlug && (
                         <div className="mt-3">
                           <Badge tone="brand">/p/{user.publicSlug}</Badge>
                         </div>
                       )}
-                    </div>
+                    </div>}
                   </>
                 )}
 
@@ -252,16 +279,17 @@ function Setup({ user, saved }: { user: User; saved: Profile }) {
               <Button variant="ghost" disabled={step === 0 || busy !== null} onClick={() => go(step - 1)}>
                 <ArrowLeft /> Back
               </Button>
-              <Button loading={busy === "next"} onClick={next} disabled={busy !== null || (step === 0 && p.skills.length === 0 && !p.resumeFileName)}>
-                {step === STEPS.length - 1 ? "Finish and see my matches" : "Continue"}
+              <Button loading={busy === "next"} onClick={next} disabled={busy !== null || (now === "Resume" && p.skills.length === 0 && !p.resumeFileName) || (now === "You" && !(you.name.trim() && you.email.trim()))}>
+                {step === STEPS.length - 1 ? "Finish and see my matches" : now === "Your AI" && !ai.data?.model ? "Continue without AI" : "Continue"}
                 {busy !== "next" && <ArrowRight />}
               </Button>
             </div>
           </div>
-          {step === 0 && (
+          {now === "Your AI" && !ai.data?.model && <p className="mt-3 text-center text-xs text-subtle-foreground">Without an AI, Miso writes from templates and reads your resume by simple rules. You can add a key later in Settings.</p>}
+          {now === "Resume" && (
             <p className="mt-3 text-center text-xs text-subtle-foreground">
               No resume handy?{" "}
-              <button className="text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => go(2)}>
+              <button className="text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => go(STEPS.findIndex((s) => s.id === "Experience"))}>
                 Skip and add skills later
               </button>
             </p>
@@ -273,8 +301,8 @@ function Setup({ user, saved }: { user: User; saved: Profile }) {
 }
 
 export default function Onboarding() {
-  const { data, error, reload } = useApi<{ user: User; profile: Profile }>("/auth/me");
-  if (data) return <Setup user={data.user} saved={data.profile} />;
+  const { data, error, reload } = useApi<{ user: User; profile: Profile; local: boolean }>("/auth/me");
+  if (data) return <Setup user={data.user} saved={data.profile} local={data.local} />;
   if (!error) return <Loading />;
   return (
     <div className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-4 p-6">

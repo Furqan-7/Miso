@@ -92,7 +92,7 @@ function LeaveButton({ name, onlyOne }: { name: string; onlyOne?: boolean }) {
       <ConfirmDialog open={open} title={`Leave ${name}?`} confirm="Leave" danger busy={busy !== null} onClose={() => setOpen(false)} onConfirm={() => void leave()}>
         <p>
           You keep your account and everything in it.
-          {user.plan === "college" && " You go back to the Free plan."}
+          {user.plan === "college" && " You go back to the trial, or to what's left of it."}
           {onlyOne && ` You're the last one here, so ${name} closes too.`}
         </p>
         {error && (

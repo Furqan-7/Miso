@@ -17,6 +17,9 @@ export const PRIMARY = `${BUTTON} h-[36px] border-white/70 bg-[linear-gradient(1
 /** Dark with a 1px top highlight. */
 export const SECONDARY = `${BUTTON} h-[36px] border-[#2b2b2b] bg-[#1d1d1d] px-[14px] text-[11.5px] text-[#ededed] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors hover:bg-[#252525]`;
 
+/** In place of a button, for something that isn't there yet. */
+export const SOON = `${BUTTON} h-[36px] cursor-default border-[#2b2b2b] bg-[#1d1d1d] px-[14px] text-[11.5px] text-[#8a8a8a]`;
+
 /** Mid-grey metal, the nav's "Sign up". */
 export const SILVER = `${BUTTON} h-[36px] border-[#5b5b5f] bg-[linear-gradient(180deg,#78787c_0%,#5a5a5e_45%,#434346_100%)] px-[15px] text-[11.5px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(0,0,0,0.6)] transition-[filter] hover:brightness-110`;
 

@@ -2,10 +2,11 @@ import { isInSendWindow, PLAN_LIMITS, randomGapSeconds } from "shared";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "db";
 import type { HoldReason } from "db/schema";
-import { config } from "../config";
+import { config, isLocal } from "../config";
 import { needsCheck, recheckJob } from "../ingest/jobCheck";
 import { mapLimit, retry } from "../lib/async";
 import { encryptForLink } from "../lib/crypto";
+import { fileName } from "../lib/fileName";
 import { logger } from "../lib/logger";
 import { readResume } from "../lib/storage";
 import { advanceStage, logEvent, type Conn } from "./applications";
@@ -15,9 +16,10 @@ import { discardDraft, findSent, ProviderError, sendEmail, type EmailAccount, ty
 import { coolDown, fromMailbox, mailboxLimit, markDisconnected } from "./mailboxes";
 import { notifyOnce } from "./notify";
 import { sendingSwitch } from "./platform";
+import { attachedProof, linkedPage } from "./proof";
 import { lockRecipient, lockUser, reserveFollowup, slotFor, UNDO_MS } from "./sequencer";
 import { caughtUp } from "./sync";
-import { incrementUsage } from "./usage";
+import { countSend } from "./usage";
 
 type User = typeof schema.users.$inferSelect;
 
@@ -262,10 +264,15 @@ async function roomFrom(tx: Conn, user: User, account: EmailAccount, now: Date):
   return times.length ? new Date(Math.max(...times.map((d) => d.getTime()))) : null;
 }
 
-/** Name on the attached file. Plain letters, because some mail systems mangle anything else. */
-const resumeFileName = (name: string) => {
-  const plain = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ]+/g, "").trim().replace(/\s+/g, "_");
-  return plain ? `${plain}_Resume.pdf` : "Resume.pdf";
+/**
+ * How to get out of these emails. A laptop has no page for it, so the mail app writes to the sender's own mailbox,
+ * where Miso finds it. The address goes along in the link, so that it still works once the sender has closed
+ * their account.
+ */
+const wayOut = (m: Message, account: EmailAccount): Record<string, string> => {
+  if (!isLocal()) return { "List-Unsubscribe": `<${config.API_URL}/api/t/u/${m.trackingId}/${encryptForLink(m.toEmail)}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" };
+  const [name, domain] = account.email.split("@");
+  return { "List-Unsubscribe": `<mailto:${encodeURIComponent(name)}@${domain}?subject=unsubscribe%20${m.trackingId}>` };
 };
 
 /** Put the email together: who it's to, which conversation it belongs in, what's attached. */
@@ -279,6 +286,7 @@ async function compose({ m, account, user }: Claim): Promise<{ email: OutgoingEm
   const answersTo = answered?.emailAccountId === account.id ? answered.providerMessageId : null;
   const file = m.attachResume ? await readResume(m.userId) : null;
   if (m.attachResume && !file) throw new Error("the resume file is gone");
+  const page = await attachedProof(m);
   const reply = m.kind === "reply";
   return {
     email: {
@@ -288,17 +296,17 @@ async function compose({ m, account, user }: Claim): Promise<{ email: OutgoingEm
       toName: contact && contact.email?.toLowerCase() === m.toEmail.toLowerCase() ? contact.name : null,
       subject: m.subject,
       text: m.body,
-      html: textToHtml(m.body, reply ? undefined : `${config.API_URL}/api/t/o/${m.trackingId}.gif`),
+      // Nobody can reach a laptop to say that an email was opened, so nothing is asked
+      html: textToHtml(m.body, reply || isLocal() ? undefined : `${config.API_URL}/api/t/o/${m.trackingId}.gif`),
       messageId: m.rfcMessageId ?? undefined,
       inReplyTo: answered?.rfcMessageId ?? last?.rfcMessageId ?? null,
       references: [...before.map((b) => b.rfcMessageId), answered?.rfcMessageId].filter((x): x is string => Boolean(x)),
       headers: {
         "X-Miso-Id": m.trackingId,
-        // Not on a personal answer in a conversation they're part of. The address goes along, so that the link
-        // still works once the sender has closed their account
-        ...(reply ? {} : { "List-Unsubscribe": `<${config.API_URL}/api/t/u/${m.trackingId}/${encryptForLink(m.toEmail)}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }),
+        // Not on a personal answer in a conversation they're part of
+        ...(reply ? {} : wayOut(m, account)),
       },
-      attachments: file ? [{ filename: resumeFileName(user.name), contentType: "application/pdf", content: file }] : undefined,
+      attachments: [...(file ? [{ filename: fileName(`${user.name} Resume`, "Resume"), content: file }] : []), ...(page ? [{ filename: page.name, content: page.file }] : [])].map((a) => ({ ...a, contentType: "application/pdf" })),
     },
     opts: {
       threadId: sameBox ? (last?.providerThreadId ?? null) : null,
@@ -343,7 +351,7 @@ async function markSent(m: Message, r: SendResult, sentAt: Date): Promise<void> 
     [sent] = await retry(() =>
       db
         .update(schema.messages)
-        .set({ ...ids, status: "sent", sentAt, providerDraftId: null, error: null, holdReasons: [] })
+        .set({ ...ids, status: "sent", sentAt, proofSlug: linkedPage(m.body), providerDraftId: null, error: null, holdReasons: [] })
         // Also when somebody gave up on it in the meantime: we know better now
         .where(and(eq(schema.messages.id, m.id), inArray(schema.messages.status, ["sending", "scheduled", "held"])))
         .returning(),
@@ -362,7 +370,7 @@ async function markSent(m: Message, r: SendResult, sentAt: Date): Promise<void> 
       logger.warn(`after sending: ${what} failed`, { message: m.id, error: reasonOf(e) });
     }
   };
-  if (sent.kind !== "reply") await quietly("counting", () => incrementUsage(sent.userId, "sends", 1, sentAt));
+  if (sent.kind !== "reply") await quietly("counting", () => countSend(sent.userId, sentAt));
   if (sent.applicationId) {
     const appId = sent.applicationId;
     const what = sent.kind === "reply" ? "you answered" : sent.kind === "cold" ? "first email sent" : `follow-up ${sent.step} sent`;
@@ -430,6 +438,8 @@ export async function recoverStuck(now = new Date()): Promise<string[]> {
       try {
         found = await findSent(account, { trackingId: m.trackingId, to: m.toEmail, rfcMessageId: m.rfcMessageId, providerDraftId: m.providerDraftId });
       } catch (e) {
+        // Nobody can ever tell, so there's nothing to wait for
+        if (e instanceof ProviderError && e.kind === "unknown") return askUser(`The connection broke while this was being sent. ${e.message}`);
         if (e instanceof ProviderError && e.kind === "auth") await markDisconnected(account, e.message);
         else if (e instanceof ProviderError && e.kind === "rate_limited") await coolDown(account, now, e.retryAfterSeconds);
         logger.warn("could not check the Sent folder", { message: m.id, error: reasonOf(e) });

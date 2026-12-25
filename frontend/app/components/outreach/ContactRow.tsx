@@ -100,8 +100,8 @@ export function ContactRow({ contact, jobs = [], onChange }: { contact: Contact;
   const verify = () =>
     run(
       "v",
-      () => post<{ verification: { status: string; reason?: string } }>(`/contacts/${contact.id}/verify`),
-      ({ verification: v }) => (v.status === "valid" ? "Confirmed: this address exists" : v.status === "invalid" ? "This address doesn't exist" : v.status === "catch_all" ? "Their server accepts every address, so nobody can tell" : "Their server wouldn't say"),
+      () => post<{ verification: { status: string; reason: string; blocked?: boolean } }>(`/contacts/${contact.id}/verify`),
+      ({ verification: v }) => (v.status === "valid" ? "Confirmed: this address exists" : v.status === "invalid" ? "This address doesn't exist" : v.status === "catch_all" ? "Their server accepts every address, so nobody can tell" : v.blocked ? `${v.reason}. It stays “Not confirmed”` : "Their server wouldn't say"),
     ).then(() => onChange?.());
   const posts = () => run("p", () => post<{ contact: Contact }>(`/contacts/${contact.id}/posts`), (r) => (r.contact.recentPosts.length ? "Found recent posts" : "We found nothing recent by them")).then(() => onChange?.());
   const links = [

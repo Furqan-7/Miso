@@ -42,14 +42,14 @@ const UPCOMING_ICON = {
   send: { icon: Send, tone: "bg-success/12 text-success" },
 };
 
-export function ProfilePanel({ user, profile, data, onRecap }: { user: User; profile: Profile; data: DashboardData; onRecap: () => void }) {
+export function ProfilePanel({ user, profile, local, data, onRecap }: { user: User; profile: Profile; local: boolean; data: DashboardData; onRecap: () => void }) {
   const toast = useToast();
   const clock = useClock(profile.timezone);
   const gh = (profile.enrichment as { github?: { username?: string } }).github?.username;
   const goal = Math.max(1, data.weekly.goal);
   const progress = Math.min(100, Math.round((data.weekly.sent / goal) * 100));
   const verified = data.capacity.mailboxes > 0;
-  const publicUrl = user.publicSlug ? `/p/${user.publicSlug}` : null;
+  const publicUrl = user.publicSlug && !local ? `/p/${user.publicSlug}` : null;
 
   const share = async () => {
     if (!profile.publicVisible || !publicUrl) return toast("Turn on your public profile in Settings first", "bad");
@@ -86,11 +86,11 @@ export function ProfilePanel({ user, profile, data, onRecap }: { user: User; pro
             )}
           </div>
           <div className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
-            <span className="truncate">{user.publicSlug ? `@${user.publicSlug}` : user.email}</span>
+            <span className="truncate">{user.publicSlug && !local ? `@${user.publicSlug}` : user.email}</span>
             <span className={cn("rounded-full px-1.5 py-px text-[10px] font-medium", user.sendingPaused ? "bg-warning/15 text-warning" : "bg-success/15 text-success")}>{user.sendingPaused ? "Sending paused" : "Open to work"}</span>
           </div>
           {profile.headline && <p className="mt-2 line-clamp-2 text-[12px] text-secondary-foreground">{profile.headline}</p>}
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          <div className={cn("mt-4 grid gap-2", local ? "grid-cols-2" : "grid-cols-3")}>
             {publicUrl && profile.publicVisible ? (
               <a href={publicUrl} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "bg-transparent")}>
                 <UserRound /> Profile
@@ -109,16 +109,18 @@ export function ProfilePanel({ user, profile, data, onRecap }: { user: User; pro
                 <FileText /> Resume
               </Link>
             )}
-            <Button variant="outline" size="sm" className="bg-transparent" onClick={share}>
-              <Share2 /> Share
-            </Button>
+            {!local && (
+              <Button variant="outline" size="sm" className="bg-transparent" onClick={share}>
+                <Share2 /> Share
+              </Button>
+            )}
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-xl border bg-card px-3 py-2.5">
-          <p className="text-[11px] text-muted-foreground">Joined</p>
+          <p className="text-[11px] text-muted-foreground">{local ? "Started" : "Joined"}</p>
           <p className="mt-1 text-[14px] font-semibold text-foreground">{new Date(user.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
         </div>
         <div className="rounded-xl border bg-card px-3 py-2.5">

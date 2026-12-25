@@ -68,6 +68,7 @@ const written = (gen: GeneratedEmail) => ({
   evidence: gen.evidence,
   spamScore: gen.spam.score,
   spamHits: gen.spam.hits.map((h) => h.phrase),
+  attachProof: gen.attachProof,
 });
 
 export interface DraftInput {
@@ -154,19 +155,27 @@ export async function regenerateMessage(user: User, id: string, tone?: Tone): Pr
   return u;
 }
 
+export interface MessageEdits {
+  subject?: string;
+  body?: string;
+  /** False = send it without the page made for this company. */
+  attachProof?: boolean;
+}
+
 /** What changes with the text: the checks on it, and any "send anyway" the user gave for the old version. */
-async function editsFor(m: Message, edits: { subject?: string; body?: string }) {
+async function editsFor(m: Message, edits: MessageEdits) {
   const subject = edits.subject?.trim() || m.subject;
   const body = edits.body?.trim() ? edits.body : m.body;
-  if (subject === m.subject && body === m.body) return null;
+  const attachProof = m.attachProof && edits.attachProof !== false;
+  if (subject === m.subject && body === m.body && attachProof === m.attachProof) return null;
   const spam = checkSpam(subject, body);
   let evidence: SentenceCheck[] = [];
   if (body === m.body) evidence = m.evidence;
   else if (m.kind !== "reply") evidence = recheckFacts(body, await contextOf(m), m.evidence);
-  return { subject, body, evidence, spamScore: spam.score, spamHits: spam.hits.map((h) => h.phrase), edited: true, confirmed: [] as GateCode[] };
+  return { subject, body, attachProof, evidence, spamScore: spam.score, spamHits: spam.hits.map((h) => h.phrase), edited: true, confirmed: [] as GateCode[] };
 }
 
-export async function editMessage(user: User, id: string, edits: { subject?: string; body?: string }): Promise<Message> {
+export async function editMessage(user: User, id: string, edits: MessageEdits): Promise<Message> {
   const m = await ownMessage(user.id, id);
   if (!isReviewable(m.status) && m.status !== "scheduled") throw tooLate(m);
   const patch = await editsFor(m, edits);

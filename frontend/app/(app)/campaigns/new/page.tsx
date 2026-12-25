@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { COMPANY_SIZES, PLAN_LIMITS, TONES } from "shared";
 import { useRef, useState, type ReactNode } from "react";
 import { useSession } from "@/app/(app)/AppShell";
-import { Badge, Button, Card, Chips, ErrorNote, Input, LinkButton, PageHeader, plural, Select, SwitchField } from "@/app/components/common";
+import { Badge, Button, Card, Chips, ChoiceCard, ErrorNote, Input, LinkButton, PageHeader, plural, Select, SwitchField } from "@/app/components/common";
 import { Label } from "@/app/components/ui/label";
 import { Slider } from "@/app/components/ui/slider";
 import { useAction } from "@/app/hooks/useAction";
@@ -34,33 +34,11 @@ function Section({ step, title, description, children }: { step: number; title: 
   );
 }
 
-function ModeCard({ active, disabled, onClick, icon, title, body, badge }: { active: boolean; disabled?: boolean; onClick: () => void; icon: ReactNode; title: string; body: string; badge?: ReactNode }) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      aria-label={title}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn("relative flex flex-col gap-2 rounded-lg border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60", active ? "border-foreground/50 bg-accent/60" : "hover:border-border-strong hover:bg-accent/30")}
-    >
-      <span className="flex items-center gap-2">
-        <span className="flex size-7 items-center justify-center rounded-md border bg-muted text-muted-foreground [&_svg]:size-3.5">{icon}</span>
-        <span className="text-[13px] font-medium text-foreground">{title}</span>
-        {badge}
-        <span className={cn("ml-auto flex size-4 items-center justify-center rounded-full border", active ? "border-foreground bg-foreground text-background" : "border-border-strong")}>{active && <Check className="size-2.5" strokeWidth={3} />}</span>
-      </span>
-      <span className="text-xs leading-relaxed text-muted-foreground">{body}</span>
-    </button>
-  );
-}
-
 export default function NewCampaign() {
   const router = useRouter();
-  const { user } = useSession();
-  const pro = user.plan !== "free";
+  const { user, profile, local } = useSession();
   const limits = PLAN_LIMITS[user.plan];
+  const pro = limits.bulkCampaigns;
   const autopilot = useApi<SendingState>("/sending").data?.autopilot;
   const mailboxes = useApi<{ items: EmailAccount[] }>("/mailboxes").data?.items ?? [];
   const { busy, error, run } = useAction();
@@ -112,7 +90,7 @@ export default function NewCampaign() {
       {!pro && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-warning/25 bg-warning/[0.06] px-4 py-3 text-[13px] text-warning">
           <Lock className="size-4 shrink-0" />
-          <p className="min-w-0 flex-1">Bulk campaigns are a Pro feature. On Free, draft emails one at a time from any job or company page. You approve each one, up to {limits.dailySends} a day.</p>
+          <p className="min-w-0 flex-1">Bulk campaigns come with Pro. In your trial, draft emails one at a time from any job or company page. You approve each one, up to {limits.dailySends} a day.</p>
           <LinkButton href="/settings?tab=plan" size="sm" variant="secondary">
             See plans
           </LinkButton>
@@ -144,8 +122,8 @@ export default function NewCampaign() {
 
           <Section step={2} title="How to send" description="Review each email yourself, or let it run.">
             <div role="radiogroup" aria-label="Mode" className="grid gap-2.5 sm:grid-cols-2">
-              <ModeCard active={f.mode === "approval"} onClick={() => setF({ ...f, mode: "approval" })} icon={<UserCheck />} title="Approval" body="Drafts wait in Needs approval. Nothing goes out until you approve it." />
-              <ModeCard
+              <ChoiceCard active={f.mode === "approval"} onClick={() => setF({ ...f, mode: "approval" })} icon={<UserCheck />} title="Approval" body="Drafts wait in Needs approval. Nothing goes out until you approve it." />
+              <ChoiceCard
                 active={f.mode === "autopilot"}
                 disabled={!pro || !autopilot?.unlocked}
                 onClick={() => setF({ ...f, mode: "autopilot" })}
@@ -182,7 +160,7 @@ export default function NewCampaign() {
               </Select>
             )}
             <div className="grid gap-3 rounded-lg border p-3.5">
-              <SwitchField label="Link to my resume" description="Adds a link they can open, without an attachment that spam filters dislike." checked={f.includeResume} onChange={(v) => setF({ ...f, includeResume: v })} />
+              <SwitchField label="Link to my resume" description={local && !profile.resumeUrl ? "Put your resume online yourself (on Google Drive, say) and add its link in Settings. Until then, emails go out without one." : "Adds a link they can open, without an attachment that spam filters dislike."} checked={f.includeResume} onChange={(v) => setF({ ...f, includeResume: v })} />
               <SwitchField label="Weekdays only" description="Skip Saturdays and Sundays in their time zone." checked={f.weekdaysOnly} onChange={(v) => setF({ ...f, weekdaysOnly: v })} />
               <SwitchField
                 label={

@@ -173,7 +173,7 @@ async function launch(campaign: Campaign): Promise<Campaign> {
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, campaign.userId));
   const p: LaunchProgress = { ...campaign.launchProgress };
   const opts = p.options ?? {};
-  const max = opts.maxCompanies ?? (user.plan === "free" ? 10 : 50);
+  const max = opts.maxCompanies ?? (planAllows(user.plan, "bulkCampaigns") ? 50 : 10);
   const running = and(eq(schema.campaigns.id, campaign.id), eq(schema.campaigns.launchStatus, "running"));
   const save = async (patch: Partial<Campaign> = {}) => (await db.update(schema.campaigns).set({ launchHeartbeatAt: new Date(), launchProgress: p, ...patch }).where(running).returning())[0] as Campaign | undefined;
   // One company can take minutes (people finder, AI): keep saying we're alive

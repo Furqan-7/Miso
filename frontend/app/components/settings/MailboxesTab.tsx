@@ -1,20 +1,24 @@
 "use client";
 
-import { FlaskConical, Mail, Pause, Play, RefreshCw, Unplug } from "lucide-react";
+import { FlaskConical, Mail, Pause, Play, Plus, RefreshCw, Unplug } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { MAIL_PROVIDER, MAIL_PROVIDERS } from "shared";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { del, patch, post } from "@/app/services/api";
-import type { EmailAccount } from "@/app/types/api";
-import { Badge, Button, Card, ConfirmDialog, dateTime, Empty, ErrorNote, Input, Loading, Note, plural, StatusPill, SwitchField, timeAgo } from "../common";
+import type { EmailAccount, Mailboxes } from "@/app/types/api";
+import { Badge, Button, Card, ConfirmDialog, dateTime, Empty, ErrorNote, Input, Loading, Note, plural, StatusPill, SwitchField, timeAgo, useToast } from "../common";
 import { Progress } from "../ui/progress";
+import { ConnectMailbox } from "./ConnectMailbox";
 
-interface Mailboxes {
-  items: EmailAccount[];
-  oauth: { google: boolean; microsoft: boolean; dev: boolean };
-}
 const PROVIDER = { gmail: "Gmail", outlook: "Outlook", dev: "Test mailbox" };
+/** A mailbox with an app password is known by the server it's on. */
+const providerOf = (box: EmailAccount) => {
+  if (box.provider !== "imap") return PROVIDER[box.provider];
+  const known = MAIL_PROVIDERS.find((p) => MAIL_PROVIDER[p].imap.host === box.server?.imap.host);
+  return known ? MAIL_PROVIDER[known].label : (box.server?.imap.host ?? "Your mail provider");
+};
 const OAUTH = { gmail: "google", outlook: "microsoft" } as const;
 const CONNECT_ERROR: Record<string, string> = {
   denied: "You stopped before the mailbox was connected. Nothing changed.",
@@ -51,7 +55,7 @@ function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: 
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-foreground">
               <span className="truncate">{box.email}</span>
-              <Badge>{PROVIDER[box.provider]}</Badge>
+              <Badge>{providerOf(box)}</Badge>
               <StatusPill tone={box.status === "active" ? (cooling ? "warn" : "ok") : box.status === "paused" ? "warn" : "bad"}>{status}</StatusPill>
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">
@@ -89,7 +93,7 @@ function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: 
       )}
       {box.status === "active" && cooling && (
         <Note tone="warn" title="Taking a break">
-          {PROVIDER[box.provider]} asked us to slow down. Sending goes on {dateTime(box.cooldownUntil)}.
+          {providerOf(box)} asked us to slow down. Sending goes on {dateTime(box.cooldownUntil)}.
         </Note>
       )}
       {box.status === "active" && box.syncError && (
@@ -160,7 +164,7 @@ function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: 
           )
         }
       >
-        We give up our access and stop reading replies there. {box.waiting > 0 ? `${plural(box.waiting, "email")} that should leave from it ${box.waiting === 1 ? "waits" : "wait"} until you connect a mailbox again.` : "Everything you already sent stays in your history."}
+        {box.provider === "imap" ? "Miso forgets the password and stops reading replies there. You can delete the app password at your mail provider too." : "We give up our access and stop reading replies there."} {box.waiting > 0 ? `${plural(box.waiting, "email")} that should leave from it ${box.waiting === 1 ? "waits" : "wait"} until you connect a mailbox again.` : "Everything you already sent stays in your history."}
       </ConfirmDialog>
     </div>
   );
@@ -170,6 +174,10 @@ export function MailboxesTab() {
   const params = useSearchParams();
   const { busy, error, run } = useAction();
   const { data, error: loadError, reload } = useApi<Mailboxes>("/mailboxes", { live: true });
+  const toast = useToast();
+  /** The address in the form for a new mailbox. Null = closed. */
+  const [adding, setAdding] = useState<string | null>(null);
+  const laptop = Boolean(data?.ownKeys);
   const ticket = params.get("connect");
   const problem = params.get("mailbox_error");
 
@@ -197,18 +205,41 @@ export function MailboxesTab() {
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div>
             <p className="text-[13px] font-medium text-foreground">Connected mailboxes</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Emails go out from your own account, never from a shared server. We never see your password.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Emails go out from your own account, never from a shared server. {laptop ? "What Miso needs for that stays on this computer." : "We never see your password."}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button loading={busy === "google" || busy === "finish"} onClick={() => connect("google")} disabled={!data?.oauth.google}>
-              Connect Gmail
-            </Button>
-            <Button variant="secondary" loading={busy === "microsoft"} onClick={() => connect("microsoft")} disabled={!data?.oauth.microsoft}>
-              Connect Outlook
-            </Button>
-          </div>
+          {laptop ? (
+            adding === null && (
+              <Button loading={busy === "finish"} onClick={() => setAdding("")}>
+                <Plus /> Connect a mailbox
+              </Button>
+            )
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button loading={busy === "google" || busy === "finish"} onClick={() => connect("google")} disabled={!data?.oauth.google}>
+                Connect Gmail
+              </Button>
+              <Button variant="secondary" loading={busy === "microsoft"} onClick={() => connect("microsoft")} disabled={!data?.oauth.microsoft}>
+                Connect Outlook
+              </Button>
+            </div>
+          )}
         </div>
-        {data && !(data.oauth.google && data.oauth.microsoft) && (
+        {data && adding !== null && (
+          <ConnectMailbox
+            key={adding}
+            start={adding}
+            data={data}
+            onChanged={reload}
+            onSignIn={connect}
+            onClose={() => setAdding(null)}
+            onConnected={async (a) => {
+              await reload();
+              setAdding(null);
+              toast(`${a.email} is connected. Miso watches it for replies.`);
+            }}
+          />
+        )}
+        {data && !laptop && !(data.oauth.google && data.oauth.microsoft) && (
           <p className="px-5 py-2.5 text-xs text-muted-foreground">
             {[!data.oauth.google && "Gmail", !data.oauth.microsoft && "Outlook"].filter(Boolean).join(" and ")} can&apos;t be connected yet: this server has no sign-in keys for {!data.oauth.google && !data.oauth.microsoft ? "them" : "it"}.
           </p>
@@ -221,10 +252,10 @@ export function MailboxesTab() {
           ) : (
             <Loading />
           )
-        ) : data.items.length === 0 ? (
-          <Empty icon={<Mail className="size-4" />} title="No mailbox yet" body="Connect Gmail or Outlook to send emails and see the replies." />
+        ) : data.items.length === 0 && adding !== null ? null : data.items.length === 0 ? (
+          <Empty icon={<Mail className="size-4" />} title="No mailbox yet" body="Connect one to send emails and see the replies." />
         ) : (
-          data.items.map((box) => <Mailbox key={`${box.id}:${box.dailyLimit}`} box={box} onChanged={reload} onConnect={() => box.provider !== "dev" && connect(OAUTH[box.provider])} />)
+          data.items.map((box) => <Mailbox key={`${box.id}:${box.dailyLimit}`} box={box} onChanged={reload} onConnect={() => (box.provider === "imap" ? setAdding(box.email) : box.provider !== "dev" && connect(OAUTH[box.provider]))} />)
         )}
         {data?.oauth.dev && (
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">

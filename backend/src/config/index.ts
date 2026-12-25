@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { setSecret } from "db/secret";
+import { AI_PROVIDERS } from "shared";
 import { z } from "zod";
 
 /** "true"/"1"/"yes" → true, "false"/"0"/"no"/"" → false (z.coerce.boolean treats "false" as true). */
@@ -15,6 +17,10 @@ const amount = (def: number) =>
     .optional()
     .transform((v) => (v === undefined || v.trim() === "" ? def : Number(v)))
     .pipe(z.number().min(0));
+
+/** Text where a blank line means "not set". */
+const text = z.string().optional().transform((v) => v?.trim() || undefined);
+const price = text.transform((v) => (v === undefined ? undefined : Number(v))).pipe(z.number().min(0).optional());
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -33,15 +39,30 @@ const Env = z.object({
   ENCRYPTION_KEY: z.string().min(16).default(DEFAULT_ENC),
   APP_URL: z.string().default("http://localhost:3000"),
   API_URL: z.string().default("http://localhost:3001"),
+  /** "cloud": a website where people sign up. "local": one person, on their own computer, with their own AI key. */
+  MISO_EDITION: z.enum(["cloud", "local"]).default("cloud"),
+  /** Laptop: where the website runs, so that this server can stand in front of it and everything has one address. */
+  WEB_URL: text,
+  /** The address to listen on. Not set = every address on a server, only this computer on a laptop. */
+  LISTEN_HOST: text,
+  /** Set by the program behind Miso's icon on a laptop, which starts this server and talks to it. */
+  MISO_LAUNCHER: bool(false),
 
-  ANTHROPIC_API_KEY: z.string().optional(),
-  ANTHROPIC_MODEL: z.string().default("claude-opus-5-5"),
+  /** Whose AI does the work. Not set = the first one below that has a key. On a laptop the settings page decides. */
+  AI_PROVIDER: text.pipe(z.enum(AI_PROVIDERS).optional()),
+  /** Not set = the model Miso recommends for that company. */
+  AI_MODEL: text,
+  ANTHROPIC_API_KEY: text,
+  OPENAI_API_KEY: text,
+  GEMINI_API_KEY: text,
+  /** The older name of AI_MODEL, when Claude was the only choice. */
+  ANTHROPIC_MODEL: text,
   AI_DISABLED: bool(false),
   /** Most the whole platform spends on AI in a day (UTC), in dollars. 0 = no limit. */
   AI_DAILY_BUDGET_USD: amount(25),
-  /** What the model above costs per million tokens, in dollars. Change them together. */
-  AI_PRICE_INPUT: amount(4),
-  AI_PRICE_OUTPUT: amount(20),
+  /** Dollars per million tokens, for a model that isn't in shared/src/aiModels.ts or when the prices there are old. */
+  AI_PRICE_INPUT: price,
+  AI_PRICE_OUTPUT: price,
 
   /** Who runs this Miso (comma list). They see the admin page once they confirmed their address. */
   ADMIN_EMAILS: z.string().default(""),
@@ -60,6 +81,13 @@ const Env = z.object({
   MICROSOFT_CLIENT_ID: z.string().optional(),
   MICROSOFT_CLIENT_SECRET: z.string().optional(),
   MICROSOFT_TENANT: z.string().default("common"),
+
+  /** Payments through stripe.com: the secret key, the key that proves a message came from Stripe, and the price of Pro. */
+  STRIPE_SECRET_KEY: text,
+  STRIPE_WEBHOOK_SECRET: text,
+  STRIPE_PRICE_ID: text,
+  /** Let Stripe work out and add sales tax or VAT. Switch on Stripe Tax there first. */
+  STRIPE_TAX: bool(false),
 
   GITHUB_TOKEN: z.string().optional(),
   X_BEARER_TOKEN: z.string().optional(),
@@ -82,8 +110,15 @@ const Env = z.object({
 });
 
 export const config = Env.parse(process.env);
+setSecret(config.ENCRYPTION_KEY);
 
 export type Config = typeof config;
+
+/** Miso on somebody's own computer: one person, no accounts, no plans, their own AI key. */
+export const isLocal = () => config.MISO_EDITION === "local";
+
+/** Whether people can pay here. Until the server has its keys for Stripe there's only the trial. */
+export const takesPayments = () => !isLocal() && Boolean(config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET && config.STRIPE_PRICE_ID);
 
 const PLACEHOLDER = /change[-_ ]?me|dev-secret|dev-encryption|your[-_ ]|example|^(.)\1+$/i;
 const local = (url: string) => /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/.test(url);
@@ -101,12 +136,16 @@ export function productionProblems(c: Pick<Config, "JWT_SECRET" | "ENCRYPTION_KE
 }
 
 /** Things that work badly rather than unsafely, so they only show up in the log. */
-export function productionWarnings(c: Pick<Config, "RESEND_API_KEY" | "ADMIN_EMAILS" | "DATABASE_URL" | "ANTHROPIC_API_KEY" | "DISCOVERY_SKIP">): string[] {
+export function productionWarnings(c: Pick<Config, "RESEND_API_KEY" | "ADMIN_EMAILS" | "DATABASE_URL" | "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "GEMINI_API_KEY" | "DISCOVERY_SKIP" | "MISO_EDITION" | "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_PRICE_ID">): string[] {
+  if (c.MISO_EDITION === "local") return []; // all of these are about a server for other people
+  const stripe = [c.STRIPE_SECRET_KEY, c.STRIPE_WEBHOOK_SECRET, c.STRIPE_PRICE_ID].filter(Boolean).length;
   return [
+    ...(stripe === 1 || stripe === 2 ? ["STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PRICE_ID belong together: nobody can pay until all three are set"] : []),
+    ...(/^[sr]k_test_/.test(c.STRIPE_SECRET_KEY ?? "") ? ["STRIPE_SECRET_KEY is a test key: Pro can be had with a made-up card"] : []),
     ...(c.RESEND_API_KEY ? [] : ["RESEND_API_KEY is not set: nobody can reset a password or confirm their email"]),
     ...(c.ADMIN_EMAILS.trim() ? [] : ["ADMIN_EMAILS is not set: nobody can stop sending, approve colleges or see alerts"]),
     ...(/:postgres@/.test(c.DATABASE_URL) ? ["the database still has its default password"] : []),
-    ...(c.ANTHROPIC_API_KEY ? [] : ["ANTHROPIC_API_KEY is not set: emails come from templates and always wait for approval"]),
+    ...(c.ANTHROPIC_API_KEY || c.OPENAI_API_KEY || c.GEMINI_API_KEY ? [] : ["no AI key is set (ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY): emails come from templates and always wait for approval"]),
     ...(c.DISCOVERY_SKIP.includes("remotive") ? [] : ["Remotive's terms forbid showing their jobs only after a sign-up: ask them first, or set DISCOVERY_SKIP=remotive"]),
   ];
 }
@@ -118,6 +157,4 @@ if (config.NODE_ENV === "production") {
 
 export const adminEmails = list(config.ADMIN_EMAILS.toLowerCase());
 export const extensionIds = list(config.EXTENSION_IDS);
-export const isExtensionId = (id: string) => /^[a-p]{32}$/.test(id) && (extensionIds.includes(id) || config.NODE_ENV !== "production");
-
-export const aiEnabled = () => Boolean(config.ANTHROPIC_API_KEY) && !config.AI_DISABLED && !config.OFFLINE;
+export const isExtensionId = (id: string) => /^[a-p]{32}$/.test(id) && (extensionIds.includes(id) || config.NODE_ENV !== "production" || isLocal());

@@ -2,17 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { COMPANY } from "@/app/components/legal/company";
 import { Email, LegalDoc, type LegalSection } from "@/app/components/legal/LegalDoc";
+import { GITHUB } from "@/app/lib/project";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
-  description: "What Miso collects to find jobs and send email from your own inbox, why, who else handles it, and your choices.",
+  description: "On your laptop, Miso sends us nothing. Online: what we collect, why, how long we keep it, who else handles it, and your choices.",
 };
 
 const C = COMPANY;
 
 const SUMMARY = [
+  "On your laptop, everything stays on your computer. We receive nothing from it. The rest of this list is about Miso online.",
   "Emails go out from your own Gmail or Outlook: the ones you approve, and in campaigns you put on autopilot, the ones Miso drafts for them.",
-  "In your inbox we look only for replies and bounces to emails sent through Miso. We store those and nothing else.",
+  "In your inbox we look only for replies and bounces to emails sent through Miso. We ignore everything else.",
+  "The text of an email leaves our database a day after it was sent or read. Resumes are stored encrypted.",
   "We don't sell your data, show you ads, or use anyone's email to train AI models.",
   "Disconnect a mailbox, download your data or delete your account whenever you like, in Settings.",
 ];
@@ -28,7 +31,45 @@ const SECTIONS: LegalSection[] = [
           controller.
         </p>
         <p>
-          This policy covers you as a Miso user, and the people Miso helps you contact. For questions or requests, write to <Email address={C.privacyEmail} />.
+          This policy covers you as a user of Miso online, and the people Miso helps you contact. For questions or requests, write to <Email address={C.privacyEmail} />.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "laptop",
+    title: "Miso on your laptop",
+    body: (
+      <>
+        <p>
+          If you install Miso on your own computer, there’s no account and no server of ours. Your resume, the emails, the jobs, the people and your keys are kept in a folder
+          on that computer. We can’t see any of it, we aren’t told that you use Miso, and it sends no statistics or error reports. The rest of this policy, from “What you give us” on, is about Miso online.
+        </p>
+        <p>Some things have to leave your computer for Miso to work. They go straight to these places, not through us:</p>
+        <ul>
+          <li>
+            <strong>The AI company whose key you use</strong> (Anthropic, Google or OpenAI) gets what it needs for each task: your resume when it’s read, your profile and a job post for a draft, or the text of a
+            reply to sort it. Your agreement with that company covers what it does with it. If you use a free key for Gemini, people at Google may read what’s sent, as{" "}
+            <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
+              Google’s terms
+            </a>{" "}
+            say, so use a paid one.
+          </li>
+          <li>
+            <strong>Your email provider</strong> sends your emails and is asked for new replies.
+          </li>
+          <li>
+            <strong>Job boards, company websites, GitHub and the mail servers of the people you write to</strong> are asked for jobs and public information, and whether an address
+            exists. They see your computer’s internet address, as with any page you open.
+          </li>
+          <li>
+            <strong>GitHub</strong> is asked twice a day whether there’s a new version. And to notice when you’re offline, Miso now and then opens a connection to google.com, github.com
+            or microsoft.com and closes it again, without sending anything.
+          </li>
+        </ul>
+        <p>
+          You decide what happens with the information on your computer, also with what Miso finds there about other people. If you live where data protection law applies to that, you’re the one who
+          has to follow it. To remove everything, delete your data in Miso’s Settings, or delete Miso’s folder.
         </p>
       </>
     ),
@@ -89,8 +130,12 @@ const SECTIONS: LegalSection[] = [
           </li>
           <li>
             <strong>Spot replies.</strong> When a new message lands in your inbox, about once an hour, and before each follow-up, we check whether anything new answers,
-            or bounced back from, an email sent through Miso. If it does, we store it (sender, subject, text and time), with the category we sort it into and a suggested answer. If it doesn’t, we ignore it and keep
+            or bounced back from, an email sent through Miso. If it does, we store it (sender, subject, text and time), with the category we sort it into, a one-line summary and a suggested answer. If it doesn’t, we ignore it and keep
             nothing.
+          </li>
+          <li>
+            <strong>Show you an email again.</strong> We delete the text of an email soon after it was sent or read (see “How long we keep it”). When you open it later, or when we need it for a follow-up, we fetch that one email from
+            your mailbox and don’t store it again.
           </li>
           <li>
             <strong>Test delivery,</strong> when you run an inbox placement test: we look for the test email by its subject to see whether it reached your inbox or
@@ -170,9 +215,13 @@ const SECTIONS: LegalSection[] = [
           company. We use all of it only to help a Miso user contact that person about a job.
         </p>
         <p>
-          Emails sent through Miso contain a small image that tells the sender when the email was opened, and an unsubscribe option that email apps show as a button.
-          If you get an email sent through Miso and want no more, use it: Miso then stops every email to you, from that sender and from everyone else who uses Miso. To
+          Emails sent through Miso online contain a small image that tells the sender when the email was opened, and an unsubscribe option that email apps show as a button.
+          If you get one and want no more, use it: Miso then stops every email to you, from that sender and from everyone else who uses Miso online. To
           have your information removed, write to <Email address={C.privacyEmail} />.
+        </p>
+        <p>
+          Emails that somebody sends with Miso on their own laptop have no such image, and we know nothing about them. The unsubscribe button in your email app, or a short answer, tells the sender’s Miso to stop. For anything
+          else, please ask the sender.
         </p>
       </>
     ),
@@ -201,9 +250,9 @@ const SECTIONS: LegalSection[] = [
     title: "AI",
     body: (
       <p>
-        Miso uses AI models from Anthropic (Claude) to read your resume, score how well a job fits, write drafts in your voice, check them against your resume, fit your
+        Online, Miso uses AI models from {C.aiCompany} to read your resume, score how well a job fits, write drafts in your voice, check them against your resume, fit your
         resume to a job, sort replies and suggest answers. For each task we send only what it needs: your profile and the job post for a draft, for example, or a
-        reply’s text to sort it. Anthropic processes this for us and
+        reply’s text to sort it. {C.aiCompany} processes this for us and
         doesn’t train its models on it. We don’t use your data, or anyone’s email, to train AI models. AI makes mistakes, so read every draft before you approve it.
       </p>
     ),
@@ -219,7 +268,11 @@ const SECTIONS: LegalSection[] = [
             <strong>{C.hostingProvider}:</strong> hosts the app and the database.
           </li>
           <li>
-            <strong>Anthropic:</strong> AI processing, as above.
+            <strong>{C.aiCompany}:</strong> AI processing, as above.
+          </li>
+          <li>
+            <strong>Stripe:</strong> takes the payments for Pro. It gets your name, email address and what you enter on its page, such as your card and billing address. We never see your card; Stripe tells us
+            only a customer number, whether your plan is paid and until when.
           </li>
           <li>
             <strong>Google and Microsoft:</strong> deliver the emails you send and tell us when new mail arrives, through your connected account. Google also signs you in,
@@ -290,10 +343,14 @@ const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          We keep your information while your account is open, so your pipeline and history stay complete. When you disconnect a mailbox, we delete its tokens straight
+          <strong>The text of an email</strong> goes a day after it was sent. The text of a reply goes a day after you read it, or after 30 days if nobody opened it. After that it’s
+          only in your own mailbox. Emails that wait for your OK or for their time are stored, encrypted, until they’re sent, or for a day after you cancel them. We keep the subject, the addresses, the dates, what came of it and our one-line summary, so that your pipeline and stats stay complete.
+        </p>
+        <p>
+          <strong>Everything else</strong> stays while your account is open: your profile with what we read from your resume, the resume itself (encrypted), your applications and notes. When you disconnect a mailbox, we delete its tokens straight
           away. When you delete your account in Settings, your information is removed from our live systems at once: your profile, resume, applications, emails, replies,
-          connections and the people you added. If you ask us by email instead, we do it within {C.deletionDays} days. Backups are overwritten within {C.backupDays} days
-          after that. We keep only what the law makes us keep.
+          connections and the people you added. A paid plan ends at the same moment. If you ask us by email instead, we do it within {C.deletionDays} days. Backups, in which texts and resumes are encrypted too, are
+          overwritten within {C.backupDays} days after that. We keep only what the law makes us keep, and Stripe keeps its records of your payments for as long as the law tells it to.
         </p>
         <p>
           Two things stay. The addresses of people who asked not to be emailed again, so that we keep our word to them. And people found in public sources, until they ask
@@ -355,9 +412,13 @@ const SECTIONS: LegalSection[] = [
     title: "Security",
     body: (
       <p>
-        Traffic between your browser, Miso and the services we connect to is encrypted with HTTPS. Mailbox tokens are encrypted at rest, passwords are hashed, and only
+        Traffic between your browser, Miso and the services we connect to is encrypted with HTTPS. Mailbox tokens, resumes and the texts of emails are encrypted at rest, passwords are hashed, and only
         the people who need to can reach production data. You can turn on two-step sign-in and sign out everywhere at once in Settings. No system is perfectly secure; if something happens that affects your information, we’ll tell you and the
-        authorities as the law requires.
+        authorities as the law requires. Miso’s{" "}
+        <a href={GITHUB} target="_blank" rel="noreferrer">
+          source code
+        </a>{" "}
+        is public, so anybody can check how it handles your information.
       </p>
     ),
   },
@@ -402,8 +463,8 @@ export default function PrivacyPage() {
     <LegalDoc
       eyebrow="Privacy Policy"
       title="Privacy Policy."
-      sub="What Miso collects, and why."
-      intro="Miso finds jobs, finds the right person to write to, and sends personal emails from your own Gmail or Outlook. This policy explains what we collect to do that, what we do with it, who else handles it, and the choices you have."
+      sub="On your laptop, nothing reaches us."
+      intro="Miso finds jobs, finds the right person to write to, and sends personal emails from your own mailbox. On your laptop it does that without us. For Miso online, this policy explains what we collect, what we do with it, how long we keep it, who else handles it, and the choices you have."
       summary={SUMMARY}
       sections={SECTIONS}
     />

@@ -1,6 +1,6 @@
 "use client";
 
-import { Paperclip, PenLine, Save, Send, Trash2, Undo2, WandSparkles } from "lucide-react";
+import { Paperclip, PenLine, Save, Send, Trash2, Undo2, WandSparkles, X } from "lucide-react";
 import { checkSpam, removeSentences, TONES, type Tone } from "shared";
 import { useMemo } from "react";
 import { Button, dateTime, ErrorNote, Input, Note, Select, StatusPill, Textarea, useToast } from "@/app/components/common";
@@ -10,9 +10,10 @@ import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { editsOf, forgetEdits, useEdits } from "@/app/hooks/useEdits";
 import { undoToast, useSend } from "@/app/hooks/useSend";
-import { patch, post } from "@/app/services/api";
+import { API_BASE, patch, post } from "@/app/services/api";
 import type { Approved, Message, MessageDetail } from "@/app/types/api";
 import { CheckList, HoldReasons, Sources } from "./Checks";
+import { EmailText } from "./EmailText";
 
 export const TONE_LABEL: Record<Tone, string> = { formal: "Formal", casual: "Casual", founder: "Founder-to-founder" };
 
@@ -104,6 +105,15 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
       },
       `Rewritten in a ${TONE_LABEL[tone].toLowerCase()} tone`,
     );
+  const leaveOut = () =>
+    run(
+      "page",
+      async () => {
+        await patch(url, { attachProof: false });
+        await detail.reload();
+      },
+      "It stays here. Check that your text doesn't mention it any more",
+    );
   const discard = () =>
     run(
       "cancel",
@@ -135,6 +145,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
   }
 
   const earlier = detail.data?.earlier ?? [];
+  const page = detail.data?.page;
   // Whether it's approved is what the user is deciding right now
   const checks = (detail.data?.checks ?? m.checks).filter((c) => !reviewable || c.label !== "Approved");
 
@@ -173,7 +184,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
           {editable ? (
             <Textarea label="Email" rows={10} value={body} onChange={(e) => edits.set({ body: e.target.value })} className="leading-relaxed" />
           ) : (
-            <div className="prose-plain rounded-lg border bg-card p-3.5 text-[13px] leading-relaxed text-secondary-foreground">{m.body}</div>
+            <div className="rounded-lg border bg-card p-3.5">{detail.error && !m.body ? <ErrorNote>{detail.error}</ErrorNote> : <EmailText email={detail.data?.message ?? (m.body ? m : null)} className="text-[13px] leading-relaxed text-secondary-foreground" />}</div>
           )}
           {editable && (
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -182,6 +193,18 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
                 {m.attachResume && (
                   <span className="inline-flex items-center gap-1">
                     <Paperclip className="size-3" /> Resume attached
+                  </span>
+                )}
+                {page && (
+                  <span className="inline-flex items-center gap-1">
+                    <Paperclip className="size-3" />
+                    <a href={`${API_BASE}/proof/${page.id}/page.pdf`} target="_blank" rel="noreferrer" title={page.headline} className="text-muted-foreground underline underline-offset-4 hover:text-foreground">
+                      Your page
+                    </a>
+                    attached
+                    <button type="button" aria-label="Leave the page out of this email" disabled={busy !== null} onClick={leaveOut} className="rounded p-0.5 hover:bg-accent hover:text-foreground">
+                      <X className="size-3" />
+                    </button>
                   </span>
                 )}
                 {words} words
@@ -237,7 +260,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
                     <p className="text-[11px] text-subtle-foreground">
                       {e.subject} · {dateTime(e.sentAt)}
                     </p>
-                    <p className="prose-plain mt-1 text-xs leading-relaxed text-muted-foreground">{e.body}</p>
+                    <EmailText email={e} className="mt-1 text-xs leading-relaxed text-muted-foreground" />
                   </li>
                 ))}
               </ol>
@@ -261,7 +284,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone?: 
               <p className="text-xs text-subtle-foreground">{detail.loading ? "Checking…" : (detail.error ?? "Nothing was checked for this one.")}</p>
             )}
           </section>
-          {m.kind !== "reply" && !dirty && (
+          {m.kind !== "reply" && !dirty && !m.textGoneAt && (
             <section className="border-t pt-3">
               <h3 className="mb-2 text-xs font-medium text-foreground">Where each claim comes from</h3>
               <Sources evidence={m.evidence} onRemove={editable ? (s) => edits.set({ body: removeSentences(body, [s]) }) : undefined} />

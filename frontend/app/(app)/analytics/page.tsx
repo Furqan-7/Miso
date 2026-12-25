@@ -2,6 +2,7 @@
 
 import { AlertTriangle, ArrowRightLeft, Lightbulb, MailCheck, MailOpen, Reply, Send, Sparkles, ThumbsUp } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { useSession } from "@/app/(app)/AppShell";
 import { RateBars, TimelineChart } from "@/app/components/analytics/Charts";
 import { Badge, Button, Card, CardHeader, ErrorNote, Loading, PageHeader, pct, Select } from "@/app/components/common";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/app/components/ui/table";
@@ -44,6 +45,8 @@ function Kpi({ label, value, hint, icon, tone }: { label: string; value: ReactNo
 const INSIGHT_ICON: Record<string, ReactNode> = { warning: <AlertTriangle className="size-3.5 text-warning" />, comparison: <ArrowRightLeft className="size-3.5 text-brand" /> };
 
 export default function AnalyticsPage() {
+  // Emails from a laptop carry no picture that says when they're opened
+  const { local } = useSession();
   const [days, setDays] = useState(90);
   const { data, error } = useApi<Overview>(`/analytics/overview?days=${days}`);
   const [advice, setAdvice] = useState<{ title: string; detail: string }[] | null>(null);
@@ -91,9 +94,9 @@ export default function AnalyticsPage() {
         }
       />
 
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className={cn("mb-4 grid grid-cols-2 gap-3", local ? "lg:grid-cols-4" : "lg:grid-cols-5")}>
         <Kpi label="Sent" value={t.sent} hint={`${t.bounced} bounced (${pct(t.bounceRate)})`} icon={<Send />} tone="bg-chart-1/15 text-chart-1" />
-        <Kpi label="Open rate" value={pct(t.openRate)} hint="Rough: some mail apps hide or fake opens" icon={<MailOpen />} tone="bg-violet/15 text-violet" />
+        {!local && <Kpi label="Open rate" value={pct(t.openRate)} hint="Rough: some mail apps hide or fake opens" icon={<MailOpen />} tone="bg-violet/15 text-violet" />}
         <Kpi label="Reply rate" value={pct(t.replyRate)} hint={`${t.replied} replies`} icon={<Reply />} tone="bg-success/15 text-success" />
         <Kpi label="Positive" value={pct(t.positiveRate)} hint="Interested, referral or resume" icon={<ThumbsUp />} tone="bg-warning/15 text-warning" />
         <Kpi label="Follow-up replies" value={followupReplies} hint="Replies that came after a follow-up" icon={<Sparkles />} tone="bg-muted text-secondary-foreground" />
@@ -129,7 +132,7 @@ export default function AnalyticsPage() {
         {breakdowns.map((b) => (
           <Card key={b.title}>
             <CardHeader title={b.title} />
-            <RateBars rows={b.rows} label={label} color={b.color} />
+            <RateBars rows={b.rows} label={label} color={b.color} opens={!local} />
           </Card>
         ))}
       </div>
@@ -142,7 +145,7 @@ export default function AnalyticsPage() {
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-4">Subject</TableHead>
                 <TableHead className="text-right">Sent</TableHead>
-                <TableHead className="text-right">Opened</TableHead>
+                {!local && <TableHead className="text-right">Opened</TableHead>}
                 <TableHead className="pr-4 text-right">Replied</TableHead>
               </TableRow>
             </TableHeader>
@@ -151,7 +154,7 @@ export default function AnalyticsPage() {
                 <TableRow key={s.key}>
                   <TableCell className="max-w-[360px] truncate pl-4 text-secondary-foreground">{s.key}</TableCell>
                   <TableCell className="text-right tabular">{s.sent}</TableCell>
-                  <TableCell className="text-right tabular text-secondary-foreground">{pct(s.openRate)}</TableCell>
+                  {!local && <TableCell className="text-right tabular text-secondary-foreground">{pct(s.openRate)}</TableCell>}
                   <TableCell className="pr-4 text-right font-medium tabular text-foreground">{pct(s.replyRate)}</TableCell>
                 </TableRow>
               ))}

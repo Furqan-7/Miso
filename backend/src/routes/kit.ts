@@ -3,7 +3,7 @@ import { z } from "zod";
 import { me } from "../lib/auth";
 import { applyKit, markApplied, writeCoverLetter } from "../services/applyKit";
 import { draftIntro, forgetIntro, importConnections, networkSummary, removeConnections, saveConnections, updateIntro } from "../services/intros";
-import { deleteProof, draftProof, updateProof } from "../services/proof";
+import { deleteProof, draftProof, proofFile, updateProof } from "../services/proof";
 import { tailorFor, tailoredFor, tailoredPdf, undoLines } from "../services/tailor";
 import { badRequest } from "../lib/errors";
 import { csvUpload } from "../lib/upload";
@@ -106,6 +106,12 @@ proofRouter.patch("/:id", async (req, res) => {
     })
     .parse(req.body);
   res.json(await updateProof(me(req).id, req.params.id, body));
+});
+
+proofRouter.get("/:id/page.pdf", async (req, res) => {
+  const { name, file } = await proofFile(me(req).id, req.params.id);
+  res.removeHeader("content-security-policy"); // it stops some browsers from showing a PDF
+  res.set({ "content-type": "application/pdf", "content-disposition": `inline; filename="${name}"`, "cache-control": "no-store" }).send(file);
 });
 
 proofRouter.delete("/:id", async (req, res) => {

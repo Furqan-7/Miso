@@ -1,9 +1,12 @@
 /* The closing call to action and the site footer. */
 
 import Link from "next/link";
+import { GITHUB, ISSUES, LICENSE } from "@/app/lib/project";
+import { GitHubMark } from "../brand/GitHub";
 import { Mark } from "../brand/Mark";
+import { Ways } from "../Ways";
 
-export function CtaCopy({ center = false }: { center?: boolean }) {
+export function CtaCopy({ open, center = false }: { open: boolean; center?: boolean }) {
   return (
     <div className={center ? "text-center" : ""}>
       <h2 className="text-[44px] font-medium leading-[48px] tracking-[-0.05em] md:text-[52px] md:leading-[56px]">
@@ -13,25 +16,12 @@ export function CtaCopy({ center = false }: { center?: boolean }) {
       <p className={`mt-[22px] max-w-[440px] text-[15px] leading-[23px] tracking-[-0.01em] text-[#bcbcbc] ${center ? "mx-auto" : ""}`}>
         Upload your resume, connect your inbox, and wake up to jobs that fit you.
       </p>
-      <div className={`mt-[30px] flex items-center gap-2 ${center ? "justify-center" : ""}`}>
-        <Link
-          href="/auth/signup"
-          className="flex h-[38px] items-center rounded-[7px] border border-white/70 bg-[linear-gradient(180deg,#ffffff_0%,#f1f1f1_40%,#d2d2d2_100%)] px-[18px] text-[12px] font-semibold tracking-[-0.01em] text-[#161616] shadow-[0_2px_10px_rgba(0,0,0,0.55),inset_0_-1px_0_rgba(0,0,0,0.12)] transition-[filter] hover:brightness-105"
-        >
-          Get started free
-        </Link>
-        <Link
-          href="/auth/signin"
-          className="flex h-[38px] items-center rounded-[7px] border border-[#2b2b2b] bg-[#1d1d1d] px-[16px] text-[12px] font-semibold tracking-[-0.01em] text-[#ededed] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors hover:bg-[#252525]"
-        >
-          Sign in
-        </Link>
-      </div>
+      <Ways open={open} className={`mt-[30px] ${center ? "justify-center" : ""}`} />
     </div>
   );
 }
 
-const COLS = [
+const columns = (open: boolean) => [
   {
     title: "Product",
     links: [
@@ -43,23 +33,28 @@ const COLS = [
     ],
   },
   {
-    title: "Plans",
+    title: "Get Miso",
     links: [
+      ["For your laptop", "/download"],
+      ...(open ? [["Sign up online", "/auth/signup"], ["Sign in", "/auth/signin"]] : []),
       ["Pricing", "#pricing"],
-      ["FAQ", "#faq"],
       ["For colleges", "#pricing"],
+      ["FAQ", "#faq"],
     ],
   },
   {
-    title: "Account",
+    title: "Open source",
     links: [
-      ["Sign in", "/auth/signin"],
-      ["Create account", "/auth/signup"],
+      ["Source code", GITHUB],
+      ["Report a problem", ISSUES],
+      ["Licence", LICENSE],
+      ["Terms", "/terms"],
+      ["Privacy", "/privacy"],
     ],
   },
 ];
 
-export function SiteFooter({ className = "" }: { className?: string }) {
+export function SiteFooter({ open, className = "" }: { open: boolean; className?: string }) {
   return (
     <footer className={`mx-auto max-w-[1144px] px-6 lg:px-0 ${className}`}>
       <div className="grid gap-12 border-t border-[#191919] pt-14 md:grid-cols-[1.6fr_1fr_1fr_1fr]">
@@ -71,8 +66,11 @@ export function SiteFooter({ className = "" }: { className?: string }) {
           <p className="mt-4 max-w-[280px] text-[13px] leading-[20px] text-[#8a8a8a]">
             Sends only from your own inbox, at a human pace. You approve every email until you switch on autopilot.
           </p>
+          <a href={GITHUB} target="_blank" rel="noreferrer" className="mt-5 flex w-fit items-center gap-2 text-[13px] text-[#bcbcbc] transition-colors hover:text-white">
+            <GitHubMark size={16} /> Furqan-7/Miso
+          </a>
         </div>
-        {COLS.map((c) => (
+        {columns(open).map((c) => (
           <div key={c.title}>
             <p className="text-[12px] font-medium text-[#e8e8e8]">{c.title}</p>
             <ul className="mt-4 space-y-2.5">
