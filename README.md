@@ -12,6 +12,8 @@ There are two ways to use it, both made from the code you see here:
 | Works while your laptop is closed | No. It catches up when it wakes | Yes |
 | Account | None | Yes |
 
+The installers and the online version aren't out yet. [The website](https://miso-wine.vercel.app) says what's ready.
+
 **Stack:** Node.js + TypeScript (Express 5, Drizzle ORM, PostgreSQL, BullMQ on Redis) for the API · Next.js 16 + TypeScript + Tailwind CSS 4 for the web app · Claude, OpenAI or Gemini for AI · Electron for the laptop · a Manifest V3 Chrome extension.
 
 ## Install
@@ -50,7 +52,7 @@ pnpm install
 pnpm laptop
 ```
 
-It builds everything, which takes a few minutes, and opens Miso at http://localhost:6476. It works like the installed one and shares its data. To keep the data somewhere else, set `MISO_HOME` to a folder. To start it again without building, run `node desktop/app/run.mjs`.
+It builds everything, which takes a few minutes, and then prints a link that opens Miso in your browser. Leave the terminal open while you use it, and press Ctrl+C to stop. It works like the installed one and shares its data; to keep the data somewhere else, set `MISO_HOME` to a folder. To start it again without building, run `node desktop/app/run.mjs`.
 
 ## Run it for others
 
