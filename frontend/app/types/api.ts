@@ -1,4 +1,5 @@
 import type {
+  AiProvider,
   AutopilotStatus,
   CheckLine,
   EducationItem,
@@ -9,6 +10,7 @@ import type {
   MessageKind,
   MessageStatus,
   PayPeriod,
+  Plan,
   Preferences,
   Project,
   ReplyCategory,
@@ -22,7 +24,7 @@ export interface User {
   id: string;
   email: string;
   name: string;
-  plan: "free" | "pro" | "college";
+  plan: Plan;
   orgId: string | null;
   orgRole: "admin" | "member" | null;
   publicSlug: string | null;
@@ -39,6 +41,31 @@ export interface User {
   google: boolean;
   /** Runs this Miso server. */
   admin: boolean;
+}
+
+/** Which Miso this is: the website, or the one on somebody's own computer. */
+export type Edition = "cloud" | "local";
+
+export interface AiModelChoice {
+  id: string;
+  name: string;
+  about: string;
+  emailUsd: number;
+  /** False: the price is a careful guess. */
+  priceKnown: boolean;
+}
+/** The AI page of a laptop. */
+export interface AiState {
+  provider: AiProvider | null;
+  /** Null: nobody does the AI work. */
+  model: string | null;
+  fromFile: boolean;
+  /** The last characters of each saved key. */
+  keys: Partial<Record<AiProvider, string>>;
+  models: Record<AiProvider, string>;
+  dailyLimitUsd: number;
+  spentTodayUsd: number;
+  trouble: { provider: AiProvider; kind: string; advice: string; at: string } | null;
 }
 
 export interface Org {
@@ -215,6 +242,8 @@ export interface Message {
 /** One email with the reasons behind it. */
 export interface MessageDetail {
   message: Message;
+  /** The page made for this company, where it goes along as a PDF. */
+  page: { id: string; headline: string } | null;
   contact: Contact | null;
   company: Company | null;
   job: { id: string; title: string; url: string; closedAt: string | null } | null;
@@ -409,7 +438,8 @@ export interface ProofPage {
   id: string;
   companyId: string;
   slug: string;
-  url: string;
+  /** Null on a laptop: there the page goes along with the email as a PDF. */
+  url: string | null;
   kind: "idea" | "fix" | "demo";
   content: ProofContent;
   published: boolean;

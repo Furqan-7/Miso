@@ -259,6 +259,29 @@ export function SwitchField({ label, description, checked, onChange, disabled }:
   );
 }
 
+/** One of a few big choices. Put them in a role="radiogroup". */
+export function ChoiceCard({ active, disabled, onClick, icon, title, body, badge }: { active: boolean; disabled?: boolean; onClick: () => void; icon: ReactNode; title: string; body: ReactNode; badge?: ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      aria-label={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn("relative flex flex-col gap-2 rounded-lg border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60", active ? "border-foreground/50 bg-accent/60" : "hover:border-border-strong hover:bg-accent/30")}
+    >
+      <span className="flex items-center gap-2">
+        <span className="flex size-7 items-center justify-center rounded-md border bg-muted text-muted-foreground [&_svg]:size-3.5">{icon}</span>
+        <span className="text-[13px] font-medium text-foreground">{title}</span>
+        {badge}
+        <span className={cn("ml-auto flex size-4 items-center justify-center rounded-full border", active ? "border-foreground bg-foreground text-background" : "border-border-strong")}>{active && <Check className="size-2.5" strokeWidth={3} />}</span>
+      </span>
+      <span className="text-xs leading-relaxed text-muted-foreground">{body}</span>
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------- states
 export function Spinner({ small }: { small?: boolean }) {
   return <LoaderCircle aria-hidden className={cn("animate-spin text-muted-foreground", small ? "size-3.5" : "size-4")} />;

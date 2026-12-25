@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PLAN_LIMITS } from "shared";
 import { useSession } from "@/app/(app)/AppShell";
 import { useAction } from "@/app/hooks/useAction";
 import { pushHere, startPush, stopPush } from "@/app/lib/push";
@@ -11,7 +12,7 @@ import { Row } from "./Row";
 const digits = (phone: string) => phone.replace(/\D/g, "");
 
 export function NotificationsTab() {
-  const { user, reload } = useSession();
+  const { user, local, reload } = useSession();
   const { busy, error, run } = useAction();
   const { push, whatsapp, email } = user.notificationPrefs;
   const [here, setHere] = useState<boolean | null>(null);
@@ -52,11 +53,11 @@ export function NotificationsTab() {
             }
           />
         </Row>
-        <Row title="Email" description={`To ${user.email}: replies, interviews, emails or mailboxes that need you, and your weekly report.`}>
+        {!local && <Row title="Email" description={`To ${user.email}: replies, interviews, emails or mailboxes that need you, and your weekly report.`}>
           <SwitchField label="Email me" description={user.emailVerified ? undefined : "Confirm your email address first. We sent you a link."} checked={email && user.emailVerified} disabled={busy !== null || !user.emailVerified} onChange={(v) => run("email", () => save({ email: v }), v ? "We'll email you" : "No more emails from us")} />
-        </Row>
-        <Row title="WhatsApp" description="Replies and interviews on your phone.">
-          {user.plan === "free" ? (
+        </Row>}
+        {!local && <Row title="WhatsApp" description="Replies and interviews on your phone.">
+          {!PLAN_LIMITS[user.plan].whatsappNotifications ? (
             <p className="flex items-center gap-2 text-[13px] text-secondary-foreground">
               Comes with Pro <Badge tone="violet">Pro</Badge>
             </p>
@@ -79,7 +80,7 @@ export function NotificationsTab() {
               </div>
             </form>
           )}
-        </Row>
+        </Row>}
       </Card>
     </div>
   );

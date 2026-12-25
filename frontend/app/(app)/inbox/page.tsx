@@ -35,7 +35,7 @@ function InboxInner() {
 
   return (
     <>
-      <PageHeader title="Inbox" subtitle={unhandled ? `${unhandled} ${unhandled === 1 ? "reply needs" : "replies need"} you. Follow-ups stop on their own when someone answers.` : "Replies from Gmail or Outlook, sorted by what they mean. Follow-ups stop on their own."} />
+      <PageHeader title="Inbox" subtitle={unhandled ? `${unhandled} ${unhandled === 1 ? "reply needs" : "replies need"} you. Follow-ups stop on their own when someone answers.` : "The replies you get, sorted by what they mean. Follow-ups stop on their own."} />
       <Tabs
         value={filter}
         onChange={setFilter}

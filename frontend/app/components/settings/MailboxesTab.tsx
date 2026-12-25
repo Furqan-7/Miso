@@ -222,7 +222,7 @@ export function MailboxesTab() {
             <Loading />
           )
         ) : data.items.length === 0 ? (
-          <Empty icon={<Mail className="size-4" />} title="No mailbox yet" body="Connect Gmail or Outlook to send emails and see the replies." />
+          <Empty icon={<Mail className="size-4" />} title="No mailbox yet" body="Connect one to send emails and see the replies." />
         ) : (
           data.items.map((box) => <Mailbox key={`${box.id}:${box.dailyLimit}`} box={box} onChanged={reload} onConnect={() => box.provider !== "dev" && connect(OAUTH[box.provider])} />)
         )}

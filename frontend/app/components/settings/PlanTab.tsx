@@ -1,6 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
+import type { Plan, PlanLimits } from "shared";
 import { useSession } from "@/app/(app)/AppShell";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
@@ -9,29 +10,19 @@ import { post } from "@/app/services/api";
 import { Badge, Button, Card, ErrorNote, LinkButton, Loading, plural } from "../common";
 import { Progress } from "../ui/progress";
 
-interface Plan {
-  id: "free" | "pro" | "college";
-  label: string;
-  priceMonthlyUsd: number;
-  dailySends: number;
-  monthlyAiDrafts: number;
-  emailVerificationsPerMonth: number;
-  aiActionsPerDay: number;
-  mailboxes: number;
-  autopilot: boolean;
-  whatsappNotifications: boolean;
-}
+type Offer = PlanLimits & { id: Plan };
 interface Billing {
-  plan: Plan["id"];
-  plans: Plan[];
-  usage: Record<string, { used: number; limit: number; period: "day" | "month" }>;
+  plan: Plan;
+  plans: Offer[];
+  usage: Record<string, { used: number; limit: number; period: "day" | "month" | "ever" }>;
 }
 
-const USAGE: Record<string, string> = { sends: "Emails sent", ai_drafts: "AI drafts", verifications: "Address checks", ai_actions: "Other AI work", discoveries: "Job searches" };
+const USAGE: Record<string, string> = { sends: "Emails sent", ai_drafts: "AI emails", verifications: "Address checks", ai_actions: "Other AI jobs", discoveries: "Job searches" };
+const PERIOD = { day: "Today", month: "This month", ever: "In your trial" };
 
-const included = (p: Plan) => [
+const included = (p: Offer) => [
   `${p.dailySends} emails a day from ${plural(p.mailboxes, "mailbox", "mailboxes")}`,
-  `${p.monthlyAiDrafts.toLocaleString("en-US")} AI drafts a month`,
+  p.aiPer === "ever" ? `${p.aiEmails} emails written by the AI, to see if you like them` : `${p.aiEmails} emails written by the AI each month. Follow-ups, cover letters and tailored resumes count too`,
   `${p.emailVerificationsPerMonth.toLocaleString("en-US")} address checks a month`,
   p.autopilot ? "Bulk campaigns, A/B tests and autopilot, once you've earned it" : "You approve every email",
   ...(p.whatsappNotifications ? ["Replies on WhatsApp"] : []),
@@ -53,14 +44,14 @@ export function PlanTab() {
               <span className="text-[13px] font-normal text-subtle-foreground"> / {u.limit.toLocaleString("en-US")}</span>
             </p>
             <Progress value={Math.min(100, (u.used / Math.max(u.limit, 1)) * 100)} className="mt-2" aria-label={`${USAGE[k] ?? k}: ${u.used} of ${u.limit}`} />
-            <p className="mt-1.5 text-[11px] text-subtle-foreground">{u.period === "day" ? "Today" : "This month"}</p>
+            <p className="mt-1.5 text-[11px] text-subtle-foreground">{PERIOD[u.period]}</p>
           </div>
         ))}
       </Card>
       {error && <ErrorNote>{error}</ErrorNote>}
       {data.plan === "college" ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 p-5 text-[13px] text-secondary-foreground">
-          Your college provides your plan. If you leave its group, your account goes back to Free.
+          Your college provides your plan. If you leave its group, your account goes back to the trial.
           <LinkButton href="/org" size="sm" variant="secondary">
             See your college
           </LinkButton>

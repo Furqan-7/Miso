@@ -1,13 +1,14 @@
 "use client";
 
-import { ExternalLink, Globe, Lightbulb, PenLine, Save, Trash2 } from "lucide-react";
+import { ExternalLink, Globe, Lightbulb, Paperclip, PenLine, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useSession } from "@/app/(app)/AppShell";
 import { Button, Card, CardHeader, ConfirmDialog, CopyButton, ErrorNote, Input, Note, plural, Select, StatusPill, SwitchField, Textarea, useToast } from "@/app/components/common";
 import { buttonVariants } from "@/app/components/ui/button";
 import { useAction } from "@/app/hooks/useAction";
 import { forgetEdits, useEdits } from "@/app/hooks/useEdits";
 import { cn } from "@/app/lib/utils";
-import { del, patch, post } from "@/app/services/api";
+import { API_BASE, del, patch, post } from "@/app/services/api";
 import type { ProofPage } from "@/app/types/api";
 
 const KIND = {
@@ -65,6 +66,7 @@ function Editor({ page, company, onChanged }: { page: ProofPage; company: { id: 
   const toast = useToast();
   const { busy, error, run } = useAction();
   const c = page.content;
+  const { url } = page; // none on a laptop: the page goes along as a file there
   const { value: form, changed, set, clear } = useEdits(editsKey(page), { headline: c.headline, noticed: c.noticed, idea: c.idea, steps: c.steps.join("\n"), demoUrl: c.demoUrl ?? "" });
   const [deleting, setDeleting] = useState(false);
   const field = (k: keyof typeof form) => ({ value: form[k], onChange: (e: { target: { value: string } }) => set({ [k]: e.target.value }) });
@@ -74,18 +76,23 @@ function Editor({ page, company, onChanged }: { page: ProofPage; company: { id: 
       const steps = form.steps.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8);
       const r = await patch<{ page: ProofPage; sentWith: number }>(`/proof/${page.id}`, { ...form, steps, ...extra });
       if (await onChanged()) clear(form);
-      if (extra.published) toast(`The page is live. New emails to ${company.name} can link to it`);
-      else if (extra.published === false) toast(r.sentWith ? `Taken down. ${plural(r.sentWith, "email")} you sent ${r.sentWith === 1 ? "links" : "link"} to it` : "Taken down");
+      if (extra.published) toast(url ? `The page is live. New emails to ${company.name} can link to it` : `New emails to ${company.name} take it along`);
+      else if (extra.published === false) toast(!url ? "New emails go out without it" : r.sentWith ? `Taken down. ${plural(r.sentWith, "email")} you sent ${r.sentWith === 1 ? "links" : "link"} to it` : "Taken down");
       else toast("Saved");
     });
 
   return (
     <div className="grid gap-3 p-4">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <StatusPill tone={page.published ? "ok" : "neutral"}>{page.published ? "Live" : "Only you can see it"}</StatusPill>
-        {page.published && (
+        <StatusPill tone={page.published ? "ok" : "neutral"}>{!page.published ? "Only you can see it" : url ? "Live" : "Goes along with your emails"}</StatusPill>
+        {!url && (
+          <a href={`${API_BASE}/proof/${page.id}/page.pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-secondary-foreground hover:text-foreground">
+            See the PDF <ExternalLink className="size-3" />
+          </a>
+        )}
+        {url && page.published && (
           <>
-            <a href={page.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-secondary-foreground hover:text-foreground">
+            <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-secondary-foreground hover:text-foreground">
               See the page <ExternalLink className="size-3" />
             </a>
             <span title="Your own visits count too">Opened {plural(page.views, "time")}</span>
@@ -102,18 +109,18 @@ function Editor({ page, company, onChanged }: { page: ProofPage; company: { id: 
       <div className="flex flex-wrap items-center gap-2">
         {page.published ? (
           <>
-            <CopyButton text={page.url} label="Copy the link" />
+            {url && <CopyButton text={url} label="Copy the link" />}
             <Button size="sm" loading={busy === "save"} onClick={() => save("save")}>
               <Save /> Save
             </Button>
             <Button size="sm" variant="ghost" loading={busy === "publish"} onClick={() => save("publish", { published: false })}>
-              Take it down
+              {url ? "Take it down" : "Don't attach it"}
             </Button>
           </>
         ) : (
           <>
             <Button size="sm" loading={busy === "publish"} onClick={() => save("publish", { published: true })}>
-              <Globe /> Publish
+              {url ? <Globe /> : <Paperclip />} {url ? "Publish" : "Attach to my emails"}
             </Button>
             <Button size="sm" variant="secondary" loading={busy === "save"} onClick={() => save("save")}>
               <Save /> Save for later
@@ -134,14 +141,15 @@ function Editor({ page, company, onChanged }: { page: ProofPage; company: { id: 
         onClose={() => setDeleting(false)}
         onConfirm={() => run("delete", () => del<{ sentWith: number }>(`/proof/${page.id}`), (r) => (r.sentWith ? `Deleted. ${plural(r.sentWith, "email")} you sent ${r.sentWith === 1 ? "links" : "link"} to it` : "Deleted")).then((r) => { setDeleting(false); if (r) onChanged(); })}
       >
-        Anyone who has the link sees that it&apos;s gone. This can&apos;t be undone.
+        {url ? "Anyone who has the link sees that it's gone." : "People who already got it keep their copy."} This can&apos;t be undone.
       </ConfirmDialog>
     </div>
   );
 }
 
-/** A page made for one company: an idea, a fix or a demo, to link in the email. */
+/** A page made for one company: an idea, a fix or a demo, to link in the email or to send along with it. */
 export function ProofCard({ company, jobId, page, onChanged }: { company: { id: string; name: string }; jobId?: string; page: ProofPage | null; onChanged: () => Promise<boolean> }) {
+  const { local } = useSession();
   const [again, setAgain] = useState(false);
   const refresh = () => {
     setAgain(false);
@@ -151,7 +159,7 @@ export function ProofCard({ company, jobId, page, onChanged }: { company: { id: 
     <Card className="overflow-hidden">
       <CardHeader
         title={<span className="flex items-center gap-2"><Lightbulb className="size-3.5 text-muted-foreground" /> A page made for {company.name}</span>}
-        subtitle="Show what you'd do for them. The link goes into your email once you publish it."
+        subtitle={`Show what you'd do for them. ${local ? "It goes along with your email as a PDF, once you say so." : "The link goes into your email once you publish it."}`}
         action={page && !page.published && <button className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "shrink-0")} onClick={() => setAgain(!again)}>{again ? "Keep this draft" : "Start over"}</button>}
       />
       {page && !again ? (

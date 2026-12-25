@@ -77,7 +77,7 @@ export default function DeliverabilityPage() {
           <Empty
             icon={<ShieldCheck className="size-4" />}
             title="No mailbox connected"
-            body="Connect Gmail or Outlook to check SPF, DKIM, DMARC and your inbox health."
+            body="Connect your mailbox to check SPF, DKIM, DMARC and your inbox health."
             action={
               <LinkButton href="/settings?tab=mailboxes" size="sm">
                 Connect a mailbox
@@ -225,7 +225,7 @@ export default function DeliverabilityPage() {
               </div>
             ) : (
               <p className="px-4 py-5 text-[13px] text-muted-foreground">
-                {PLAN_LIMITS[user.plan].mailboxes > 1 ? "Connect a second mailbox (Gmail) in Settings, and Miso looks where your test lands in it." : "This needs a second mailbox (Gmail) to send the test to. The Free plan has room for one."}
+                {PLAN_LIMITS[user.plan].mailboxes > 1 ? "Connect a second mailbox (Gmail) in Settings, and Miso looks where your test lands in it." : `This needs a second mailbox (Gmail) to send the test to. The ${PLAN_LIMITS[user.plan].label} plan has room for one.`}
               </p>
             )}
             {(h?.placementTests.length ?? 0) > 0 && (
