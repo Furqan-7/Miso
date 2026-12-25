@@ -82,6 +82,8 @@ export const del = <T = unknown>(path: string) => api<T>(path, { method: "DELETE
  * Any other trouble throws, so a visitor reads "try again" and not "this doesn't exist".
  */
 export async function publicPage<T>(path: string): Promise<T | null> {
+  // TEMPORARY: the test login's sample pages (see app/demo/answer.ts)
+  if (process.env.DEMO_LOGIN) return ((await import("@/app/demo/answer")).demoAnswer(`/public/${path.split("?")[0]}`) as T | undefined) ?? null;
   const backend = (process.env.BACKEND_URL ?? "http://localhost:3001").replace(/\/+$/, "");
   const res = await fetch(`${backend}/api/public/${path}`, { cache: "no-store" });
   if (res.status === 404) return null;
