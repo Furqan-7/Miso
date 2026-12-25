@@ -19,3 +19,4 @@ playwright-report
 dump.rdb
 /desktop/app
 /desktop/installers
+/deploy/backups

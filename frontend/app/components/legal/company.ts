@@ -23,8 +23,8 @@ export const COMPANY = {
   minAge: 16,
   /** Days to delete an account's data from live systems once asked. */
   deletionDays: 30,
-  /** Days until backups are overwritten after that. */
-  backupDays: 35,
+  /** Days until backups are overwritten after that. The same as BACKUP_DAYS in deploy/.env. */
+  backupDays: 14,
   /** Floor of the liability cap, in US dollars, for people who paid nothing. */
   liabilityFloorUsd: 50,
   /** When either document last changed. */
