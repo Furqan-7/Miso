@@ -1,0 +1,5 @@
+# desktop/ stands on its own, so that a server or the website never installs a desktop program.
+packages: []
+onlyBuiltDependencies:
+  - electron
+  - esbuild

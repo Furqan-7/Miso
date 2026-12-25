@@ -54,7 +54,7 @@ export function createApp() {
   const api = express.Router();
   api.get("/health", async (_req: Request, res: Response) => {
     await pool.query("select 1");
-    res.json({ ok: true, ai: Boolean(await aiConnection()), payments: takesPayments(), worker: await workerState() });
+    res.json({ ok: true, edition: config.MISO_EDITION, ai: Boolean(await aiConnection()), payments: takesPayments(), worker: await workerState() });
   });
   /** For an uptime monitor: fails when emails have stopped going out because the worker is down. */
   api.get("/health/worker", async (_req: Request, res: Response) => {

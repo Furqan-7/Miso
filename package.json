@@ -1,6 +1,7 @@
 {
   "name": "jobpilot",
   "private": true,
+  "license": "AGPL-3.0-only",
   "version": "0.1.0",
   "description": "AI job-search automation: discovery, people finder, cold email, sequences, CRM and analytics.",
   "scripts": {
@@ -14,7 +15,8 @@
     "db:migrate": "pnpm --filter db db:migrate",
     "db:seed": "pnpm --filter backend db:seed",
     "ai:compare": "pnpm --filter backend ai:compare",
-    "build:extension": "node extension/build.mjs"
+    "build:extension": "node extension/build.mjs",
+    "laptop": "pnpm --dir desktop install --prod && node desktop/build.mjs && node desktop/app/run.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

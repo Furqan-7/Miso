@@ -14,6 +14,8 @@ const AT_ONCE = 3;
 
 const fromSource = import.meta.url.endsWith(".ts"); // in development and in tests
 const READER = fileURLToPath(new URL(fromSource ? "./pdfReader.ts" : "./pdfReader.js", import.meta.url));
+/** The desktop program is Electron, which has to be told to behave like Node. */
+const env = process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {};
 const execArgv = ["--max-old-space-size=400", ...(fromSource ? ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href] : [])];
 
 /** The memory a process takes. Only Linux tells, which is where servers run. */
@@ -29,7 +31,7 @@ function inProcess(file: Uint8Array, limits: { time: number; memory: number }): 
   return new Promise((resolve, reject) => {
     const started = Date.now();
     // It reads a file from a stranger, so it gets none of our keys
-    const reader = fork(READER, { execArgv, env: {}, serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"] });
+    const reader = fork(READER, { execArgv, env, serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"] });
     const end = (result: PdfText | Error) => {
       clearInterval(watch);
       reader.kill("SIGKILL");
