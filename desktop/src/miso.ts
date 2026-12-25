@@ -1,4 +1,5 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cp, rm } from "node:fs/promises"; // their ...Sync twins trip over letters like ë in a Windows path
 import path from "node:path";
 import { Database } from "./database.ts";
 import { Trouble } from "./files.ts";
@@ -15,6 +16,7 @@ export interface State {
 }
 
 const PROJECT = "https://github.com/Furqan-7/Miso";
+const ALL = { recursive: true, force: true };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Looks whether something answers. Our own server also says that it's a Miso for one computer. */
@@ -73,7 +75,7 @@ export class Miso {
       const first = !Database.exists(folder);
       this.set("starting", first ? "Setting things up. The first start takes a minute." : "Starting");
       this.keys = settings(this.o.home, !first);
-      this.database = new Database(this.postgres(), folder, this.in("logs", "database.log"), this.keys.databasePassword);
+      this.database = new Database(await this.postgres(), folder, this.in("logs", "database.log"), this.keys.databasePassword);
 
       if (await this.database.running()) {
         // Another Miso, which may still be starting. If nobody answers, one was cut off and left its database behind
@@ -81,7 +83,7 @@ export class Miso {
         await this.database.stop();
       }
       this.ours = true;
-      if (!first && this.keys.version && this.keys.version !== this.o.version) this.backUp(folder);
+      if (!first && this.keys.version && this.keys.version !== this.o.version) await this.backUp(folder);
 
       const port = await pickPort(this.keys.port, PORT);
       const moved = !first && port !== this.keys.port;
@@ -89,8 +91,8 @@ export class Miso {
       await this.database.start();
       await this.startPrograms();
       if (this.keys.version !== this.o.version) saveSettings(this.o.home, (this.keys = { ...this.keys, version: this.o.version }));
-      this.putExtension();
-      this.tidy();
+      await this.putExtension();
+      await this.tidy();
       this.watch = setInterval(() => void this.checkDatabase(), 60_000);
       this.set("running", "Miso is running", moved);
     } catch (e) {
@@ -104,30 +106,30 @@ export class Miso {
    * Where PostgreSQL runs from. Windows can't replace a program while it runs, and an AppImage is gone when
    * Miso is cut off, so there it gets a place of its own.
    */
-  private postgres(): string {
+  private async postgres(): Promise<string> {
     const from = this.part("postgres");
     if (process.platform !== "win32" && !process.env.APPIMAGE) return from;
     const name = `postgres-${readFileSync(path.join(from, "VERSION"), "utf8").trim()}`;
     const to = this.in("programs", name);
     if (!existsSync(to)) {
       const fresh = `${to}.new`;
-      rmSync(fresh, { recursive: true, force: true });
-      cpSync(from, fresh, { recursive: true });
+      await rm(fresh, ALL);
+      await cp(from, fresh, ALL);
       renameSync(fresh, to);
     }
     return to;
   }
 
   /** A new Miso may change the database. The one from before the change stays, until the next new Miso. */
-  private backUp(folder: string) {
+  private async backUp(folder: string) {
     this.set("starting", "Keeping a copy of your data before the update");
     const fresh = this.in("backup.new");
-    rmSync(fresh, { recursive: true, force: true });
+    await rm(fresh, ALL);
     mkdirSync(fresh, { mode: 0o700 });
-    cpSync(folder, path.join(fresh, "database"), { recursive: true });
-    cpSync(this.in("settings.json"), path.join(fresh, "settings.json"));
+    await cp(folder, path.join(fresh, "database"), ALL);
+    await cp(this.in("settings.json"), path.join(fresh, "settings.json"));
     writeFileSync(path.join(fresh, "VERSION"), `${this.keys.version}\n`);
-    rmSync(this.in("backup"), { recursive: true, force: true });
+    await rm(this.in("backup"), ALL);
     renameSync(fresh, this.in("backup"));
   }
 
@@ -178,17 +180,17 @@ export class Miso {
   get extensionFolder() {
     return this.in("Chrome extension");
   }
-  private putExtension() {
-    cpSync(this.part("extension"), this.extensionFolder, { recursive: true });
+  private async putExtension() {
+    await cp(this.part("extension"), this.extensionFolder, ALL);
     const config = path.join(this.extensionFolder, "config.js");
     writeFileSync(config, readFileSync(config, "utf8").replace(/DEFAULT_WEB_URL = "[^"]*"/, `DEFAULT_WEB_URL = "${this.url}"`));
   }
 
   /** PostgreSQL's folders from earlier versions. */
-  private tidy() {
+  private async tidy() {
     const programs = this.in("programs");
-    const now = path.basename(this.postgres());
-    for (const old of existsSync(programs) ? readdirSync(programs) : []) if (old !== now) rmSync(path.join(programs, old), { recursive: true, force: true });
+    const now = path.basename(await this.postgres());
+    for (const old of existsSync(programs) ? readdirSync(programs) : []) if (old !== now) await rm(path.join(programs, old), ALL);
   }
 
   /** A link that opens Miso in the browser and signs in there, once and for two minutes. */

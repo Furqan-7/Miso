@@ -243,7 +243,7 @@ function Setup({ user, saved, local }: { user: User; saved: Profile; local: bool
                   <>
                     <Heading title="Where are you in your career?" body="We use this to score jobs and pick the right people to email." />
                     <RoleFields profile={p} onChange={setP} />
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid items-start gap-4 sm:grid-cols-2">
                       <Input label="Headline" placeholder="Full-stack developer (Next.js, Node.js)" value={p.headline ?? ""} onChange={(e) => set({ headline: e.target.value })} />
                       <Input label="College" value={p.college ?? ""} onChange={(e) => set({ college: e.target.value })} hint="Used to find alumni at companies for referrals" />
                     </div>

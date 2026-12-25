@@ -58,7 +58,10 @@ jobs:
         run: pnpm test
 
       - name: Make the installers
-        run: npx electron-builder --config builder.config.mjs --publish never ${{ runner.os == 'macOS' && '--arm64 --x64' || '' }}
+        run: |
+          # A secret that nobody set arrives as an empty one, which would count as a wrong certificate
+          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; do [ -n "${!v}" ] || unset "$v"; done
+          npx electron-builder --config builder.config.mjs --publish never ${{ runner.os == 'macOS' && '--arm64 --x64' || '' }}
         env:
           # Optional. Without them the installers aren't signed, and people have to allow Miso by hand
           CSC_LINK: ${{ secrets.CSC_LINK }}

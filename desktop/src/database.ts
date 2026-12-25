@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { Trouble, writePrivate } from "./files.ts";
 import { freePort } from "./ports.ts";
@@ -55,7 +56,7 @@ export class Database {
   /** First next to its place: a first start that breaks off leaves nothing that looks finished. */
   private async create() {
     const fresh = `${this.folder}.new`;
-    rmSync(fresh, { recursive: true, force: true });
+    await rm(fresh, { recursive: true, force: true });
     const words = `${this.folder}.password`;
     writePrivate(words, this.password);
     try {
@@ -63,7 +64,7 @@ export class Database {
       const made = await run(this.program("initdb"), ["-D", fresh, "-U", USER, `--pwfile=${words}`, "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C", "--locale-provider=builtin", "--builtin-locale=C.UTF-8"], { seconds: 300 });
       if (made.code !== 0) throw new Error(made.said.split("\n").filter((l) => /error|fatal|could not|cannot/i.test(l)).slice(-3).join(" ") || made.said.slice(-300) || `initdb ended with ${made.code}`);
     } finally {
-      rmSync(words, { force: true });
+      await rm(words, { force: true });
     }
     renameSync(fresh, this.folder);
   }

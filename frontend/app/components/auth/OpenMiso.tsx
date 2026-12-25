@@ -52,7 +52,7 @@ export function OpenMiso() {
               </div>
             )}
             <p className="mt-3 text-[13.5px] leading-[20px] text-[#a8a8a8]">Click the Miso icon next to the clock and choose “Open Miso”. That&apos;s how it knows it&apos;s you, so nobody else gets in, and you don&apos;t need a password.</p>
-            <p className="mt-3 text-[13.5px] leading-[20px] text-[#a8a8a8]">Started it from a terminal? Run the same command again.</p>
+            <p className="mt-3 text-[13.5px] leading-[20px] text-[#a8a8a8]">Started it from a terminal? Press Enter there for a new link.</p>
           </>
         )}
       </main>
