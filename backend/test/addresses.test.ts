@@ -150,6 +150,28 @@ describe("does this address exist?", () => {
     expect(await smtpProbe("mx.silent.dev", ["a@silent.dev"], 60)).toMatchObject({ codes: [], error: "timeout" });
   });
 
+  it("a connection that reaches no mail server at all says so, and nobody waits for it again within the hour", async () => {
+    for (const d of ["acme.dev", "shy.dev"]) dns.mx.set(d, [`mx.${d}`]);
+    const both = await Promise.all([verifyEmail("jane@acme.dev"), verifyEmail("jane@shy.dev")]);
+    for (const r of both) expect(r).toMatchObject({ status: "unknown", blocked: true, reason: "Miso's server can't ask other mail servers, so this address couldn't be checked" });
+    const asked = contacted.length;
+    expect(contacted.filter((h) => h === "gmail-smtp-in.l.google.com")).toHaveLength(1); // one question for both
+    Object.assign(config, { MISO_EDITION: "local" });
+    try {
+      expect(await verifyEmail("joe@acme.dev")).toMatchObject({ status: "unknown", blocked: true, reason: expect.stringContaining("Your internet connection doesn't let Miso") });
+    } finally {
+      Object.assign(config, { MISO_EDITION: "cloud" });
+    }
+    expect(contacted).toHaveLength(asked);
+    // One server that's down says nothing about the connection
+    forgetMailHosts();
+    await mailServer("gmail-smtp-in.l.google.com", () => "250 OK");
+    const down = await verifyEmail("jane@acme.dev");
+    expect([down.status, down.blocked]).toEqual(["unknown", undefined]);
+    await mailServer("mx.acme.dev", knows("jane@acme.dev"));
+    expect((await verifyEmail("jane@acme.dev")).status).toBe("valid");
+  });
+
   it("never lets somebody's DNS send us into our own network", async () => {
     dns.mx.set("evil.dev", ["127.0.0.1"]);
     expect((await verifyEmail("jane@evil.dev")).status).toBe("unknown");

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'" />
+    <title>Miso</title>
+    <link rel="stylesheet" href="window.css" />
+  </head>
+  <body>
+    <img src="icon.png" alt="" width="56" height="56" />
+    <h1 id="title" role="status">Starting</h1>
+    <p id="text">Miso opens in your browser in a moment.</p>
+    <button id="main" data-do="open" disabled>Open Miso</button>
+    <button id="update" class="quiet" data-do="update" hidden></button>
+    <label><input type="checkbox" id="login" data-do="login" /> Start Miso when I log in</label>
+    <footer>
+      <button class="link" data-do="folder">Your data</button>
+      <button class="link" data-do="extension" id="extension" disabled>Chrome extension</button>
+      <button class="link" data-do="quit">Quit Miso</button>
+    </footer>
+    <small id="version"></small>
+    <script src="window.js"></script>
+  </body>
+</html>

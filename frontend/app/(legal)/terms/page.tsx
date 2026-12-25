@@ -4,15 +4,18 @@ import { PLAN_LIMITS } from "shared";
 import { COMPANY } from "@/app/components/legal/company";
 import { Email, LegalDoc, type LegalSection } from "@/app/components/legal/LegalDoc";
 import { HOME, TEXT_LINK } from "@/app/components/public/styles";
+import { GITHUB, LICENSE } from "@/app/lib/project";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: "The agreement for using Miso: your account, sending from your own mailbox, acceptable use, plans, and the legal parts.",
+  description: "The agreement for using Miso, on your laptop or online: sending from your own mailbox, acceptable use, plans, and the legal parts.",
 };
 
 const C = COMPANY;
+const { trial, pro } = PLAN_LIMITS;
 
 const SUMMARY = [
+  `There are two ways to use Miso: free on your own laptop with your own AI key, or online for US$${pro.priceMonthlyUsd} a month with everything included.`,
   "You’re the sender. Emails go out from your mailbox, in your name, and you’re responsible for them.",
   "Use Miso to contact people about jobs, honestly and politely. No spam, nothing misleading.",
   "AI drafts can be wrong. Read them before you approve them.",
@@ -21,8 +24,33 @@ const SUMMARY = [
 
 const SECTIONS: LegalSection[] = [
   {
+    id: "two-ways",
+    title: "Two ways to use Miso",
+    body: (
+      <>
+        <p>
+          <strong>On your laptop.</strong> Miso is free software. Its <a href={GITHUB} target="_blank" rel="noreferrer">source code</a> is public, under the{" "}
+          <a href={LICENSE} target="_blank" rel="noreferrer">
+            GNU Affero General Public License, version 3
+          </a>
+          . You install it, add your own key for Claude, Gemini or OpenAI, and pay that company for what you use. There’s no account with us, and we receive no
+          data from you. That licence decides what you may do with the software, and nothing in these terms takes away a right it gives you. We provide the
+          software without any warranty, as the licence says.
+        </p>
+        <p>
+          <strong>Online.</strong> We run Miso for you on our servers, with the AI included. You need an account, and after the trial you pay for it. This is a service, and
+          these terms are the agreement about it.
+        </p>
+        <p>
+          The parts called “You’re the sender”, “Information about other people”, “AI features” and “Other services” describe how Miso works on both. On your laptop nobody else
+          is involved, so you alone are responsible for what you send and for the information about other people that you keep there.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "eligibility",
-    title: "Who can use Miso",
+    title: "Who can use Miso online",
     body: (
       <p>
         You must be at least {C.minAge} and able to enter a binding contract. If you accept these terms for a college or another organisation, you confirm you’re
@@ -47,7 +75,7 @@ const SECTIONS: LegalSection[] = [
       <p>
         Miso finds job openings, scores them against your profile, finds people to write to and their work email addresses, drafts emails and follow-ups, sends them
         from the mailbox you connect, sorts the replies and tracks each application. It can also fit your resume to a job, fill in application forms for you to check and
-        submit, and make pages you share with a company. Some features depend on your plan. We keep improving Miso, so features change; if
+        submit, and make pages you share with a company. Some features depend on your plan, and a few work differently on a laptop. We keep improving Miso, so features change; if
         we remove something important from a paid plan, we’ll tell you first.
       </p>
     ),
@@ -58,7 +86,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          When you connect a mailbox, you authorise Miso to send email from it for you: the emails you approve and, in campaigns you set to autopilot, the emails Miso
+          When you connect a mailbox, you let Miso send email from it for you: the emails you approve and, in campaigns you set to autopilot, the emails Miso
           drafts for them. Every email goes out in your name and you’re responsible for it, including that:
         </p>
         <ul>
@@ -68,7 +96,7 @@ const SECTIONS: LegalSection[] = [
         </ul>
         <p>
           Miso caps how many emails you send a day, spaces them out, warms up new mailboxes, checks each email before it goes out, adds an unsubscribe option to first
-          emails and follow-ups, and stops them for anyone who replies, bounces or opts out. It pauses a mailbox when too many emails bounce or people complain, and we may
+          emails and follow-ups, and stops them for anyone who replies, bounces or opts out. It pauses a mailbox when too many emails bounce or people complain. Online, we may
           pause sending if we see signs of abuse.
         </p>
       </>
@@ -79,16 +107,23 @@ const SECTIONS: LegalSection[] = [
     title: "Acceptable use",
     body: (
       <>
-        <p>Use Miso for your own job search. Don’t:</p>
+        <p>Miso online is for your own job search. Don’t use it to:</p>
         <ul>
           <li>send bulk, unsolicited or marketing email, or email that has nothing to do with finding a job;</li>
           <li>write to anyone who has asked you, or Miso, to stop;</li>
           <li>harass, threaten or discriminate against anyone, or send unlawful content;</li>
           <li>use information about people for anything other than contacting them about a job, or sell or share it;</li>
-          <li>break, overload, probe or get around Miso’s limits or security, or reverse engineer it except where the law allows;</li>
-          <li>access Miso by automated means other than the features we provide, or resell it;</li>
-          <li>use Miso in a way that breaks the law or someone else’s rights.</li>
+          <li>break or overload our servers, get around their limits, or reach other people’s data;</li>
+          <li>sell or share access to your account;</li>
+          <li>break the law or someone else’s rights.</li>
         </ul>
+        <p>
+          Looking at the code, changing it and running your own copy is fine: that’s what the licence is for. If you find a security problem, please{" "}
+          <a href={`${GITHUB}/security/policy`} target="_blank" rel="noreferrer">
+            tell us in private
+          </a>
+          .
+        </p>
       </>
     ),
   },
@@ -109,7 +144,8 @@ const SECTIONS: LegalSection[] = [
     body: (
       <p>
         Miso uses AI to score jobs, write drafts, fit your resume to a job and sort replies. AI can be wrong, incomplete or out of date. Read every draft before you
-        approve it, check every form before you submit it, and don’t rely on AI output alone for important decisions. You’re responsible for what you send.
+        approve it, check every form before you submit it, and don’t rely on AI output alone for important decisions. You’re responsible for what you send. On your laptop the
+        AI runs under your own agreement with the company whose key you use, at its prices.
       </p>
     ),
   },
@@ -128,12 +164,22 @@ const SECTIONS: LegalSection[] = [
     id: "plans",
     title: "Plans and payment",
     body: (
-      <p>
-        Miso has a free plan and paid plans; what each includes is on the <Link href={`${HOME}#pricing`}>pricing page</Link>. Pro costs US$
-        {PLAN_LIMITS.pro.priceMonthlyUsd} a month plus any taxes. Paid plans renew every month until you cancel; when you cancel, you keep the plan until the end of the
-        period you paid for. We don’t refund part months unless the law requires it. We may change prices with at least 30 days’ notice, and a new price applies from
-        your next renewal. College plans are paid for by the college under a separate agreement.
-      </p>
+      <>
+        <p>
+          This part is about Miso online. On your laptop, Miso costs nothing, and you pay the AI company you chose for what you use.
+        </p>
+        <p>
+          You start with a trial: {trial.aiEmails} emails written by the AI, without a card. It doesn’t turn into a paid plan by itself. Pro costs US${pro.priceMonthlyUsd} a
+          month plus any taxes, and includes up to {pro.aiEmails} emails written by the AI each month; the{" "}
+          <Link href={`${HOME}#pricing`}>pricing page</Link> says what else is in it. Stripe takes the payment on its own page, so we never see your card.
+        </p>
+        <p>
+          Pro renews every month until you cancel, which you can do at any time in <Link href="/settings?tab=plan">Settings</Link>. You then keep it until the end of the month you paid for. We don’t refund
+          part months unless the law requires it. If a payment fails, we write to you, and you keep Pro for seven days so that you can fix it. After that your account
+          goes back to the trial, with everything you made still in it. We may change prices with at least 30 days’ notice, and a new price applies from your next renewal.
+        </p>
+        <p>College plans are paid for by the college under a separate agreement.</p>
+      </>
     ),
   },
   {
@@ -142,7 +188,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <p>
         If you join with a college invite code, your plan comes from your college, and its Miso admins can see a summary of your activity, as the{" "}
-        <Link href="/privacy#sharing">Privacy Policy</Link> describes. If the college removes you, your account moves to the free plan.
+        <Link href="/privacy#sharing">Privacy Policy</Link> describes. If the college removes you, your account goes back to the trial.
       </p>
     ),
   },
@@ -161,7 +207,7 @@ const SECTIONS: LegalSection[] = [
     title: "Ending your account",
     body: (
       <p>
-        You can stop using Miso at any time and delete your account in <Link href="/settings">Settings</Link>. We may suspend or close your account if you break these terms, if your use puts other
+        You can stop using Miso at any time and delete your account in <Link href="/settings">Settings</Link>, which also ends a paid plan. We may suspend or close your account if you break these terms, if your use puts other
         people, your mailbox or Miso at risk, or if the law requires it. We’ll tell you why unless the law or someone’s safety prevents it. When an account is closed,
         we delete its information as the Privacy Policy describes. The parts of these terms that by their nature should last, such as your responsibility for emails
         you sent, the disclaimers and the limits on liability, still apply afterwards.
@@ -227,7 +273,7 @@ const SECTIONS: LegalSection[] = [
     title: "General",
     body: (
       <p>
-        These terms and the Privacy Policy are the whole agreement between you and Miso about the service. If part of them can’t be enforced, the rest still applies.
+        These terms and the Privacy Policy are the whole agreement between you and us about Miso online. If part of them can’t be enforced, the rest still applies.
         If we don’t enforce a term straight away, we can still enforce it later. You can’t transfer these terms without our consent; we may transfer them as part of a
         merger or sale of our business.
       </p>
@@ -249,14 +295,14 @@ export default function TermsPage() {
     <LegalDoc
       eyebrow="Terms of Service"
       title="Terms of Service."
-      sub="The agreement for using Miso."
+      sub="On your laptop, and online."
       intro={
         <>
-          These terms are an agreement between you and {C.legalName} (“Miso”, “we”, “us”) about using Miso: the website, the app and the Chrome extension. Read them
-          with our <Link href="/privacy" className={TEXT_LINK}>
+          Miso is open source, and also a paid online service. These terms are an agreement between you and {C.legalName} (“Miso”, “we”, “us”) about the online service: the
+          website, the app and the Chrome extension. They also say what’s different on your own laptop. Read them with our <Link href="/privacy" className={TEXT_LINK}>
             Privacy Policy
           </Link>. By
-          creating an account or using Miso, you agree to them.
+          creating an account, you agree to them.
         </>
       }
       summary={SUMMARY}

@@ -27,7 +27,7 @@ export const after = (d: Date, ms: number) => new Date(d.getTime() + ms);
 /** The test files share one database, so each starts counting somewhere else. */
 let n = (Math.floor(Date.now() / 1000) % 1_000_000) * 1000;
 /** A new user, signed in. */
-export async function newUser(app: Express, o: { name?: string; plan?: "free" | "pro"; email?: string } = {}) {
+export async function newUser(app: Express, o: { name?: string; plan?: "trial" | "pro"; email?: string } = {}) {
   n++;
   const agent = request.agent(app);
   const email = o.email ?? `user${n}.${Date.now().toString(36)}@example.com`;

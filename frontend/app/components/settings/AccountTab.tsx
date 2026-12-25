@@ -171,7 +171,7 @@ function TwoStep() {
 }
 
 function CloseAccount() {
-  const { user } = useSession();
+  const { user, local } = useSession();
   const router = useRouter();
   const { busy, error, setError, run } = useAction();
   const [open, setOpen] = useState(false);
@@ -180,7 +180,7 @@ function CloseAccount() {
   return (
     <>
       <Button size="sm" variant="danger" onClick={() => setOpen(true)}>
-        <Trash2 /> Delete my account
+        <Trash2 /> {local ? "Delete everything" : "Delete my account"}
       </Button>
       <Dialog
         open={open}
@@ -198,15 +198,17 @@ function CloseAccount() {
               void run("close", async () => {
                 await post("/account/delete", { email, password: user.hasPassword ? password : undefined });
                 forgetAllEdits();
-                router.push("/");
+                router.push(local ? "/open" : "/");
                 await new Promise(() => undefined); // nothing to press here any more
               });
             }}
           >
             <DialogHeader>
-              <DialogTitle>Delete your account for good?</DialogTitle>
+              <DialogTitle>{local ? "Delete everything for good?" : "Delete your account for good?"}</DialogTitle>
               <DialogDescription>
-                This removes your profile, resume, drafts, emails, replies and everything else we keep for you, and gives back our access to your mailboxes. Waiting emails never leave. It can&apos;t be undone. People who asked not to be emailed stay on our do-not-contact list.
+                {local
+                  ? "This removes your profile, resume, drafts, emails, replies, AI key and everything else Miso keeps on this computer, and its access to your mailboxes. Waiting emails never leave. It can't be undone. People who asked not to be emailed stay on the do-not-contact list."
+                  : "This removes your profile, resume, drafts, emails, replies and everything else we keep for you, and gives back our access to your mailboxes. Waiting emails never leave. It can't be undone. People who asked not to be emailed stay on our do-not-contact list."}
               </DialogDescription>
             </DialogHeader>
             <Input label={`Type ${user.email} to confirm`} required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -214,7 +216,7 @@ function CloseAccount() {
             {error && <ErrorNote>{error}</ErrorNote>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
-                Keep my account
+                {local ? "Keep it" : "Keep my account"}
               </Button>
               <Button type="submit" variant="danger" loading={busy === "close"} disabled={email.trim().toLowerCase() !== user.email.toLowerCase()}>
                 Delete everything
@@ -227,11 +229,12 @@ function CloseAccount() {
   );
 }
 
-export function AccountTab() {
+/** Password, two-step login and other devices: only where there's something to sign in to. */
+function SigningIn() {
   const { user } = useSession();
   const { busy, run } = useAction({ toastErrors: true });
   return (
-    <Card className="divide-y">
+    <>
       <Row title="Signing in" description={user.google ? "You can use Google. A password works too." : "With your email address and password."}>
         <p className="flex flex-wrap items-center gap-2 text-[13px] text-foreground">
           {user.email} {user.emailVerified ? <Badge tone="ok">Confirmed</Badge> : <Badge tone="warn">Not confirmed</Badge>} {user.google && <Badge>Google</Badge>}
@@ -246,12 +249,22 @@ export function AccountTab() {
           <LogOut /> Sign out everywhere else
         </Button>
       </Row>
-      <Row title="Your data" description="Everything we keep for you, in one file: profile, emails, replies, applications and more.">
+    </>
+  );
+}
+
+export function AccountTab() {
+  const { local } = useSession();
+  const { busy, run } = useAction({ toastErrors: true });
+  return (
+    <Card className="divide-y">
+      {!local && <SigningIn />}
+      <Row title="Your data" description={`Everything ${local ? "Miso keeps on this computer" : "we keep for you"}, in one file: profile, emails, replies, applications and more.`}>
         <Button size="sm" variant="secondary" loading={busy === "export"} onClick={() => run("export", () => download("/account/export", "miso-export.json"))}>
           <Download /> Download my data
         </Button>
       </Row>
-      <Row title="Delete account">
+      <Row title={local ? "Start over" : "Delete account"}>
         <CloseAccount />
       </Row>
     </Card>

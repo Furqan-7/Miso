@@ -1,11 +1,14 @@
 import { localParts, pickTimezone } from "shared";
-import { and, eq, gte, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "db";
+import { isLocal, takesPayments } from "./config";
 import { recheckStaleJobs } from "./ingest/jobCheck";
 import { mapLimit } from "./lib/async";
 import { logger } from "./lib/logger";
+import { sealOldResumes } from "./lib/storage";
 import { weeklyReport } from "./services/analytics";
 import { searchEverywhere } from "./ingest";
+import { checkPayments } from "./services/billing";
 import { resumeLaunches } from "./services/campaigns";
 import { dispatchDue } from "./services/dispatch";
 import { writeDueFollowups } from "./services/followups";
@@ -16,6 +19,7 @@ import { heartbeat, heartbeats } from "./services/platform";
 import { recomputeHealth } from "./services/replies";
 import { ensureFollowups } from "./services/sequencer";
 import { syncAll } from "./services/sync";
+import { letGo, sealOldTexts } from "./services/texts";
 
 const HOUR = 3_600_000;
 
@@ -28,7 +32,8 @@ export const tasks = {
   },
   /** Look for replies ourselves, so nothing depends on push notices from Google or Microsoft. */
   async sync() {
-    const r = await syncAll();
+    // On a laptop nobody can tell us about new mail, so it looks more often
+    const r = await syncAll(new Date(), isLocal() ? 4 : 55);
     if (r.failed) logger.warn("some mailboxes could not be read", { ...r });
     return r;
   },
@@ -46,6 +51,7 @@ export const tasks = {
   async discovery() {
     const r = await searchEverywhere();
     logger.info("discovery", { inserted: r.ingest.inserted, merged: r.ingest.merged, closed: r.closed, funding: r.funding });
+    if (r.failed.length && r.failed.length === Object.keys(r.report).length) throw new Error("No job source answered");
     return { ...r.ingest, note: r.failed.length ? `No answer from ${r.failed.join(", ")}` : undefined };
   },
   /** Is every job somebody cares about still open? */
@@ -73,7 +79,7 @@ export const tasks = {
     const accounts = await db
       .select()
       .from(schema.emailAccounts)
-      .where(and(ne(schema.emailAccounts.status, "error"), ne(schema.emailAccounts.provider, "dev"), or(isNull(schema.emailAccounts.subscriptionExpiresAt), lte(schema.emailAccounts.subscriptionExpiresAt, soon))));
+      .where(and(ne(schema.emailAccounts.status, "error"), inArray(schema.emailAccounts.provider, ["gmail", "outlook"]), or(isNull(schema.emailAccounts.subscriptionExpiresAt), lte(schema.emailAccounts.subscriptionExpiresAt, soon))));
     let renewed = 0;
     await mapLimit(accounts, 5, async (a) => {
       try {
@@ -91,7 +97,7 @@ export const tasks = {
     await mapLimit(accounts, 5, (a) => recomputeHealth(a.id).catch((e) => logger.warn("health check failed", { account: a.id, error: String(e) })));
     return { accounts: accounts.length };
   },
-  /** Morning digest: "N new matches for you today", at eight o'clock where the user lives. */
+  /** Morning digest: "N new matches for you today", at eight o'clock where the user lives. A laptop asks once a day, whenever it's open. */
   async dailyDigest(now = new Date()) {
     const rows = await db
       .select({ userId: schema.jobMatches.userId, tz: schema.profiles.timezone, n: sql<number>`count(*)::int`, best: sql<number>`max(${schema.jobMatches.score})::int` })
@@ -109,9 +115,9 @@ export const tasks = {
         ),
       )
       .groupBy(schema.jobMatches.userId, schema.profiles.timezone);
-    const due = rows.filter((r) => localParts(pickTimezone(r.tz) ?? "Asia/Kolkata", now).hour === 8);
+    const due = rows.filter((r) => isLocal() || localParts(pickTimezone(r.tz) ?? "Asia/Kolkata", now).hour === 8);
     for (const r of due) {
-      await notifyOnce(r.userId, { type: "daily_digest", title: `${r.n} new job match${r.n > 1 ? "es" : ""} today`, body: `Best match scores ${r.best}/100. Open your feed to review and reach out.`, link: "/dashboard" }, 20);
+      await notifyOnce(r.userId, { type: "daily_digest", title: `${r.n} new job match${r.n > 1 ? "es" : ""} today`, body: `Best match scores ${r.best}/100. Open your feed to review and reach out.`, link: "/dashboard" }, isLocal() ? 6 : 20, !isLocal());
     }
     return { users: due.length };
   },
@@ -123,13 +129,27 @@ export const tasks = {
     });
     return { users: sent };
   },
-  /** Throw away sign-in links, one-time codes and counters nobody can use any more. */
+  /** Online, the text of an email leaves our database a day after it was sent or read. On a laptop it's the user's own. */
+  async texts(now = new Date()) {
+    if (isLocal()) return { skipped: "texts stay on a laptop" };
+    const r = await letGo(now);
+    if (r.emails || r.replies) logger.info("texts removed", { ...r });
+    return r;
+  },
+  /** Stripe tells us about payments. This asks for what it may have told us while we weren't listening. */
+  async billing(now = new Date()) {
+    if (!takesPayments()) return { skipped: "nobody pays here" };
+    const r = await checkPayments(now);
+    if (r.failed) throw new Error(`Stripe didn't answer for ${r.failed} of ${r.checked}`);
+    return r;
+  },
+  /** Throw away sign-in links, one-time codes and counters nobody can use any more, and encrypt what an older version left readable. */
   async tidy(now = new Date()) {
     const dayAgo = new Date(now.getTime() - 24 * HOUR);
     await db.delete(schema.oauthStates).where(lt(schema.oauthStates.createdAt, dayAgo));
     await db.delete(schema.authTokens).where(lt(schema.authTokens.expiresAt, dayAgo));
     await db.delete(schema.rateLimits).where(lt(schema.rateLimits.resetAt, dayAgo));
-    return { ok: true };
+    return { encrypted: (await sealOldTexts()) + (await sealOldResumes()) };
   },
 };
 
@@ -148,6 +168,8 @@ export const SCHEDULE: Record<TaskName, string> = {
   health: "11 3 * * *",
   dailyDigest: "13 * * * *",
   weeklyReports: "7 9 * * 1",
+  texts: "23 * * * *",
+  billing: "33 * * * *",
   tidy: "52 4 * * *",
 };
 

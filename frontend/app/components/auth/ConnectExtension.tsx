@@ -15,7 +15,7 @@ const CANT = "It can't send emails, read your inbox or change your settings.";
 
 /** The user says yes here, signed in on our own site. The extension never sees a password. */
 export function ConnectExtension({ request }: { request: { id: string; challenge: string } | null }) {
-  const { data, error: loadError } = useApi<{ user: User }>(request ? "/auth/me" : null);
+  const { data, error: loadError } = useApi<{ user: User; local: boolean }>(request ? "/auth/me" : null);
   const { busy, error, run } = useAction();
   const leave = (url: string) => {
     window.location.assign(url);
@@ -44,7 +44,7 @@ export function ConnectExtension({ request }: { request: { id: string; challenge
           <>
             <h1 className="text-[20px] font-medium tracking-[-0.03em] text-white">Connect the Miso extension?</h1>
             <p className="mt-2 text-[13px] text-[#8a8a8a]">
-              Signed in as <span className="text-[#ededed]">{data.user.email}</span>
+              {data.local ? "To the Miso on this computer, for" : "Signed in as"} <span className="text-[#ededed]">{(data.local && data.user.name) || data.user.email}</span>
             </p>
             <ul className="mt-5 grid gap-2.5 text-[13.5px] leading-[20px] text-[#bcbcbc]">
               {CAN.map((t) => (

@@ -1,62 +1,17 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { config } from "../../config";
+import { config, isLocal } from "../../config";
 import { db, schema } from "db";
 import { mapLimit } from "../../lib/async";
 import { decrypt, derive, encrypt } from "../../lib/crypto";
 import { BlockedUrlError, httpFetch, OfflineError, stripHtml, type FetchInit } from "../../lib/http";
 import { logger } from "../../lib/logger";
+import { addressOf, header, MAX_BODY, mailKind, ProviderError, type EmailAccount, type Header, type InboundMessage, type InboundMeta, type MailChanges, type SendOptions, type SendResult, type SentQuery } from "./common";
+import { closeMailbox, imapChanges, imapFindSent, imapMessage, imapPlacement, imapSend, imapThread } from "./imap";
 import { base64url, buildMime, type OutgoingEmail } from "./mime";
+import { needSignInKey, returnAddress, type SignInKey } from "./signInKeys";
 
-export type EmailAccount = typeof schema.emailAccounts.$inferSelect;
-
-export interface SendResult {
-  providerMessageId: string;
-  threadId?: string;
-  /** The Message-ID the provider really used (Gmail may replace ours). */
-  rfcMessageId?: string;
-  sentAt?: Date;
-}
-
-export interface InboundMeta {
-  providerMessageId: string;
-  threadId?: string;
-  from: string;
-  subject: string;
-  inReplyTo?: string;
-  references?: string[];
-  rfcMessageId?: string;
-  receivedAt: Date;
-  labels?: string[];
-  isBounce: boolean;
-  /** Written by a machine: out of office, "we got your message". */
-  autoReply?: boolean;
-  /** "Your message was read": says nothing about a reply. */
-  isReceipt?: boolean;
-}
-export interface InboundMessage extends InboundMeta {
-  body: string;
-  /** Addresses the mail server says it couldn't reach. */
-  failedRecipients?: string[];
-}
-
-/**
- * auth = the user has to do something (reconnect, unblock the account) · rate_limited = the provider wants
- * us to slow down · rejected = this email was refused, the mailbox is fine · temporary = certainly not sent,
- * try later · unknown = it may have been sent, so look before trying again
- */
-export type ProviderErrorKind = "auth" | "rate_limited" | "rejected" | "temporary" | "unknown";
-
-export class ProviderError extends Error {
-  constructor(
-    message: string,
-    public kind: ProviderErrorKind,
-    public retryAfterSeconds?: number,
-    public status?: number,
-  ) {
-    super(message);
-  }
-}
+export * from "./common";
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const GMAIL_UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
@@ -68,10 +23,10 @@ export const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/gmail.send", "htt
 /** Mail.ReadWrite is what Microsoft asks for to create the draft we then send (and to reply inside a thread). */
 export const MS_SCOPES = ["offline_access", "Mail.Send", "Mail.ReadWrite", "User.Read"];
 
-export function googleAuthUrl(state: string) {
+export function googleAuthUrl(key: SignInKey, state: string) {
   const p = new URLSearchParams({
-    client_id: config.GOOGLE_CLIENT_ID ?? "",
-    redirect_uri: `${config.API_URL}/api/oauth/google/callback`,
+    client_id: key.id,
+    redirect_uri: returnAddress("google"),
     response_type: "code",
     access_type: "offline",
     prompt: "consent",
@@ -81,14 +36,16 @@ export function googleAuthUrl(state: string) {
   return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
 }
 
-export function microsoftAuthUrl(state: string) {
+/** `verifier`: for a key without a secret. Only who started this sign-in can finish it. */
+export function microsoftAuthUrl(key: SignInKey, state: string, verifier: string | null) {
   const p = new URLSearchParams({
-    client_id: config.MICROSOFT_CLIENT_ID ?? "",
-    redirect_uri: `${config.API_URL}/api/oauth/microsoft/callback`,
+    client_id: key.id,
+    redirect_uri: returnAddress("microsoft"),
     response_type: "code",
     response_mode: "query",
     scope: MS_SCOPES.join(" "),
     state,
+    ...(verifier ? { code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" } : {}),
   });
   return `https://login.microsoftonline.com/${config.MICROSOFT_TENANT}/oauth2/v2.0/authorize?${p}`;
 }
@@ -104,17 +61,21 @@ export async function postForm(url: string, body: Record<string, string>): Promi
   }
   const json = (await res.json().catch(() => ({}))) as TokenResp & { error?: string; error_description?: string };
   if (res.ok) return json;
+  if (isLocal() && ["invalid_client", "unauthorized_client", "deleted_client"].includes(json.error ?? ""))
+    throw new ProviderError(`${url.includes("google") ? "Google" : "Microsoft"} doesn't accept your own sign-in key. Look at the key under Settings, Mailboxes, and connect again.`, "auth", undefined, res.status);
   // invalid_grant = access was revoked or expired; the rest is our setup (4xx) or their outage (5xx)
   const gone = json.error === "invalid_grant" || json.error === "interaction_required" || json.error === "consent_required";
   throw new ProviderError(gone ? "This mailbox needs to be reconnected." : `Sign-in error: ${json.error_description ?? json.error ?? res.status}`, gone ? "auth" : "temporary", undefined, res.status);
 }
 
+/** The key without its secret when there is none: an empty one counts as wrong. */
+const client = (key: SignInKey) => ({ client_id: key.id, ...(key.secret ? { client_secret: key.secret } : {}) });
+
 export async function exchangeGoogleCode(code: string) {
   const t = await postForm("https://oauth2.googleapis.com/token", {
     code,
-    client_id: config.GOOGLE_CLIENT_ID ?? "",
-    client_secret: config.GOOGLE_CLIENT_SECRET ?? "",
-    redirect_uri: `${config.API_URL}/api/oauth/google/callback`,
+    ...client(await needSignInKey("google")),
+    redirect_uri: returnAddress("google"),
     grant_type: "authorization_code",
   });
   // Google lets people untick permissions on its screen
@@ -125,12 +86,12 @@ export async function exchangeGoogleCode(code: string) {
   return { tokens: t, email: profile.emailAddress.toLowerCase(), historyId: profile.historyId ?? null };
 }
 
-export async function exchangeMicrosoftCode(code: string) {
+export async function exchangeMicrosoftCode(code: string, verifier: string | null) {
   const t = await postForm(msToken(), {
     code,
-    client_id: config.MICROSOFT_CLIENT_ID ?? "",
-    client_secret: config.MICROSOFT_CLIENT_SECRET ?? "",
-    redirect_uri: `${config.API_URL}/api/oauth/microsoft/callback`,
+    ...client(await needSignInKey("microsoft")),
+    ...(verifier ? { code_verifier: verifier } : {}),
+    redirect_uri: returnAddress("microsoft"),
     grant_type: "authorization_code",
     scope: MS_SCOPES.join(" "),
   });
@@ -150,8 +111,8 @@ export async function accessToken(account: EmailAccount, force = false): Promise
   const refresh = decrypt(account.refreshToken);
   const t =
     account.provider === "gmail"
-      ? await postForm("https://oauth2.googleapis.com/token", { client_id: config.GOOGLE_CLIENT_ID ?? "", client_secret: config.GOOGLE_CLIENT_SECRET ?? "", refresh_token: refresh, grant_type: "refresh_token" })
-      : await postForm(msToken(), { client_id: config.MICROSOFT_CLIENT_ID ?? "", client_secret: config.MICROSOFT_CLIENT_SECRET ?? "", refresh_token: refresh, grant_type: "refresh_token", scope: MS_SCOPES.join(" ") });
+      ? await postForm("https://oauth2.googleapis.com/token", { ...client(await needSignInKey("google")), refresh_token: refresh, grant_type: "refresh_token" })
+      : await postForm(msToken(), { ...client(await needSignInKey("microsoft")), refresh_token: refresh, grant_type: "refresh_token", scope: MS_SCOPES.join(" ") });
   const fresh = { accessToken: encrypt(t.access_token), refreshToken: t.refresh_token ? encrypt(t.refresh_token) : account.refreshToken, tokenExpiresAt: new Date(Date.now() + t.expires_in * 1000) };
   Object.assign(account, fresh);
   await db.update(schema.emailAccounts).set(fresh).where(eq(schema.emailAccounts.id, account.id));
@@ -161,6 +122,8 @@ export async function accessToken(account: EmailAccount, force = false): Promise
 /** Tell the provider we're done with this mailbox. Best effort: the user is disconnecting either way. */
 export async function revokeAccess(account: EmailAccount): Promise<void> {
   if (account.provider === "dev") return;
+  // An app password can only be deleted by its owner
+  if (account.provider === "imap") return closeMailbox(account.id);
   try {
     if (account.provider === "gmail") {
       const token = account.refreshToken ?? account.accessToken;
@@ -255,14 +218,6 @@ async function api<T = unknown>(account: EmailAccount, url: string, init: ApiIni
 export const devOutbox: (OutgoingEmail & { accountId: string; providerMessageId: string; threadId: string })[] = [];
 
 // ---------------------------------------------------------------- Send
-export interface SendOptions {
-  threadId?: string | null;
-  /** The provider's id of the email we follow up on or answer. */
-  replyToProviderMessageId?: string | null;
-  /** Called once the provider holds the draft and before it leaves, so a crash in between can be sorted out. */
-  onDraft?: (d: { providerDraftId: string; threadId?: string; rfcMessageId?: string }) => Promise<void>;
-}
-
 export async function sendEmail(account: EmailAccount, email: OutgoingEmail, opts: SendOptions = {}): Promise<SendResult> {
   if (account.provider === "dev") {
     const providerMessageId = `dev-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
@@ -271,6 +226,7 @@ export async function sendEmail(account: EmailAccount, email: OutgoingEmail, opt
     logger.info("dev mailbox: email captured (not delivered)", { to: email.to, subject: email.subject });
     return { providerMessageId, threadId, rfcMessageId: email.messageId };
   }
+  if (account.provider === "imap") return imapSend(account, email, opts);
   return account.provider === "gmail" ? gmailSend(account, email, opts.threadId) : outlookSend(account, email, opts);
 }
 
@@ -385,19 +341,13 @@ async function outlookSend(account: EmailAccount, email: OutgoingEmail, opts: Se
 }
 
 // ---------------------------------------------------------------- Did it leave?
-export interface SentQuery {
-  trackingId: string;
-  to: string;
-  rfcMessageId: string | null;
-  providerDraftId: string | null;
-}
-
 /** Looks in the Sent folder for an email we lost track of. Null = it isn't there. Throws when we can't look. */
 export async function findSent(account: EmailAccount, q: SentQuery): Promise<SendResult | null> {
   if (account.provider === "dev") {
     const m = devOutbox.find((x) => x.headers?.["X-Miso-Id"] === q.trackingId);
     return m ? { providerMessageId: m.providerMessageId, threadId: m.threadId, rfcMessageId: m.messageId } : null;
   }
+  if (account.provider === "imap") return imapFindSent(account, q);
   if (account.provider === "gmail") {
     const list = async (query: string) => (await api<{ messages?: { id: string }[] }>(account, `${GMAIL}/messages?maxResults=20&includeSpamTrash=true&q=${encodeURIComponent(query)}`)).messages ?? [];
     const pick = async (ids: { id: string }[], ours: (m: NonNullable<Awaited<ReturnType<typeof gmailMeta>>>) => boolean) => {
@@ -439,24 +389,6 @@ export async function discardDraft(account: EmailAccount, providerDraftId: strin
 }
 
 // ---------------------------------------------------------------- Inbound (reply detection)
-type Header = { name: string; value: string };
-const header = (headers: Header[], name: string) => headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "";
-export const addressOf = (raw: string) => (raw.match(/<([^<>]+)>\s*$/)?.[1] ?? raw).trim().toLowerCase();
-
-const BOUNCE_FROM = /mailer-daemon|postmaster@|mail delivery (?:subsystem|system)|microsoftexchange[0-9a-f]+@/i;
-const BOUNCE_SUBJECT = /^\W*(?:delivery status notification|undeliverable|undelivered mail|mail delivery failed|delivery has failed|returned mail|failure notice|delivery incomplete)/i;
-
-/** What a message's envelope says about who, or what, wrote it. A human "Re: Undeliverable…" is a reply. */
-export function mailKind(m: { from: string; subject: string; headers?: Header[] }): Pick<InboundMeta, "isBounce" | "autoReply" | "isReceipt"> {
-  const h = m.headers ?? [];
-  const type = header(h, "Content-Type");
-  const auto = header(h, "Auto-Submitted");
-  const isReceipt = /disposition-notification/i.test(type);
-  const isBounce = !isReceipt && (BOUNCE_FROM.test(m.from) || /report-type="?delivery-status/i.test(type) || Boolean(header(h, "X-Failed-Recipients")) || BOUNCE_SUBJECT.test(m.subject));
-  const autoReply = !isBounce && ((auto !== "" && !/^no\b/i.test(auto.trim())) || /^(yes|1|true)/i.test(header(h, "X-Autoreply").trim()) || /auto_reply/i.test(header(h, "Precedence")));
-  return { isBounce, autoReply, isReceipt };
-}
-
 interface GmailPart { mimeType?: string; headers?: Header[]; body?: { data?: string }; parts?: GmailPart[] }
 interface GmailMessage { id: string; threadId: string; labelIds?: string[]; internalDate: string; payload?: GmailPart }
 
@@ -534,11 +466,9 @@ async function onlyInbound(account: EmailAccount, list: GraphMessage[]): Promise
   return list.filter((m) => !m.isDraft && m.parentFolderId !== sent).map(graphToMeta).filter((m) => m.from !== account.email.toLowerCase());
 }
 
-/** No answer is longer than this. What comes after is quoted, or not meant to be read. */
-const MAX_BODY = 100_000;
-
 /** One full message, or null when it has been deleted since. */
 export async function fetchMessage(account: EmailAccount, id: string): Promise<InboundMessage | null> {
+  if (account.provider === "imap") return imapMessage(account, id);
   try {
     if (account.provider === "gmail") {
       const m = await api<GmailMessage>(account, `${GMAIL}/messages/${id}?format=full`);
@@ -554,14 +484,6 @@ export async function fetchMessage(account: EmailAccount, id: string): Promise<I
   }
 }
 
-export interface MailChanges {
-  items: InboundMeta[];
-  /** Gmail's place in the mailbox. Save it once every item has been handled. */
-  cursor: string | null;
-  /** There was more than we read in one go: carry on from here next time. */
-  until?: Date;
-}
-
 /** Not in here: spam and the bin. An answer counts wherever it ended up, also when the user threw it away. */
 const OWN = ["SENT", "DRAFT", "CHAT"];
 const notOwn = (labels?: string[]) => !labels?.some((l) => OWN.includes(l));
@@ -573,6 +495,7 @@ const MAX_PAGES = 20;
  */
 export async function mailChanges(account: EmailAccount, since: Date): Promise<MailChanges> {
   if (account.provider === "dev") return { items: [], cursor: null };
+  if (account.provider === "imap") return imapChanges(account, since);
   if (account.provider === "outlook") {
     const list: GraphMessage[] = [];
     let url: string | undefined = `${GRAPH}/me/messages?$filter=${encodeURIComponent(`receivedDateTime ge ${since.toISOString()}`)}&$orderby=receivedDateTime&$top=50&${LIST_FIELDS}`;
@@ -627,6 +550,7 @@ export async function mailChanges(account: EmailAccount, since: Date): Promise<M
 /** What others wrote in one conversation. Empty when the user deleted it. */
 export async function threadInbound(account: EmailAccount, threadId: string): Promise<InboundMeta[]> {
   if (account.provider === "dev") return [];
+  if (account.provider === "imap") return imapThread(account, threadId);
   if (account.provider === "outlook") {
     const filter = encodeURIComponent(`conversationId eq '${threadId.replace(/'/g, "''")}'`);
     const r = await api<{ value?: GraphMessage[] }>(account, `${GRAPH}/me/messages?$filter=${filter}&$top=50&${LIST_FIELDS}`);
@@ -677,7 +601,9 @@ export async function outlookSubscribe(account: EmailAccount) {
 }
 
 /** Inbox placement: was the test email (found by token in the subject) delivered to INBOX or SPAM? */
-export async function gmailFindPlacement(account: EmailAccount, token: string): Promise<"inbox" | "spam" | "missing"> {
+export async function findPlacement(account: EmailAccount, token: string): Promise<"inbox" | "spam" | "missing"> {
+  if (account.provider === "dev") return devOutbox.some((m) => m.subject.includes(token)) ? "inbox" : "missing";
+  if (account.provider === "imap") return imapPlacement(account, token);
   const q = encodeURIComponent(`subject:${token} in:anywhere newer_than:2d`);
   const json = await api<{ messages?: { id: string }[] }>(account, `${GMAIL}/messages?q=${q}&includeSpamTrash=true`);
   if (!json.messages?.length) return "missing";

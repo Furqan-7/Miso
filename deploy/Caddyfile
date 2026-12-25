@@ -1,0 +1,16 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	# The browser's requests, and those of Google, Microsoft, Stripe and mail apps, go straight to the API.
+	# Caddy tells it the visitor's own address, which the limits for guessing passwords count by.
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+	handle_path /backend/* {
+		rewrite * /api{uri}
+		reverse_proxy api:3001
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

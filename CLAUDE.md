@@ -24,8 +24,12 @@ Furqan is the only author and contributor of this project.
 - `db/` Drizzle schema, migrations and client (imported as `db`, `db/schema`, `db/migrate`)
 - `shared/` pure TypeScript used by both backend and frontend (scoring, spam check, email patterns, time zones…)
 - `extension/` Chrome extension (plain JS, `node extension/build.mjs` → `extension/dist/`)
+- `desktop/` Miso for a laptop: `build.mjs` packs server, website and PostgreSQL, `src/` starts them, electron-builder makes
+  the installers (own `pnpm install` in that folder). `MISO_EDITION=local` is the laptop, `cloud` the website.
+- `deploy/` the online version on one server (Docker Compose, Caddy, backups) and its guides
 
 ## Commands
 
 - `pnpm dev` (frontend :3000, backend :3001, worker) · `pnpm test` · `pnpm test:e2e` · `pnpm lint` · `pnpm typecheck`
+- `pnpm laptop` builds and starts Miso as on a laptop · `pnpm --dir desktop test` checks that build
 - `pnpm db:generate` after editing `db/src/schema.ts`, then `pnpm db:migrate`

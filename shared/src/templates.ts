@@ -40,8 +40,8 @@ export interface EmailContext {
   applied?: boolean;
   /** Who suggested writing, when the user has a real introduction. */
   intro?: string;
-  /** Page the user made for this company. */
-  proof?: { title: string; url: string };
+  /** Page the user made for this company. Without an address it goes along as a file. */
+  proof?: { title: string; url?: string };
   /** Anything else the user told us that may be said. */
   facts?: string[];
 }
@@ -91,7 +91,7 @@ export function templateEmail(ctx: EmailContext): DraftEmail {
   const projectLine = project ? iBuilt(project, overlap.slice(0, 3)) : aboutSender(ctx.sender);
   const links = [ctx.sender.links.portfolio, ctx.sender.links.github].filter(Boolean) as string[];
   const linkLine = [
-    ctx.proof ? `I also put together a short page for ${ctx.company.name}: ${ctx.proof.url}` : "",
+    ctx.proof ? (ctx.proof.url ? `I also put together a short page for ${ctx.company.name}: ${ctx.proof.url}` : `I also put together a short page for ${ctx.company.name}. It's attached.`) : "",
     ctx.resumeUrl ? `Resume: ${ctx.resumeUrl}` : links.length ? `Work: ${links[0]}` : "",
   ].filter(Boolean).join("\n");
   const opener = [ctx.intro ? `${ctx.intro} suggested I write to you.` : "", `${hook}${ctx.applied ? " and sent my application through the form" : ""}.`].filter(Boolean).join(" ");

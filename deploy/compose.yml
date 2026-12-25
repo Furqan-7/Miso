@@ -1,0 +1,125 @@
+# Miso as a website for other people, on one server. How to: deploy/README.md
+#   cd deploy && bash setup.sh && docker compose up -d --build
+name: miso
+
+x-always: &always
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-server: &server
+  <<: *always
+  image: miso-server
+  user: node
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    MISO_EDITION: cloud
+    DATABASE_URL: postgres://miso:${POSTGRES_PASSWORD:?Run setup.sh first}@db:5432/miso
+    REDIS_URL: redis://redis:6379
+    # One address for everything: Caddy sends /api to the API and the rest to the website
+    APP_URL: https://${DOMAIN:?Run setup.sh first}
+    API_URL: https://${DOMAIN}
+    TRUST_PROXY: "1"
+  volumes: [files:/app/backend/uploads]
+
+services:
+  # The only one that people reach from outside. Gets the certificate for https and renews it by itself.
+  caddy:
+    <<: *always
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [api, web]
+
+  web:
+    <<: *always
+    image: miso-web
+    user: node
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        BACKEND_URL: http://api:3001
+    depends_on: [api]
+
+  api:
+    <<: *server
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+      start_interval: 2s
+
+  # Sends the emails, reads the answers and looks for jobs. Without it nothing goes out.
+  worker:
+    <<: *server
+    command: ["node", "backend/dist/worker.js"]
+    depends_on:
+      api: { condition: service_healthy }
+    stop_grace_period: 60s # an email that's just leaving gets to finish
+
+  db:
+    <<: *always
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: miso
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: miso
+    volumes: [database:/var/lib/postgresql/data]
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U miso -d miso"]
+      interval: 10s
+      retries: 10
+      start_period: 60s
+      start_interval: 1s
+
+  redis:
+    <<: *always
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "60", "1", "--maxmemory-policy", "noeviction"]
+    volumes: [queue:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+  # Every night a copy of the database and the resumes, into deploy/backups
+  backup:
+    <<: *always
+    image: postgres:16-alpine
+    command: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: miso
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: miso
+      KEEP_DAYS: ${BACKUP_DAYS:-14}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - files:/files:ro
+    depends_on:
+      api: { condition: service_healthy } # the first copy already has the tables in it
+
+volumes:
+  database:
+  files:
+  queue:
+  caddy:

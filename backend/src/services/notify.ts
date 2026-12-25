@@ -69,14 +69,18 @@ export async function notify(userId: string, n: { type: string; title: string; b
   await db.insert(schema.notifications).values({ userId, type: n.type, title: n.title, body: n.body ?? "", link: n.link, channels });
 }
 
-/** For things that can come up every minute: one notification until it's read, or until `hours` have passed. */
-export async function notifyOnce(userId: string, n: { type: string; title: string; body?: string; link?: string }, hours = 12) {
+/**
+ * For things that can come up every minute: one notification until it's read, or until `hours` have passed.
+ * With `again` off, reading it doesn't make room for the next one within those hours.
+ */
+export async function notifyOnce(userId: string, n: { type: string; title: string; body?: string; link?: string }, hours = 12, again = true) {
   const since = new Date(Date.now() - hours * 3_600_000);
   const [open] = await db
-    .select({ id: schema.notifications.id })
+    .select({ id: schema.notifications.id, read: schema.notifications.read })
     .from(schema.notifications)
-    .where(and(eq(schema.notifications.userId, userId), eq(schema.notifications.type, n.type), eq(schema.notifications.read, false), gte(schema.notifications.createdAt, since)))
+    .where(and(eq(schema.notifications.userId, userId), eq(schema.notifications.type, n.type), again ? eq(schema.notifications.read, false) : undefined, gte(schema.notifications.createdAt, since)))
     .limit(1);
+  if (open?.read) return;
   if (open) {
     await db.update(schema.notifications).set({ title: n.title, body: n.body ?? "", link: n.link }).where(eq(schema.notifications.id, open.id));
     return;

@@ -25,14 +25,14 @@ import {
 } from "shared";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { z } from "zod";
-import { aiStructured } from "../lib/llm";
+import { aiStructured, type StructuredRequest } from "../lib/llm";
 import { untrusted, UNTRUSTED_RULE } from "../lib/untrusted";
-import { config } from "../config";
+import { config, isLocal } from "../config";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
 import { visibleContact } from "./contacts";
 import { jobFor } from "./jobs";
-import { incrementUsage, spendQuota, type PlanUser } from "./usage";
+import { giveBack, spendQuota, tellUsedUp, trySpend, type PlanUser } from "./usage";
 
 const TONE_GUIDE: Record<Tone, string> = {
   formal: "Polite and professional, complete sentences, no slang. Greeting 'Dear <first name>' or 'Hello <first name>'.",
@@ -64,16 +64,17 @@ ${FACT_RULES}`;
 
 /**
  * The resume/portfolio link to put in emails: the user's own link if they set one, otherwise their
- * public profile tailored to the job (projects reordered for that role). Never a link that would 404.
+ * public profile tailored to the job (projects reordered for that role). Never a link that would 404,
+ * and nobody else can open a page on somebody's laptop.
  */
 export function resumeLink(user: { publicSlug: string | null }, profile: { resumeUrl: string | null; publicVisible: boolean }, jobId?: string | null): string | undefined {
   if (profile.resumeUrl) return profile.resumeUrl;
-  if (!profile.publicVisible || !user.publicSlug) return undefined;
+  if (!profile.publicVisible || !user.publicSlug || isLocal()) return undefined;
   return `${config.APP_URL}/p/${user.publicSlug}${jobId ? `?for=${jobId}` : ""}`;
 }
 
-/** Address of a page the user made for one company. */
-export const proofUrl = (slug: string) => `${config.APP_URL}/for/${slug}`;
+/** Address of a page the user made for one company. None on a laptop: there it goes along as a file. */
+export const proofUrl = (slug: string) => (isLocal() ? undefined : `${config.APP_URL}/for/${slug}`);
 
 export type LoadedContext = EmailContext & { writingSample?: string | null };
 
@@ -115,7 +116,9 @@ export async function loadEmailContext(userId: string, to: string | { companyId:
     .where(and(eq(schema.introRequests.userId, userId), eq(schema.introRequests.companyId, company.id), eq(schema.introRequests.status, "agreed"), contact ? or(isNull(schema.introRequests.contactId), eq(schema.introRequests.contactId, contact.id)) : isNull(schema.introRequests.contactId)))
     .orderBy(desc(schema.introRequests.updatedAt))
     .limit(1);
-  const [proof] = await db.select().from(schema.proofPages).where(and(eq(schema.proofPages.userId, userId), eq(schema.proofPages.companyId, company.id), eq(schema.proofPages.published, true)));
+  // As a file it goes with the first email only. What a follow-up may say about it is in that email
+  const withProof = !isLocal() || !(opts.step ?? 0);
+  const [proof] = withProof ? await db.select().from(schema.proofPages).where(and(eq(schema.proofPages.userId, userId), eq(schema.proofPages.companyId, company.id), eq(schema.proofPages.published, true))) : [];
   return {
     sender: {
       name: user.name,
@@ -185,7 +188,7 @@ function facts(ctx: EmailContext): string {
     ctx.applied ? "The sender sent the application form for this job too." : "",
     ctx.job && !roleInWords(ctx.job, ctx.sender, ctx.company.name).name ? `The sender is looking for ${roleInWords(undefined, ctx.sender).role}.` : "",
     ctx.intro ? `${ctx.intro} agreed to be named: open with "${ctx.intro} suggested I write to you."` : "",
-    ctx.proof ? `The sender made a short page for this company, "${ctx.proof.title}": ${ctx.proof.url} Mention it once.` : "",
+    ctx.proof ? `The sender made a short page for this company, "${ctx.proof.title}"${ctx.proof.url ? `: ${ctx.proof.url} Mention it once.` : ". It's attached to this email as a PDF. Mention it once and say that it's attached."}` : "",
     ctx.resumeUrl ? `Resume/portfolio link to include once: ${ctx.resumeUrl}` : "",
     ...(ctx.facts ?? []),
   ].filter(Boolean);
@@ -259,16 +262,24 @@ export interface GeneratedEmail {
   source: "ai" | "fallback";
   /** Each sentence with the resume line or page behind it. */
   evidence: SentenceCheck[];
+  /** The user's page for this company goes along as a file. */
+  attachProof: boolean;
 }
 
-async function writeEmail(ctx: LoadedContext, avoid: string[] = []) {
+const fromTemplate = (ctx: LoadedContext) => {
+  const { subjects, body, projectUsed } = templateEmail(ctx);
+  return { subjects, body, projectUsed };
+};
+
+/** What the AI is asked for one email. */
+export function emailQuestion(ctx: LoadedContext, avoid: string[] = []): StructuredRequest<typeof EmailSchema> {
   const match = bestProject(ctx.sender.projects, `${ctx.job?.title ?? ""} ${ctx.job?.description ?? ""} ${ctx.company.product ?? ""} ${(ctx.company.techStack ?? []).join(" ")}`);
   const step = ctx.step ?? 0;
   const task =
     step === 0
       ? "Write the first cold email."
       : `Write follow-up #${step}: a short, polite bump of 2-4 sentences that adds one new piece of value from the facts. ${step >= 3 ? "This is the last follow-up, so close the loop gracefully." : "Don't repeat what the last email said."} It goes out in the same conversation, so don't introduce the sender again.`;
-  return aiStructured({
+  return {
     task: step === 0 ? "email" : "followup",
     schema: EmailSchema,
     system: SYSTEM,
@@ -282,23 +293,22 @@ async function writeEmail(ctx: LoadedContext, avoid: string[] = []) {
       avoid.length ? `An earlier version was rejected because these claims have no source. Leave them out:\n${avoid.map((p) => `- ${p}`).join("\n")}` : "",
     ].filter(Boolean).join("\n"),
     effort: "low",
-    fallback: () => {
-      const t = templateEmail(ctx);
-      return { subjects: t.subjects, body: t.body, projectUsed: t.projectUsed };
-    },
-  });
+    fallback: () => fromTemplate(ctx),
+  };
 }
+const writeEmail = (ctx: LoadedContext, avoid?: string[]) => aiStructured(emailQuestion(ctx, avoid));
 
 /**
  * Write an email and prove it: every sentence is checked against the resume and saved pages, and what
  * nothing backs up is taken out. Comes back as `fallback` when the AI didn't write it, and that text
- * never leaves without the user's OK.
+ * never leaves without the user's OK. With `orTemplate`, a plan whose AI emails are used up gets a
+ * template instead of a refusal.
  */
-export async function generateEmail(user: PlanUser, ctx: LoadedContext, opts: { countQuota?: boolean } = {}): Promise<GeneratedEmail> {
-  const counted = opts.countQuota !== false;
-  if (counted) await spendQuota(user, "ai_drafts");
+export async function generateEmail(user: PlanUser, ctx: LoadedContext, opts: { orTemplate?: boolean } = {}): Promise<GeneratedEmail> {
+  const counted = opts.orTemplate ? await trySpend(user, "ai_drafts") : (await spendQuota(user, "ai_drafts"), true);
+  if (!counted) await tellUsedUp(user);
   const enough = (ctx.step ?? 0) === 0 ? 30 : 12;
-  let { data, source } = await writeEmail(ctx);
+  let { data, source } = counted ? await writeEmail(ctx) : { data: fromTemplate(ctx), source: "fallback" as const };
   let checked = source === "ai" ? await keepWhatIsTrue(data.body, ctx) : null;
   if (checked?.problems.length && wordCount(checked.body) < enough) {
     // So much had to go that little is left: ask once more, and say why
@@ -306,18 +316,17 @@ export async function generateEmail(user: PlanUser, ctx: LoadedContext, opts: { 
     checked = source === "ai" ? await keepWhatIsTrue(data.body, ctx) : null;
   }
   if (!checked || wordCount(checked.body) < enough) {
-    const t = source === "fallback" ? data : templateEmail(ctx);
-    data = { subjects: t.subjects, body: t.body, projectUsed: t.projectUsed };
+    if (source === "ai") data = fromTemplate(ctx);
     source = "fallback";
-    checked = { body: t.body, evidence: checkFacts(t.body, ctx), problems: [] };
+    checked = { body: data.body, evidence: checkFacts(data.body, ctx), problems: [] };
   }
-  if (counted && source === "fallback") await incrementUsage(user.id, "ai_drafts", -1); // only what the AI wrote counts
+  if (counted && source === "fallback") await giveBack(user, "ai_drafts"); // only what the AI wrote counts
   const sources = collectSources(ctx);
   const own = subjectLines(ctx, { project: data.projectUsed });
   const good = data.subjects.map((s) => singleLine(s, 120)).filter((s) => s && checkSentence(s, ctx, sources).status !== "not_found");
   const subjects = [...new Set([...good, ...own])].slice(0, 5);
   const subject = ctx.previous ? `Re: ${ctx.previous.subject.replace(/^(?:re:\s*)+/i, "")}` : subjects[0];
-  return { subject, subjects: ctx.previous ? [subject] : subjects, body: checked.body, projectUsed: data.projectUsed ?? undefined, spam: checkSpam(subject, checked.body), source, evidence: checked.evidence };
+  return { subject, subjects: ctx.previous ? [subject] : subjects, body: checked.body, projectUsed: data.projectUsed ?? undefined, spam: checkSpam(subject, checked.body), source, evidence: checked.evidence, attachProof: Boolean(ctx.proof && !ctx.proof.url) };
 }
 
 // ---------------------------------------------------------------- LinkedIn and cover letters
@@ -328,7 +337,7 @@ async function honestText(user: PlanUser, ctx: EmailContext, req: { task: string
   await spendQuota(user, "ai_drafts");
   const { data, source } = await aiStructured({ task: req.task, schema: TextSchema, system: `${req.system}\n${FACT_RULES}`, prompt: req.prompt, effort: req.effort ?? "low", fallback: () => ({ text: req.fallback() }) });
   if (source === "fallback") {
-    await incrementUsage(user.id, "ai_drafts", -1);
+    await giveBack(user, "ai_drafts");
     return data.text;
   }
   const { body } = await keepWhatIsTrue(data.text.trim(), ctx);

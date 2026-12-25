@@ -1,0 +1,43 @@
+{
+  "name": "miso",
+  "productName": "Miso",
+  "desktopName": "miso.desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Miso on your own computer: finds jobs and the right people, and writes the emails with you.",
+  "homepage": "https://github.com/Furqan-7/Miso",
+  "license": "AGPL-3.0-only",
+  "author": "Furqan",
+  "repository": "github:Furqan-7/Miso",
+  "type": "module",
+  "main": "app/main.cjs",
+  "scripts": {
+    "parts": "node build.mjs",
+    "laptop": "node app/run.mjs",
+    "app": "electron .",
+    "pack": "node build.mjs && electron-builder --config builder.config.mjs --publish never",
+    "test": "node --test --test-timeout=600000 test/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "esbuild": "0.28.2",
+    "resedit": "3.1.1"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/darwin-arm64": "18.7.0-beta.19",
+    "@embedded-postgres/darwin-x64": "18.7.0-beta.19",
+    "@embedded-postgres/linux-arm64": "18.7.0-beta.19",
+    "@embedded-postgres/linux-x64": "18.7.0-beta.19",
+    "@embedded-postgres/windows-x64": "18.7.0-beta.19"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

@@ -36,7 +36,7 @@ async function request(path: string, init: RequestInit & { json?: unknown }): Pr
     throw new ApiError(0, "Can't reach Miso. Check your connection and try again.");
   });
   if (res.ok) return res;
-  if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/auth")) {
+  if (res.status === 401 && typeof window !== "undefined" && !/^\/(?:auth|open)\b/.test(location.pathname)) {
     if (!leaving) window.location.href = new URL(`/auth/signin?next=${encodeURIComponent(location.pathname + location.search)}`, window.location.origin).toString();
     leaving = true;
     // The page is on its way out: nothing to show, and nothing should run after this
@@ -77,6 +77,33 @@ export const put = <T = unknown>(path: string, json: unknown) => api<T>(path, { 
 export const patch = <T = unknown>(path: string, json: unknown) => api<T>(path, { method: "PATCH", json });
 export const del = <T = unknown>(path: string) => api<T>(path, { method: "DELETE" });
 
+const apiServer = () => (process.env.BACKEND_URL ?? "http://localhost:3001").replace(/\/+$/, "");
+
+/** What people can do on this website now. `open`: sign up. `payments`: pay for Pro. */
+export interface Online {
+  open: boolean;
+  payments: boolean;
+}
+
+/**
+ * For the pages that offer the online version. Without an API behind the website there's nothing to sign up
+ * for, and they say "coming soon". They are made again every five minutes; while the API doesn't answer, the
+ * last ones stay.
+ */
+export async function onlineNow(): Promise<Online> {
+  const production = process.env.NODE_ENV === "production";
+  if (process.env.MISO_EDITION === "local" || (production && !process.env.BACKEND_URL)) return { open: false, payments: false };
+  try {
+    const res = await fetch(`${apiServer()}/api/health`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(5000) });
+    if (!res.ok) throw new Error(`The API answered ${res.status}`);
+    const { ok, payments } = await res.json();
+    return { open: ok === true, payments: payments === true };
+  } catch (e) {
+    if (production && process.env.NEXT_PHASE !== "phase-production-build") throw e;
+    return { open: false, payments: false };
+  }
+}
+
 /**
  * For public pages, which are drawn on the server and ask the API directly. null means there is no such page.
  * Any other trouble throws, so a visitor reads "try again" and not "this doesn't exist".
@@ -84,8 +111,8 @@ export const del = <T = unknown>(path: string) => api<T>(path, { method: "DELETE
 export async function publicPage<T>(path: string): Promise<T | null> {
   // TEMPORARY: the test login's sample pages (see app/demo/answer.ts)
   if (process.env.DEMO_LOGIN) return ((await import("@/app/demo/answer")).demoAnswer(`/public/${path.split("?")[0]}`) as T | undefined) ?? null;
-  const backend = (process.env.BACKEND_URL ?? "http://localhost:3001").replace(/\/+$/, "");
-  const res = await fetch(`${backend}/api/public/${path}`, { cache: "no-store" });
+  if (process.env.MISO_EDITION === "local") return null; // nobody else can open a page on somebody's laptop
+  const res = await fetch(`${apiServer()}/api/public/${path}`, { cache: "no-store" });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`The API answered ${res.status}`);
   return res.json();

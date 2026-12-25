@@ -8,7 +8,7 @@ import { aiStructured } from "../lib/llm";
 import { UNTRUSTED_RULE, untrusted } from "../lib/untrusted";
 import { jobFor } from "./jobs";
 import { resumePdf } from "./resumePdf";
-import { incrementUsage, spendQuota } from "./usage";
+import { giveBack, spendQuota } from "./usage";
 
 type Row = typeof schema.tailoredResumes.$inferSelect;
 export type Tailored = Row & { /** The profile changed since, so this may leave something out. */ stale: boolean };
@@ -71,7 +71,7 @@ ${UNTRUSTED_RULE}`,
     effort: "medium",
     fallback: () => ({ lines: [] }),
   });
-  if (source === "fallback") await incrementUsage(user.id, "ai_drafts", -1);
+  if (source === "fallback") await giveBack(user, "ai_drafts");
   const { resume: content, refused } = applyRewording(base, data.lines);
   const [row] = await db
     .insert(schema.tailoredResumes)

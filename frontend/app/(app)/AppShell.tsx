@@ -26,6 +26,7 @@ import {
   UserPlus,
   UserRound,
   Users,
+  WifiOff,
   X,
   Zap,
 } from "lucide-react";
@@ -56,6 +57,8 @@ interface Session {
   user: User;
   profile: Profile;
   org: Org | null;
+  /** Miso runs on this person's own computer: no account, no plans, no pages for strangers. */
+  local: boolean;
   reload: () => Promise<boolean>;
 }
 const SessionCtx = createContext<Session | null>(null);
@@ -74,6 +77,8 @@ export interface NavCounts {
   sentToday: number;
   dailySendLimit: number;
   mailboxes: number;
+  /** A laptop without internet. */
+  offline: boolean;
 }
 
 const RAIL = [
@@ -172,7 +177,7 @@ function Bells({ side, className }: { side: "right" | "bottom"; className?: stri
 }
 
 // ------------------------------------------------------------------ rail
-function Rail({ user, profile, onSignOut, onHelp }: { user: User; profile: Profile; onSignOut: () => void; onHelp: () => void }) {
+function Rail({ session: { user, profile, local }, onSignOut, onHelp }: { session: Session; onSignOut: () => void; onHelp: () => void }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Primary" className="hidden w-[52px] shrink-0 flex-col items-center gap-1 py-3 md:flex">
@@ -224,7 +229,7 @@ function Rail({ user, profile, onSignOut, onHelp }: { user: User; profile: Profi
               <p className="truncate text-[11px] font-normal text-muted-foreground">{user.email}</p>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {user.publicSlug && profile.publicVisible && (
+            {!local && user.publicSlug && profile.publicVisible && (
               <DropdownMenuItem asChild>
                 <a href={`/p/${user.publicSlug}`} target="_blank" rel="noreferrer">
                   <UserRound /> Public profile
@@ -236,10 +241,14 @@ function Rail({ user, profile, onSignOut, onHelp }: { user: User; profile: Profi
                 <Settings /> Settings
               </Link>
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onSignOut}>
-              <LogOut /> Sign out
-            </DropdownMenuItem>
+            {!local && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={onSignOut}>
+                  <LogOut /> Sign out
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -287,7 +296,7 @@ function StageIcon({ className }: { className?: string }) {
 }
 
 function Sidebar({ session, counts, onNavigate, onExtension, onSignOut }: { session: Session; counts: NavCounts | null; onNavigate?: () => void; onExtension: () => void; onSignOut?: () => void }) {
-  const { user } = session;
+  const { user, local } = session;
   const limit = counts?.dailySendLimit ?? 0;
   const used = counts?.sentToday ?? 0;
   return (
@@ -333,7 +342,7 @@ function Sidebar({ session, counts, onNavigate, onExtension, onSignOut }: { sess
         <SidebarSection title="Try">
           {counts && counts.mailboxes === 0 && (
             <Link href="/settings?tab=mailboxes" onClick={onNavigate} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
-              <Mail className="size-4 text-muted-foreground" /> Connect Gmail or Outlook
+              <Mail className="size-4 text-muted-foreground" /> {local ? "Connect your mailbox" : "Connect Gmail or Outlook"}
             </Link>
           )}
           <button onClick={onExtension} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
@@ -347,9 +356,11 @@ function Sidebar({ session, counts, onNavigate, onExtension, onSignOut }: { sess
           // On a phone the icon column isn't there, so its last two buttons are here
           <div className="mt-5 flex flex-col gap-0.5 border-t pt-3 md:hidden">
             <NavItem href="/settings" label="Settings" icon={Settings} onNavigate={onNavigate} />
-            <button onClick={onSignOut} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
-              <LogOut className="size-4 text-muted-foreground" /> Sign out
-            </button>
+            {!local && (
+              <button onClick={onSignOut} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
+                <LogOut className="size-4 text-muted-foreground" /> Sign out
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -358,12 +369,12 @@ function Sidebar({ session, counts, onNavigate, onExtension, onSignOut }: { sess
           <p className="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
             <Zap className="size-3.5 text-warning" /> {used} of {limit} sends today
           </p>
-          <span className="rounded border border-border-strong px-1.5 py-px text-[10px] capitalize text-muted-foreground">{user.plan}</span>
+          {!local && <span className="rounded border border-border-strong px-1.5 py-px text-[10px] capitalize text-muted-foreground">{user.plan}</span>}
         </div>
         <Progress value={limit ? Math.min(100, (used / limit) * 100) : 0} className="mt-2.5" />
         <div className="mt-2.5 flex items-center justify-between text-[11px]">
           <span className="text-subtle-foreground">In the last 24 hours</span>
-          {user.plan === "free" ? (
+          {user.plan === "trial" ? (
             <Link href="/settings?tab=plan" className="font-medium text-foreground hover:underline">
               Upgrade
             </Link>
@@ -381,7 +392,7 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
   const pathname = usePathname();
   const toast = useToast();
   const section = SECTION_TITLES[pathname.split("/")[1] ?? ""] ?? "";
-  const { user, profile, org } = session;
+  const { user, profile, org, local } = session;
 
   const exportCsv = async () => {
     const board = await api<{ columns: Record<string, { company: { name: string }; job: { title: string; url: string } | null; contact: { name: string } | null; stage: string; source: string; updatedAt: string }[]> }>("/crm/board");
@@ -427,9 +438,11 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
         <Button variant="outline" onClick={exportCsv} className="hidden bg-transparent md:inline-flex">
           <Download /> Export
         </Button>
-        <Button variant="outline" onClick={share} className="hidden bg-transparent sm:inline-flex">
-          <Share2 /> Share
-        </Button>
+        {!local && (
+          <Button variant="outline" onClick={share} className="hidden bg-transparent sm:inline-flex">
+            <Share2 /> Share
+          </Button>
+        )}
         <Bells side="bottom" className="md:hidden" />
         {org?.inviteCode && org.approvedAt ? (
           <Button onClick={invite}>
@@ -466,8 +479,22 @@ function ConfirmEmail({ email }: { email: string }) {
   );
 }
 
+/** Everything that has to leave waits by itself; this only says why nothing moves. */
+function Offline() {
+  return (
+    <p role="status" className="flex items-center gap-3 border-b bg-warning/[0.06] px-3 py-2 text-xs text-warning md:px-4">
+      <WifiOff className="size-4 shrink-0" /> Miso can&apos;t reach the internet right now. Your emails wait, and go out when you&apos;re back online.
+    </p>
+  );
+}
+
 // ------------------------------------------------------------------ dialogs
-function ExtensionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function ExtensionDialog({ open, onOpenChange, local }: { open: boolean; onOpenChange: (o: boolean) => void; local: boolean }) {
+  const steps = [
+    local ? "Click Miso's icon next to the clock and choose “Chrome extension”. Its folder opens. (Running Miso from its source code? Run pnpm build:extension and use extension/dist.)" : "Run pnpm build:extension in the project (or use the extension/ folder as is).",
+    "Open chrome://extensions, turn on Developer mode, and choose Load unpacked.",
+    `Pick the extension folder, pin Miso, click its icon and choose Sign in. ${local ? "This Miso opens and asks if that's all right" : "You sign in on this site, never in the extension"}.`,
+  ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -476,7 +503,7 @@ function ExtensionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
           <DialogDescription>On a careers page it saves the job, finds who to email and fills in the application form. You press submit.</DialogDescription>
         </DialogHeader>
         <ol className="grid gap-3 text-[13px] text-secondary-foreground">
-          {["Run pnpm build:extension in the project (or use the extension/ folder as is).", "Open chrome://extensions, turn on Developer mode, and choose Load unpacked.", "Pick the extension folder, pin Miso, click its icon and choose Sign in. You sign in on this site, never in the extension."].map((t, i) => (
+          {steps.map((t, i) => (
             <li key={t} className="flex gap-3">
               <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-muted text-[11px] tabular text-foreground">{i + 1}</span>
               {t}
@@ -573,7 +600,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <SessionCtx.Provider value={full}>
       <div className="ui-type flex h-dvh overflow-hidden bg-[#090909] text-[13px] text-foreground md:p-1.5">
         <div className="flex min-w-0 flex-1 overflow-hidden bg-sidebar md:rounded-2xl md:border md:border-border">
-          <Rail user={session.user} profile={session.profile} onSignOut={signOut} onHelp={() => setHelpOpen(true)} />
+          <Rail session={full} onSignOut={signOut} onHelp={() => setHelpOpen(true)} />
           <aside aria-label="Workspace" className="hidden w-[232px] shrink-0 border-r md:border-l lg:block">
             <Sidebar session={full} counts={counts.data} onExtension={() => setExtOpen(true)} />
           </aside>
@@ -585,7 +612,8 @@ export function Shell({ children }: { children: ReactNode }) {
           </Sheet>
           <div className="flex min-w-0 flex-1 flex-col bg-background">
             <TopBar session={full} onMenu={() => setMenuOpen(true)} onSearch={() => setSearchOpen(true)} />
-            {!session.user.emailVerified && <ConfirmEmail email={session.user.email} />}
+            {!session.local && !session.user.emailVerified && <ConfirmEmail email={session.user.email} />}
+            {counts.data?.offline && <Offline />}
             <main id="main" className="relative min-h-0 flex-1 overflow-y-auto">
               {fullBleed ? children : <div className={cn("mx-auto w-full px-4 py-6 md:px-8 md:py-8", !wide && "max-w-6xl")}>{children}</div>}
             </main>
@@ -593,7 +621,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </div>
       <CommandMenu open={searchOpen} onOpenChange={setSearchOpen} user={session.user} onSendingChanged={reload} />
-      <ExtensionDialog open={extOpen} onOpenChange={setExtOpen} />
+      <ExtensionDialog open={extOpen} onOpenChange={setExtOpen} local={session.local} />
       <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </SessionCtx.Provider>
   );

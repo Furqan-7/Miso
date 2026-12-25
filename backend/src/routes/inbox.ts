@@ -1,4 +1,4 @@
-import { REPLY_CATEGORIES } from "shared";
+import { REPLY_CATEGORIES, singleLine, stripQuoted } from "shared";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
@@ -16,10 +16,12 @@ import { correctCategory, ingestInbound, unsubscribeFrom } from "../services/rep
 import { UNDO_MS, type ConfirmCode } from "../services/sequencer";
 import { suppress } from "../services/suppression";
 import { trySync } from "../services/sync";
+import { openReplies, withText } from "../services/texts";
 import { sendingNote } from "./outreach";
 
 export const inboxRouter = Router();
 
+/** The list: who wrote and what it comes down to. What they wrote comes when one is opened. */
 inboxRouter.get("/", async (req, res) => {
   const user = me(req);
   const { category } = z.object({ category: z.enum(REPLY_CATEGORIES).optional() }).parse(req.query);
@@ -34,15 +36,24 @@ inboxRouter.get("/", async (req, res) => {
     .limit(200);
   const answers = await openAnswers(user.id);
   res.json({
-    items: rows.map((r) => ({
-      ...r.reply,
-      original: r.message ? { id: r.message.id, subject: r.message.subject, body: r.message.body, sentAt: r.message.sentAt } : null,
+    items: rows.map(({ reply: { body, ...reply }, ...r }) => ({
+      ...reply,
+      preview: reply.summary ?? singleLine(stripQuoted(body), 160),
+      original: r.message ? { id: r.message.id, subject: r.message.subject, sentAt: r.message.sentAt } : null,
       contact: r.contact,
       company: r.company,
       // What the user already wrote back and that hasn't left yet
-      answer: answers.find((a) => a.parentId === r.reply.messageId && a.toEmail === r.reply.fromEmail) ?? null,
+      answer: answers.find((a) => a.parentId === reply.messageId && a.toEmail === reply.fromEmail) ?? null,
     })),
   });
+});
+
+/** What they wrote, and what it answers. Older texts come out of the user's own mailbox. */
+inboxRouter.get("/:id", async (req, res) => {
+  const [reply] = await openReplies(and(eq(schema.replies.userId, me(req).id), eq(schema.replies.id, req.params.id)));
+  if (!reply) throw notFound("Reply not found");
+  const [original] = reply.messageId ? await withText(await db.select().from(schema.messages).where(eq(schema.messages.id, reply.messageId))) : [];
+  res.json({ body: reply.body, textNote: reply.textNote, original: original ? { body: original.body, textNote: original.textNote } : null });
 });
 
 inboxRouter.post("/:id/handled", async (req, res) => {

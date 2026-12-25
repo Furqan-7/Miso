@@ -1,12 +1,12 @@
 # Full local stack: Postgres, Redis, the API, the background worker and the web app.
-#   cp backend/.env.example backend/.env   # optional: add ANTHROPIC_API_KEY, OAuth keys…
+#   cp backend/.env.example backend/.env   # optional: add an AI key, OAuth keys…
 #   docker compose up --build
 # Then open http://localhost:3000
 #
 # Only want the databases (and run the apps with `pnpm dev`)? docker compose up -d db redis
 #
 # Everything listens on this computer only (127.0.0.1), because it runs in development mode with default
-# passwords. For a real server, see "What needs your own setup" in the README.
+# passwords. For a real server, see deploy/README.md.
 services:
   db:
     image: postgres:16-alpine

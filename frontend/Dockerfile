@@ -13,8 +13,9 @@ COPY frontend frontend
 # Where /backend/* is proxied to (baked into the build's rewrites)
 ARG BACKEND_URL=http://localhost:3001
 ENV BACKEND_URL=$BACKEND_URL
-RUN pnpm --filter frontend build
+# Next.js keeps pages it made again in .next, also when it doesn't run as root
+RUN pnpm --filter frontend build && chown -R node:node frontend/.next
 
 ENV NODE_ENV=production
 EXPOSE 3000
-CMD ["pnpm", "--filter", "frontend", "start"]
+CMD ["node", "frontend/node_modules/next/dist/bin/next", "start", "frontend", "-p", "3000"]

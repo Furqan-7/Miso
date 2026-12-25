@@ -11,6 +11,7 @@ import {
   stripQuoted,
   SURE_ENOUGH,
   tidyText,
+  unsubscribeMail,
   type ReplyCategory,
   type Tone,
 } from "shared";
@@ -26,6 +27,7 @@ import { slotFor, stopSequence, type Message } from "./sequencer";
 import { isSuppressed, suppress } from "./suppression";
 import { addressOf, type EmailAccount, type InboundMessage } from "./mail/providers";
 import { notify } from "./notify";
+import { textsOf, withText } from "./texts";
 import { loadEmailContext, suggestReply } from "./writer";
 
 const DAY = 86_400_000;
@@ -58,6 +60,8 @@ const EMAIL_IN_TEXT = /(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 
 /** Read a reply. The rules decide on opt-outs: guessing wrong there means writing to somebody who said no. */
 export async function classifyReply(subject: string, body: string, now = new Date()): Promise<ReplyReading> {
+  // The "Unsubscribe" button of a mail app, on an email that left from a laptop. There's nothing to interpret
+  if (unsubscribeMail(subject)) return { category: "opted_out", confidence: 0.99, asksForAvailability: false, angry: false, leftCompany: false, returnDate: null, summary: "They pressed “Unsubscribe”.", source: "fallback" };
   const h = classifyReplyHeuristic(subject, body);
   const text = stripQuoted(body);
   const { data, source } = await aiStructured({
@@ -135,7 +139,7 @@ export function readBounce(msg: Pick<InboundMessage, "subject" | "body" | "faile
   return read(code?.startsWith("5.") ? "hard" : "soft");
 }
 
-type Inbound = Pick<InboundMessage, "threadId" | "inReplyTo" | "references" | "from" | "receivedAt">;
+type Inbound = Pick<InboundMessage, "threadId" | "inReplyTo" | "references" | "from" | "receivedAt"> & { subject?: string };
 /** By default Postgres puts emails without a date first. Those are the ones we're least sure about. */
 const newestFirst = sql`${schema.messages.sentAt} desc nulls last`;
 
@@ -149,6 +153,10 @@ export async function findOriginal(account: EmailAccount, msg: Inbound): Promise
     const m = await one(eq(schema.messages.rfcMessageId, id));
     if (m) return m;
   }
+  // "Unsubscribe" names the email it's about, also when it comes from another address than the one we wrote to
+  const named = unsubscribeMail(msg.subject ?? "")?.id;
+  const unwanted = named && (await one(eq(schema.messages.trackingId, named)));
+  if (unwanted) return unwanted;
   // Without a direct link it can only be about something we sent before it came (clocks differ a little)
   const before = or(isNull(schema.messages.sentAt), lte(schema.messages.sentAt, new Date(msg.receivedAt.getTime() + 5 * 60_000)));
   if (msg.threadId) {
@@ -279,7 +287,7 @@ export async function ingestInbound(account: EmailAccount, msg: InboundMessage, 
   // Practice mailboxes and mail that looks forged (spam folder) may only affect this one user
   const everyone = sure && account.provider !== "dev" && !msg.labels?.includes("SPAM");
   await applyCategory(reply, original, { sure, returnDate: c.returnDate, now, everyone });
-  if (original.applicationId) await logEvent(original.applicationId, c.category === "out_of_office" ? "out_of_office" : "reply", { replyId: reply.id, category: c.category, summary: c.summary });
+  if (original.applicationId) await logEvent(original.applicationId, c.category === "out_of_office" ? "out_of_office" : "reply", { replyId: reply.id, category: c.category });
   const who = contact?.name ?? from;
   const referred = c.referral?.email && contact ? await saveReferral(account.userId, contact, c.referral) : null;
   if (c.leftCompany && contact) {
@@ -297,8 +305,9 @@ export async function ingestInbound(account: EmailAccount, msg: InboundMessage, 
 
 async function suggestionFor(userId: string, original: Message, body: string, c: Pick<ReplyReading, "category" | "asksForAvailability">): Promise<string | null> {
   if (!original.contactId || c.category === "out_of_office" || c.category === "opted_out") return null;
+  const [ours] = await textsOf([original]);
   const [app] = original.applicationId ? await db.select({ jobId: schema.applications.jobId }).from(schema.applications).where(eq(schema.applications.id, original.applicationId)) : [];
-  const ctx = await loadEmailContext(userId, original.contactId, { jobId: app?.jobId, tone: original.tone as Tone, previous: { subject: original.subject, body: original.body }, received: stripQuoted(body) });
+  const ctx = await loadEmailContext(userId, original.contactId, { jobId: app?.jobId, tone: original.tone as Tone, previous: typeof ours === "string" ? { subject: original.subject, body: ours } : undefined, received: stripQuoted(body) });
   return suggestReply(ctx, { category: c.category, asksForAvailability: c.asksForAvailability, hasResumeFile: (await readResume(userId)) !== null });
 }
 
@@ -332,8 +341,9 @@ export async function correctCategory(userId: string, replyId: string, category:
   const [reply] = await db.select().from(schema.replies).where(and(eq(schema.replies.id, replyId), eq(schema.replies.userId, userId)));
   if (!reply) return null;
   const [original] = reply.messageId ? await db.select().from(schema.messages).where(eq(schema.messages.id, reply.messageId)) : [];
-  const text = classifyReplyHeuristic(reply.subject, reply.body);
-  const suggestedReply = original ? await suggestionFor(userId, original, reply.body, { category, asksForAvailability: text.asksForAvailability }).catch(() => null) : reply.suggestedReply;
+  const [{ body }] = await withText([reply]);
+  const text = classifyReplyHeuristic(reply.subject, body);
+  const suggestedReply = original && body ? await suggestionFor(userId, original, body, { category, asksForAvailability: text.asksForAvailability }).catch(() => null) : reply.suggestedReply;
   const [u] = await db.update(schema.replies).set({ category, confidence: 1, suggestedReply }).where(eq(schema.replies.id, reply.id)).returning();
   if (reply.category === "opted_out" && category !== "opted_out") {
     // Only our own guess is taken back. A clear "stop" covers all of Miso, and no user can lift that
@@ -355,7 +365,7 @@ export async function correctCategory(userId: string, replyId: string, category:
         .set({ status: "planned", body: "", error: null, evidence: [], attempts: 0, claimedAt: null })
         .where(and(eq(schema.messages.parentId, original.id), eq(schema.messages.kind, "followup"), eq(schema.messages.status, "cancelled"), sql`(${schema.messages.error} = ${THEY_REPLIED} or ${schema.messages.error} like 'reply:%')`)); // the second is how older rows say it
     }
-    await applyCategory(u, original, { sure: true, returnDate: parseReturnDate(reply.body, new Date()), now: new Date() });
+    await applyCategory(u, original, { sure: true, returnDate: parseReturnDate(body, new Date()), now: new Date() });
   }
   return u;
 }

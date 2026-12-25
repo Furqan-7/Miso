@@ -6,7 +6,7 @@ export function safeNext(next: string | null | undefined): string | null {
   if (!next) return null;
   try {
     const { origin, pathname, search, hash } = new URL(next, window.location.origin);
-    if (origin !== window.location.origin || /^\/[/\\]/.test(pathname) || pathname.startsWith("/auth")) return null;
+    if (origin !== window.location.origin || /^\/[/\\]/.test(pathname) || /^\/(?:auth|open)\b/.test(pathname)) return null;
     return pathname + search + hash;
   } catch {
     return null;

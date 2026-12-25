@@ -1,0 +1,14 @@
+name: An idea or a wish
+description: What would make Miso better for you?
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do, and what makes it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What could Miso do about it?

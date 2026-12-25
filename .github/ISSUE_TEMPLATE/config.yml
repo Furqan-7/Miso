@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/Furqan-7/Miso/security/policy
+    about: Please don't write about it in public. This page says how to tell us in private.
+  - name: How do I install or use Miso?
+    url: https://github.com/Furqan-7/Miso#install
+    about: The install guide, and what's different between the laptop and online.

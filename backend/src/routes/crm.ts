@@ -10,6 +10,7 @@ import { companyDomain, findOrCreateCompany } from "../services/companies";
 import { logEvent, upsertApplication } from "../services/applications";
 import { buildPrepPack, ensurePrepPack } from "../services/prep";
 import { stopSequence } from "../services/sequencer";
+import { openReplies, withText } from "../services/texts";
 
 export const crmRouter = Router();
 
@@ -95,13 +96,15 @@ crmRouter.get("/applications/:id", async (req, res) => {
   const [company] = await db.select().from(schema.companies).where(eq(schema.companies.id, app.companyId));
   const [job] = app.jobId ? await db.select().from(schema.jobs).where(eq(schema.jobs.id, app.jobId)) : [];
   const [contact] = app.contactId ? await db.select().from(schema.contacts).where(eq(schema.contacts.id, app.contactId)) : [];
-  const events = await db.select().from(schema.applicationEvents).where(eq(schema.applicationEvents.applicationId, app.id)).orderBy(desc(schema.applicationEvents.createdAt));
   const messages = await db.select().from(schema.messages).where(eq(schema.messages.applicationId, app.id)).orderBy(asc(schema.messages.step), asc(schema.messages.createdAt));
-  const replies = await db.select().from(schema.replies).where(eq(schema.replies.applicationId, app.id)).orderBy(desc(schema.replies.receivedAt));
+  const replies = await openReplies(and(eq(schema.replies.userId, user.id), eq(schema.replies.applicationId, app.id)));
+  const history = await db.select().from(schema.applicationEvents).where(eq(schema.applicationEvents.applicationId, app.id)).orderBy(desc(schema.applicationEvents.createdAt));
+  // What they said is kept with their answer only
+  const events = history.map((e) => ({ ...e, payload: { ...e.payload, ...(e.payload.replyId ? { summary: replies.find((r) => r.id === e.payload.replyId)?.summary } : {}) } }));
   const reminders = await db.select().from(schema.reminders).where(eq(schema.reminders.applicationId, app.id)).orderBy(asc(schema.reminders.dueAt));
   const [prep] = await db.select().from(schema.prepPacks).where(eq(schema.prepPacks.applicationId, app.id)).orderBy(desc(schema.prepPacks.createdAt)).limit(1);
   const drafts = await db.select().from(schema.outreachDrafts).where(eq(schema.outreachDrafts.applicationId, app.id)).orderBy(desc(schema.outreachDrafts.createdAt));
-  res.json({ application: app, company, job: job ?? null, contact: contact ?? null, events, messages, replies, reminders, prep: prep ?? null, drafts });
+  res.json({ application: app, company, job: job ?? null, contact: contact ?? null, events, messages: await withText(messages), replies, reminders, prep: prep ?? null, drafts });
 });
 
 crmRouter.post("/applications/:id/notes", async (req, res) => {

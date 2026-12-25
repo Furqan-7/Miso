@@ -267,7 +267,7 @@ describe("sending, approval and tracking", () => {
 });
 
 describe("campaigns and sequences", () => {
-  it("blocks bulk campaigns and autopilot on the free plan", async () => {
+  it("blocks bulk campaigns and autopilot on the trial", async () => {
     const res = await agent.post("/api/campaigns").send({ name: "Startups hiring frontend", mode: "autopilot" });
     expect(res.status).toBe(403);
     const c = await agent.post("/api/campaigns").send({ name: "Startups hiring frontend", filters: { minScore: 50 } });

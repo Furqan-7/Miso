@@ -1,7 +1,8 @@
-import { COMPANY_SIZES, COUNTRY_LIST, EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, knownTimezone, pickTimezone, singleLine, skillNames, TARGET_ROLES, WORK_MODES, type Project } from "shared";
+import { COMPANY_SIZES, COUNTRY_LIST, EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, isValidEmailAddress, knownTimezone, pickTimezone, singleLine, skillNames, TARGET_ROLES, WORK_MODES, type Project } from "shared";
 import { eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
+import { isLocal } from "../config";
 import { me } from "../lib/auth";
 import { db, schema } from "db";
 import { badRequest, notFound } from "../lib/errors";
@@ -45,6 +46,8 @@ const setLinks = (old: Record<string, string | undefined>, l: z.output<typeof Li
 const Period = line(40).optional();
 const ProfilePatch = z.object({
   name: z.string().max(300).transform(accountName).pipe(z.string().min(1, "Enter your name")).optional(),
+  /** On a laptop there's no account to change it with. It stands on resumes, not on emails: those leave from the mailbox. */
+  email: z.string().trim().toLowerCase().refine(isValidEmailAddress, "That isn't a valid email address").optional(),
   phone: line(40).optional(),
   weeklyGoal: z.number().int().min(1).max(500).optional(),
   headline: line(200).optional(),
@@ -94,7 +97,8 @@ profileRouter.get("/", async (req, res) => {
 
 profileRouter.put("/", async (req, res) => {
   const user = me(req);
-  const { name, phone, weeklyGoal, links, writingSample, ...p } = ProfilePatch.parse(req.body);
+  const { name, email, phone, weeklyGoal, links, writingSample, ...p } = ProfilePatch.parse(req.body);
+  if (email !== undefined && !isLocal()) throw badRequest("Your sign-in address can't be changed here.");
   const old = await profileOf(user.id);
   const patch: Partial<typeof schema.profiles.$inferInsert> = { ...p, updatedAt: new Date() };
   if (p.skills) patch.skills = skillNames(p.skills);
@@ -109,8 +113,8 @@ profileRouter.put("/", async (req, res) => {
     const zone = p.preferences?.cities.map((c) => knownTimezone(c)).find(Boolean);
     if (zone) patch.timezone = zone;
   }
-  if (name || phone !== undefined || weeklyGoal) {
-    await db.update(schema.users).set({ ...(name ? { name } : {}), ...(phone !== undefined ? { phone: phone || null } : {}), ...(weeklyGoal ? { weeklyGoal } : {}) }).where(eq(schema.users.id, user.id));
+  if (name || email || phone !== undefined || weeklyGoal) {
+    await db.update(schema.users).set({ ...(name ? { name } : {}), ...(email ? { email } : {}), ...(phone !== undefined ? { phone: phone || null } : {}), ...(weeklyGoal ? { weeklyGoal } : {}) }).where(eq(schema.users.id, user.id));
   }
   const [profile] = await db.update(schema.profiles).set(patch).where(eq(schema.profiles.userId, user.id)).returning();
   if (p.skills || p.targetRoles || p.preferences || p.experienceLevel || p.projects || p.yearsExperience !== undefined) await scoreJobsForUser(user.id);
@@ -149,7 +153,6 @@ profileRouter.post("/resume", pdfUpload, async (req, res) => {
       yearsExperience: replace || resume.yearsExperience > 0 ? resume.yearsExperience : current.yearsExperience,
       experienceLevel: resume.yearsExperience >= 1 ? "experienced" : current.experienceLevel,
       college: current.college ?? resume.education[0]?.institution ?? null,
-      resumeText: extracted.replace(/\u0000/g, "").slice(0, 50_000),
       ...(req.file ? { resumeFileName: singleLine(req.file.originalname, 150) || "resume.pdf" } : {}),
       updatedAt: new Date(),
     })
@@ -168,11 +171,11 @@ profileRouter.get("/resume.pdf", async (req, res) => {
   res.set({ "content-type": "application/pdf", "content-disposition": 'inline; filename="resume.pdf"' }).send(file);
 });
 
-/** Removes the file and its text. What was read from it stays in the profile, where it can be edited. */
+/** Removes the file. What was read from it stays in the profile, where it can be edited. */
 profileRouter.delete("/resume", async (req, res) => {
   const user = me(req);
   await deleteResume(user.id);
-  const [profile] = await db.update(schema.profiles).set({ resumeFileName: null, resumeText: null, updatedAt: new Date() }).where(eq(schema.profiles.userId, user.id)).returning();
+  const [profile] = await db.update(schema.profiles).set({ resumeFileName: null, updatedAt: new Date() }).where(eq(schema.profiles.userId, user.id)).returning();
   res.json({ profile });
 });
 
@@ -211,6 +214,7 @@ profileRouter.post("/enrich", async (req, res) => {
 
 profileRouter.post("/complete-onboarding", async (req, res) => {
   const user = me(req);
+  if (isLocal() && (!user.name || !user.email)) throw badRequest("Fill in your name and email address first.");
   if (!user.onboardedAt) await db.update(schema.users).set({ onboardedAt: new Date() }).where(eq(schema.users.id, user.id));
   const scored = await scoreJobsForUser(user.id);
   res.json({ ok: true, scored });

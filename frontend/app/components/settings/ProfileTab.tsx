@@ -62,9 +62,9 @@ const span = (x: { start?: string; end?: string }) => fromTo(x.start, x.end);
 
 export function ProfileTab() {
   const toast = useToast();
-  const { user, profile, reload } = useSession();
+  const { user, profile, local, reload } = useSession();
   const { busy, error, run } = useAction();
-  const { value: p, changed, set, clear } = useEdits(`profile:${user.id}`, { ...profile, name: user.name, weeklyGoal: String(user.weeklyGoal) });
+  const { value: p, changed, set, clear } = useEdits(`profile:${user.id}`, { ...profile, name: user.name, email: user.email, weeklyGoal: String(user.weeklyGoal) });
   const [fresh, setFresh] = useState(false);
   const [removing, setRemoving] = useState(false);
 
@@ -73,6 +73,7 @@ export function ProfileTab() {
     const text = (v: string | null) => v ?? "";
     await put("/profile", {
       name: p.name,
+      ...(local ? { email: p.email } : {}), // online it's what they sign in with
       weeklyGoal: Math.min(500, Math.max(1, Math.round(Number(p.weeklyGoal)) || 1)),
       college: text(p.college),
       headline: text(p.headline),
@@ -150,6 +151,7 @@ export function ProfileTab() {
           <div className="grid gap-3 sm:grid-cols-2">
             <Input label="Name" required maxLength={80} value={p.name} onChange={(e) => set({ name: e.target.value })} />
             <Input label="College" value={p.college ?? ""} onChange={(e) => set({ college: e.target.value })} />
+            {local && <Input label="Email" type="email" required value={p.email} onChange={(e) => set({ email: e.target.value })} hint="For application forms and tailored resumes" />}
           </div>
           <Input label="Headline" placeholder="Full-stack developer (Next.js, Node.js)" value={p.headline ?? ""} onChange={(e) => set({ headline: e.target.value })} />
           <Textarea label="Summary" rows={3} value={p.summary ?? ""} onChange={(e) => set({ summary: e.target.value })} />
@@ -206,7 +208,7 @@ export function ProfileTab() {
               <Input key={k} label={{ github: "GitHub", portfolio: "Portfolio", linkedin: "LinkedIn" }[k]} value={p.links[k] ?? ""} onChange={(e) => set({ links: { ...p.links, [k]: e.target.value } })} />
             ))}
           </div>
-          <Input label="Resume link for your emails" placeholder="https://…" value={p.resumeUrl ?? ""} onChange={(e) => set({ resumeUrl: e.target.value })} hint="Left empty, we use your public profile or the uploaded file." />
+          <Input label="Resume link for your emails" placeholder="https://…" value={p.resumeUrl ?? ""} onChange={(e) => set({ resumeUrl: e.target.value })} hint={local ? "Where people can see your resume, on Google Drive for example. Left empty, your emails carry no link." : "Left empty, we use your public profile or the uploaded file."} />
         </Row>
         <Row title="Writing sample" description="An email or message you wrote. Drafts copy its tone and sentence length.">
           <Textarea aria-label="Writing sample" rows={5} value={p.writingSample ?? ""} onChange={(e) => set({ writingSample: e.target.value })} />
@@ -214,7 +216,7 @@ export function ProfileTab() {
         <Row title="Weekly goal" description="How many emails you aim to send each week. You see it on your dashboard.">
           <Input type="number" min={1} max={500} aria-label="Weekly goal" value={p.weeklyGoal} onChange={(e) => set({ weeklyGoal: e.target.value })} className="w-24" />
         </Row>
-        <Row title="Public profile" description="A page recruiters can open from your emails. It shows your name, summary, skills, projects, experience, education, links and your resume file, with the contact details that are in it.">
+        {!local && <Row title="Public profile" description="A page recruiters can open from your emails. It shows your name, summary, skills, projects, experience, education, links and your resume file, with the contact details that are in it.">
           <SwitchField
             label="Anyone with the link can see it"
             description={
@@ -228,7 +230,7 @@ export function ProfileTab() {
             checked={p.publicVisible}
             onChange={(publicVisible) => set({ publicVisible })}
           />
-        </Row>
+        </Row>}
         <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 rounded-b-xl bg-card px-5 py-3">
           {error && (
             <div className="min-w-0 flex-1">

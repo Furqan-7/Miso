@@ -7,6 +7,7 @@ import { STAGE_LABEL, STAGES, type ReplyCategory, type Stage } from "shared";
 import { use, useState, type ReactNode } from "react";
 import { CATEGORY, CategoryBadge } from "@/app/components/inbox/CategoryBadge";
 import { Badge, Button, Card, CardHeader, CheckField, dateTime, ErrorNote, initials, Loading, sentence, StatusPill, Tabs, timeAgo } from "@/app/components/common";
+import { EmailText } from "@/app/components/outreach/EmailText";
 import { MessageStatus, whenSent } from "@/app/components/outreach/MessageList";
 import { moved, RemoveDialog, STAGE_TONE, type Move } from "@/app/components/tracker/stage";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/app/components/ui/accordion";
@@ -18,7 +19,7 @@ import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
 import { patch, post } from "@/app/services/api";
-import type { Message } from "@/app/types/api";
+import type { EmailBody, Message } from "@/app/types/api";
 
 interface Detail {
   application: { id: string; stage: Stage; roleTitle: string | null; source: string; appliedVia: string | null; createdAt: string };
@@ -26,8 +27,8 @@ interface Detail {
   job: { id: string; title: string; url: string } | null;
   contact: { id: string; name: string; title: string | null; email: string | null } | null;
   events: { id: string; type: string; payload: Record<string, unknown>; createdAt: string }[];
-  messages: Message[];
-  replies: { id: string; category: ReplyCategory; body: string; receivedAt: string; suggestedReply: string | null; handled: boolean }[];
+  messages: (Message & EmailBody)[];
+  replies: (EmailBody & { id: string; category: ReplyCategory; receivedAt: string; suggestedReply: string | null; handled: boolean })[];
   reminders: { id: string; text: string; dueAt: string; done: boolean }[];
   prep: { content: { companyBrief: string; likelyQuestions: { question: string; why: string; category: string }[]; yourStories: { prompt: string; story: string; project?: string }[]; questionsToAsk: string[]; negotiation: string[]; checklist: string[] }; createdAt: string } | null;
 }
@@ -257,7 +258,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
                       {x.m.openedAt && !x.m.repliedAt ? " · opened" : ""}
                     </p>
                     {(x.m.holdReasons[0] || x.m.error) && <p className={cn("mt-2 text-xs", x.m.status === "cancelled" ? "text-subtle-foreground" : "text-destructive")}>{x.m.holdReasons[0]?.message ?? x.m.error}</p>}
-                    {x.m.body && <p className="prose-plain mt-2.5 text-[13px] leading-relaxed text-secondary-foreground">{x.m.body}</p>}
+                    {(x.m.body || x.m.textNote) && <EmailText email={x.m} className="mt-2.5 text-[13px] leading-relaxed text-secondary-foreground" />}
                     {OPEN_STATUSES.includes(x.m.status) && (
                       <Link href={`/outreach?message=${x.m.id}`} className="mt-3 inline-block text-xs text-foreground underline-offset-4 hover:underline">
                         {x.m.status === "planned" || x.m.status === "scheduled" ? "Open in Outreach" : "Review it in Outreach"}
@@ -273,7 +274,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
                       <CategoryBadge category={x.r.category} />
                     </div>
                     <p className="mt-0.5 text-[11px] text-subtle-foreground">{timeAgo(x.at)}</p>
-                    <p className="prose-plain mt-2.5 text-[13px] leading-relaxed text-secondary-foreground">{x.r.body}</p>
+                    <EmailText email={x.r} className="mt-2.5 text-[13px] leading-relaxed text-secondary-foreground" />
                   </Card>
                 ),
               )}

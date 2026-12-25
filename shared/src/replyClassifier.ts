@@ -20,6 +20,14 @@ const OPT_OUT: RegExp[] = [
   /\b(?:lose|forget)\s+my\s+(?:e-?mail|address|contact|details|name)\b/i,
   /\bright to (?:erasure|object)\b/i,
 ];
+/**
+ * What a mail app sends for its "Unsubscribe" button when the sender left an address instead of a web page:
+ * nothing but this subject, with our number of the email behind it. Null for any other mail.
+ */
+export function unsubscribeMail(subject: string): { id?: string } | null {
+  const m = subject.match(/^\s*unsubscribe(?:\s+([\w-]{8,64}))?\s*$/i);
+  return m && (m[1] ? { id: m[1] } : {});
+}
 /** Angry replies count as complaints: they opt the address out and slow the mailbox down. */
 const ANGRY: RegExp[] = [
   /\bleave me alone\b/i,
@@ -119,7 +127,7 @@ export function classifyReplyHeuristic(subject: string, body: string): Classifie
 
   const auto = /^\s*(auto(matic)?[- ]?(reply|response)|out of office)/i.test(subject) || /out of (the )?office/i.test(subject);
   const angry = ANGRY.some((re) => re.test(own));
-  const optOut = angry || /^\s*(?:please\s+)?stop\W*$/i.test(own) || OPT_OUT.some((re) => re.test(own));
+  const optOut = angry || unsubscribeMail(subject) !== null || /^\s*(?:please\s+)?stop\W*$/i.test(own) || OPT_OUT.some((re) => re.test(own));
 
   for (const r of POSITIVE) {
     let yes = 0;

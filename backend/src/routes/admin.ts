@@ -48,7 +48,7 @@ adminRouter.post("/orgs/:id/approve", async (req, res) => {
   const org = await db.transaction(async (tx) => {
     const [org] = await tx.update(organizations).set({ approvedAt: new Date() }).where(and(eq(organizations.id, req.params.id), isNull(organizations.approvedAt))).returning();
     if (!org) throw notFound("That request was already handled");
-    await tx.update(users).set({ plan: "college" }).where(and(eq(users.orgId, org.id), eq(users.plan, "free")));
+    await tx.update(users).set({ plan: "college" }).where(and(eq(users.orgId, org.id), eq(users.plan, "trial")));
     return org;
   });
   if (org.requestedByUserId) await notify(org.requestedByUserId, { type: "org", title: `${org.name} is approved`, body: `Everyone who joins gets the college plan, up to ${org.seats} people.`, link: "/org" });

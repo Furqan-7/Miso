@@ -8,7 +8,7 @@ import { account, after, approved, campaign, colleague, connect, DAY, HOUR, job,
 vi.mock("../src/lib/http", async (orig) => ({ ...(await orig<object>()), httpFetch: (await import("./mailServer")).fakeFetch }));
 vi.mock("../src/services/usage", async (orig) => {
   const real = await orig<typeof import("../src/services/usage")>();
-  return { ...real, incrementUsage: vi.fn(real.incrementUsage) };
+  return { ...real, countSend: vi.fn(real.countSend) };
 });
 
 const { createApp } = await import("../src/app");
@@ -17,12 +17,14 @@ const { ingestInbound } = await import("../src/services/replies");
 const { setSendingSwitch } = await import("../src/services/platform");
 const { writeDueFollowups } = await import("../src/services/followups");
 const { ensureFollowups } = await import("../src/services/sequencer");
-const { incrementUsage } = await import("../src/services/usage");
+const { countSend } = await import("../src/services/usage");
 const { saveResume, deleteResume } = await import("../src/lib/storage");
 const { makePdf } = await import("./pdf");
+const { config } = await import("../src/config");
+Object.assign(config, { GOOGLE_CLIENT_ID: "test-google", GOOGLE_CLIENT_SECRET: "test-google-secret" });
 const app = createApp();
 
-const setup = async (provider: "gmail" | "outlook" = "gmail", o: { plan?: "free" | "pro"; dailyLimit?: number } = {}) => {
+const setup = async (provider: "gmail" | "outlook" = "gmail", o: { plan?: "trial" | "pro"; dailyLimit?: number } = {}) => {
   const user = await newUser(app, o);
   const box = await connect(user, provider, o);
   return { user, ...box, to: await person() };
@@ -118,7 +120,7 @@ describe("every email leaves once", () => {
   it("a failure in the bookkeeping afterwards doesn't bring the email back", async () => {
     const { user, to } = await setup();
     const m = await approved(user, to);
-    vi.mocked(incrementUsage).mockRejectedValueOnce(new Error("database is busy"));
+    vi.mocked(countSend).mockRejectedValueOnce(new Error("database is busy"));
     await go(soon());
     expect((await message(m.id)).status).toBe("sent");
     await go(after(soon(), DAY));
@@ -408,10 +410,10 @@ describe("limits", () => {
   });
 
   it("a second mailbox doesn't double what the plan allows", async () => {
-    const { user, account: a } = await setup("gmail", { plan: "free" });
+    const { user, account: a } = await setup("gmail", { plan: "trial" });
     const b = await connect(user, "gmail");
     const at = workday(12);
-    const max = PLAN_LIMITS.free.dailySends;
+    const max = PLAN_LIMITS.trial.dailySends;
     await db.insert(schema.messages).values(
       Array.from({ length: max - 1 }, (_, i) => ({ userId: user.id, emailAccountId: a.id, toEmail: `x${i}@full.dev`, kind: "cold" as const, subject: "s", body: "b", status: "sent" as const, sentAt: after(at, -HOUR), trackingId: `lim${i}-${Math.random()}` })),
     );

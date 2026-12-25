@@ -47,7 +47,7 @@ export function CapacityCard({ data }: { data: DashboardData }) {
       {c.mailboxes === 0 ? (
         <div className="mt-6 flex flex-1 items-center justify-center rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
           <p>
-            Connect Gmail or Outlook in{" "}
+            Connect your mailbox in{" "}
             <Link href="/settings?tab=mailboxes" className="text-foreground underline-offset-4 hover:underline">
               Settings
             </Link>{" "}

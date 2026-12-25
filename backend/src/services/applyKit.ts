@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { SessionUser } from "../lib/auth";
 import { db, schema } from "db";
 import { notFound } from "../lib/errors";
+import { fileName } from "../lib/fileName";
 import { likeText } from "../lib/sql";
 import { readResume } from "../lib/storage";
 import { atsRef } from "../ingest/jobCheck";
@@ -109,8 +110,7 @@ export async function markApplied(user: { id: string }, jobId: string, applied =
 
 /** The right file for this job: the tailored resume when there's a current one, otherwise the user's own. */
 export async function resumeFileFor(user: SessionUser, jobId?: string | null): Promise<{ file: Buffer; name: string; tailored: boolean } | null> {
-  const plain = user.name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ]+/g, "").trim().replace(/\s+/g, "_");
-  const name = plain ? `${plain}_Resume.pdf` : "Resume.pdf";
+  const name = fileName(`${user.name} Resume`, "Resume");
   const tailored = jobId ? await tailoredFor(user, jobId) : null;
   if (jobId && tailored && !tailored.stale) return { file: await tailoredPdf(user, jobId), name, tailored: true };
   const file = await readResume(user.id);

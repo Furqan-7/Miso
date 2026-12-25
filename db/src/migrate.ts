@@ -30,7 +30,8 @@ export async function runMigrations(pool: pg.Pool = defaultPool, folder?: string
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+// Only as `pnpm db:migrate`, not when it's packed into another program
+if (/migrate\.ts$/.test(process.argv[1] ?? "") && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   runMigrations()
     .then(() => {
       console.log("migrations applied");
