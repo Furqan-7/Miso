@@ -37,8 +37,8 @@ the same UI can be rebuilt in another project.
 - **Two-tone headings.** Every heading is two short lines: the first white, the second grey
   (`#a9a9a9`). A grey lead paragraph (`#bcbcbc`) follows.
 - **One object per section, never repeated.** Each section has its own illustration. They are drawn
-  in **dots** (dithered globe, moon, dotted wordmark), **hairlines** (outline shapes, snake line,
-  instruments, brackets) or **engraving lines** (the stamp), always monochrome.
+  in **dots** (dithered globe, dotted wordmark), **hairlines** (snake line, numbered track,
+  instruments) or **engraving lines** (the stamp), always monochrome.
 - **Motion follows the scroll.** Most animation is driven by how far a section has scrolled, not by
   timers. This keeps it calm, reversible and impossible to miss. Every animation has a final state
   for reduced motion.
@@ -90,13 +90,9 @@ export default function MisoLanding() {
       <Nav />
       <main>
         <Hero />
-        <Sources />
-        <Features />
         <div id="product" className="scroll-mt-[80px] pb-[160px] pt-[64px]"><DeepDive /></div>
         <div id="how" className="scroll-mt-[80px] pb-[160px]"><HowItWorks /></div>
-        <div id="follow-ups" className="scroll-mt-[80px] pb-[160px]"><FollowUps /></div>
         <div id="safety" className="scroll-mt-[80px] pb-[160px]"><Safety /></div>
-        <div id="extension" className="scroll-mt-[80px] pb-[160px]"><Extension /></div>
         <div id="pricing" className="scroll-mt-[80px] pb-[160px]"><Pricing /></div>
         <div id="faq" className="scroll-mt-[80px] pb-[160px]"><Faq /></div>
       </main>
@@ -107,7 +103,7 @@ export default function MisoLanding() {
 ```
 
 - `overflow-x-clip` stops objects that bleed past the edge from causing sideways scroll. Unlike
-  `overflow-hidden`, it keeps `position: sticky` working; the follow-ups moon is sticky.
+  `overflow-hidden`, it keeps `position: sticky` working.
 - `antialiased` and `[font-optical-sizing:none]` keep Inter's letterforms the same at every size.
   Large headings would otherwise switch to the display cut.
 - The section wrappers carry three things:
@@ -127,7 +123,7 @@ export default function MisoLanding() {
 | Pit | `#070707` | the receipt printer slot |
 | Hairline | `#191919` | section rules, grid lines, footer rules |
 | Card hairline | `#1d1d1d` `#222` `#232323` | browser frame, product cards |
-| Card | `#141414` | product mock cards, follow-up beats |
+| Card | `#141414` | product mock cards |
 | Raised card | `#151515` / `#1a1a1a` | FAQ card front / back, the reply beat |
 | Control | `#1d1d1d`, hover `#252525`, border `#2b2b2b` | secondary buttons |
 | Track (off) | `#262626` `#2a2a2a` | unlit dots and ticks, dashed routes |
@@ -156,7 +152,7 @@ buttons and figures.
 | FAQ card | `27px/34px` (`23px/30px` on phones) | `-0.035em` | white | the question on a card |
 | Row title | `26px/32px` | `-0.04em` | white | deep-dive `h3` |
 | Step title | `20px` | `-0.035em` | white | how-it-works `h3` |
-| Card title | `17px` | `-0.03em` | white | safety, extension and pricing `h3` |
+| Card title | `17px` | `-0.03em` | white | safety and pricing `h3` |
 | Feature | `15.5px/20px` | `-0.01em` | white | features `h3` |
 | Lead | `14.5px/20px` (hero and closing: `15px/23px`) | `-0.01em` | `#bcbcbc` | under headings |
 | Body | `13px/20px` to `14.5px/22px` | `0` to `-0.01em` | `#a8a8a8` | cards, rows |
@@ -326,14 +322,6 @@ export const STAGE_BG = [
   "radial-gradient(rgba(255,255,255,0.07) 1px, transparent 1px)",
 ].join(",");
 // style={{ backgroundImage: STAGE_BG, backgroundSize: "100% 100%, 8px 8px" }}
-
-// Features panel: light rising from the bottom edge, stronger where the columns meet.
-const PANEL_BG = [
-  ...[0, 25, 50, 75, 100].map(
-    (x) => `radial-gradient(70px 125px at ${x}% 100%, rgba(255,255,255,0.075), rgba(255,255,255,0) 100%)`,
-  ),
-  "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.008) 45%, rgba(255,255,255,0.045) 72%, rgba(255,255,255,0.155) 100%)",
-].join(",");
 ```
 
 Dashed hairline (the how-it-works track): `h-px bg-[repeating-linear-gradient(90deg,#2a2a2a_0_3px,transparent_3px_8px)]`.
@@ -358,15 +346,13 @@ const delay = (n: number) => ({ transitionDelay: on ? `${n * 110}ms` : "0ms" });
 
 There are two hooks, and every animation is built from them.
 
-### `useScrollProgress(ref, { from, to, through })` (`useScroll.ts`)
+### `useScrollProgress(ref, { from, to })` (`useScroll.ts`)
 
 It returns a number from 0 to 1 that tracks how far an element has moved up the viewport. `from` and
 `to` are fractions of the viewport height measured from the top.
 
-- **Default mode:** 0 while the element's top is below `from × viewport height`, rising to 1 when its
-  top reaches `to × viewport height`. Use it for "play as it comes into view".
-- **`through: true`:** runs from the element's top reaching `from` until its bottom reaches `from`.
-  Use it for tall lists, where progress should last the whole scroll.
+- It's 0 while the element's top is below `from × viewport height`, rising to 1 when its top reaches
+  `to × viewport height`: "play as it comes into view".
 - Scroll and resize events are passive and throttled to one animation frame.
 - With reduced motion it returns 1, so everything shows in its final state.
 
@@ -374,7 +360,7 @@ It returns a number from 0 to 1 that tracks how far an element has moved up the 
 "use client";
 import { type RefObject, useEffect, useState } from "react";
 
-export function useScrollProgress(ref: RefObject<Element | null>, { from = 0.85, to = 0.4, through = false } = {}) {
+export function useScrollProgress(ref: RefObject<Element | null>, { from = 0.85, to = 0.4 } = {}) {
   const [p, setP] = useState(0);
   useEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -386,7 +372,7 @@ export function useScrollProgress(ref: RefObject<Element | null>, { from = 0.85,
       if (still) return setP(1);
       const r = el.getBoundingClientRect();
       const vh = window.innerHeight;
-      const raw = through ? (vh * from - r.top) / Math.max(1, r.height) : (vh * from - r.top) / (vh * (from - to));
+      const raw = (vh * from - r.top) / (vh * (from - to));
       setP(Math.min(1, Math.max(0, raw)));
     };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
@@ -398,7 +384,7 @@ export function useScrollProgress(ref: RefObject<Element | null>, { from = 0.85,
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, [ref, from, to, through]);
+  }, [ref, from, to]);
   return p;
 }
 ```
@@ -408,9 +394,8 @@ Patterns used with it:
 | Pattern | Code | Where |
 | --- | --- | --- |
 | Draw a line | `` style={{ width: `${p * 100}%` }} `` | how-it-works track |
-| Light items in order | `const on = p >= i / n \|\| p === 1` | steps, follow-up beats |
+| Light items in order | `const on = p >= i / n \|\| p === 1` | the three steps |
 | Stagger columns | `p={(p - i * 0.12) / 0.64}` | pricing receipts |
-| Use part of the range | `const beam = Math.min(1, p / 0.5)` | extension scan beam |
 | Trigger once past a point | `const stamped = p > 0.7` | the postmark |
 | Ease the value | `const e = 1 - Math.pow(1 - p, 2)` | receipt print-out |
 | Count up | `{Math.round(score * p)}` | health dial |
@@ -439,7 +424,7 @@ return <canvas ref={ref} aria-hidden className="size-[400px]" />;
 
 ### Dithering (the dot look)
 
-The globe and the moon use **ordered dithering**. A brightness value `b` (0–1) is computed per grid
+The globe uses **ordered dithering**. A brightness value `b` (0–1) is computed per grid
 cell, and the dot is drawn only if `b` beats that cell's 4×4 Bayer threshold. This gives a clean
 halftone with no randomness and no flicker:
 
@@ -454,7 +439,7 @@ for (let j = 0, y = pitch / 2; y < h; j++, y += pitch)
   }
 ```
 
-Texture comes from cheap value noise (`hash` → `noise` → `fbm`). Both files contain small copies.
+Texture comes from cheap value noise (`hash` → `noise` → `fbm`). It's in the globe's own file.
 
 ### Rules followed everywhere
 
@@ -464,7 +449,7 @@ Texture comes from cheap value noise (`hash` → `noise` → `fbm`). Both files 
 4. No `setState` directly in an effect body (React 19 hooks lint). State is set inside rAF, observer
    or event callbacks.
 5. Numbers computed for SVG attributes are rounded to 2 decimals, so server and browser HTML match.
-6. Nothing animates on a timer unless it's ambient. The globe spin, moon drift and pulse line are
+6. Nothing animates on a timer unless it's ambient. The globe spin and pulse line are
    ambient; everything else follows the scroll or a click.
 
 ## 7. Objects (the illustrations)
@@ -472,15 +457,11 @@ Texture comes from cheap value noise (`hash` → `noise` → `fbm`). Both files 
 | Object | File | Drawn with | Props | Motion |
 | --- | --- | --- | --- | --- |
 | Dithered globe | `DitherGlobe.tsx` | canvas, square dots, Bayer dither | `className` | slow spin (0.025 rad/s, 20 fps), pauses off screen |
-| Outline shapes | `Features.tsx` | SVG, 1px `#d4d4d4` non-scaling strokes | – | static |
 | Snake line | `deepdive/DeepDive.tsx` | SVG path measured through the panels | – | draws to the reader's eye line (62% of the viewport) |
 | Numbered track | `setup/HowItWorks.tsx` | dashed hairline, solid hairline, glowing tip | – | width follows scroll |
-| Dithered moon | `objects/DitherMoon.tsx` | canvas, Bayer dither | `phase` 0 (new) → 1 (full) | phase follows scroll, craters drift |
 | Warm-up ramp | `objects/Instruments.tsx` → `RampBars` | SVG dot columns | `p` | columns light day by day |
 | Pulse line | `objects/Instruments.tsx` → `PulseLine` | canvas | – | ambient drift, one spike per send |
 | Health dial | `objects/Instruments.tsx` → `HealthDial` | SVG ticks on a 270° arc | `p`, `score` | ticks and number count up |
-| Scan beam and brackets | `extension/Extension.tsx` | gradient band, corner brackets | – | beam sweeps, brackets lock on |
-| Browser frame and popup | `extension/shared.tsx` | HTML | `url`, `lit` / `step` | popup rows reveal one by one |
 | Receipt | `objects/Receipt.tsx` | HTML, zigzag CSS mask, SVG barcode | `title`, `rows`, `total`, `light`, `p` | prints out of a slot |
 | Card deck | `faq/Faq.tsx` | HTML cards, 3D flip | – | fans out on scroll; flip and throw on click |
 | Postage stamp | `objects/Stamp.tsx` → `Stamp` | SVG engraving lines, perforation mask | `className` | settles in on scroll |
@@ -530,23 +511,19 @@ text can change without touching layout.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Nav | – | `Nav.tsx` | wordmark (+ mark) | – |
 | 2 | Hero | – | `Hero.tsx`, `DitherGlobe.tsx` | dithered globe | ambient spin |
-| 3 | Sources row | – | `Sources.tsx` | four source logos | – |
-| 4 | Features | – | `Features.tsx` | circle, square, triangle, hexagon outlines | – |
-| 5 | Deep dive | `#product` | `deepdive/DeepDive.tsx`, `deepdive/Mockups.tsx` | snake line + product mocks | scroll (eye line) |
-| 6 | How it works | `#how` | `setup/HowItWorks.tsx`, `setup/shared.tsx` | numbered track | scroll |
-| 7 | Follow-ups | `#follow-ups` | `followups/FollowUps.tsx`, `followups/shared.tsx`, `objects/DitherMoon.tsx` | dithered moon | scroll (`through`) |
-| 8 | Inbox safety | `#safety` | `safety/Safety.tsx`, `safety/shared.tsx`, `objects/Instruments.tsx` | three instruments | scroll + ambient |
-| 9 | Chrome extension | `#extension` | `extension/Extension.tsx`, `extension/shared.tsx` | scan beam, brackets, popup | scroll |
-| 10 | Pricing | `#pricing` | `pricing/Pricing.tsx`, `pricing/shared.tsx`, `objects/Receipt.tsx` | receipts | scroll |
-| 11 | FAQ | `#faq` | `faq/Faq.tsx`, `faq/shared.tsx` | card deck | scroll + click |
-| 12 | Closing + footer | – | `cta/Closing.tsx`, `cta/shared.tsx`, `objects/Stamp.tsx`, `objects/Wordmark.tsx` | stamp, postmark, dotted wordmark | scroll + pointer |
+| 3 | Deep dive | `#product` | `deepdive/DeepDive.tsx`, `deepdive/Mockups.tsx` | snake line + product mocks | scroll (eye line) |
+| 4 | How it works | `#how` | `setup/HowItWorks.tsx`, `setup/shared.tsx` | numbered track | scroll |
+| 5 | Inbox safety | `#safety` | `safety/Safety.tsx`, `safety/shared.tsx`, `objects/Instruments.tsx` | three instruments | scroll + ambient |
+| 6 | Pricing | `#pricing` | `pricing/Pricing.tsx`, `pricing/shared.tsx`, `objects/Receipt.tsx` | receipts | scroll |
+| 7 | FAQ | `#faq` | `faq/Faq.tsx`, `faq/shared.tsx` | card deck | scroll + click |
+| 8 | Closing + footer | – | `cta/Closing.tsx`, `cta/shared.tsx`, `objects/Stamp.tsx`, `objects/Wordmark.tsx` | stamp, postmark, dotted wordmark | scroll + pointer |
 
 ### 1. Nav
 
 - Bar: `relative z-20` header containing a `h-[62px]` row in the container. It sits over the hero and
   does not stick.
 - Left: the mark (26px), then the wordmark (22px, weight 450, `-0.03em`), 9px apart.
-- Centre: five anchor links, `gap-[26px]`, absolutely placed at `left-[calc(50%-286px)]`, shown from
+- Centre: four anchor links, `gap-[26px]`, absolutely placed at `left-[calc(50%-243px)]`, shown from
   `lg`.
 - Right: the text links "Pricing" and "Download", GitHub's mark, then the secondary **Sign in** and the silver **Sign up**.
   While there's no online version to sign up for (`open` is false), the last two make room for a silver **Get Miso**.
@@ -559,30 +536,17 @@ text can change without touching layout.
   (`Ways.tsx`), `mt-[31px]`: a white card for the laptop and a dark one for online, 54px high, each with a title and its price. The dark one says "coming soon" while `open` is false.
 - The globe is pulled up under the cards with a negative margin, so they sit on the rim.
 
-### 3. Sources row
+### 3. Deep dive (`#product`)
 
-- A centred one-liner: a white phrase followed by a grey phrase.
-- Below it, a `grid-cols-2 md:grid-cols-4` row of 162px-tall cells with hairline borders. Each cell
-  holds a small abstract grey icon and a name (14px medium `#a8a8a8`).
-- Small `nudge` translations align the icons optically.
-
-### 4. Features
-
-- Heading at `mt-[189px]`.
-- A 230px panel with `PANEL_BG`. Its four columns each hold a centred outline shape at 87px from the
-  top.
-- Below the panel, four columns each with a title (15.5px) and two lines of body (13px `#a8a8a8`).
-- On mobile the shapes move above each column.
-
-### 5. Deep dive (`#product`)
-
+- Tells what Miso does: jobs, people, emails, replies. Follow-ups are part of the last one, the job sources of the first.
 - Four rows, text and visual alternating sides (`md:grid-cols-2 md:gap-[72px]`, `space-y-[150px]`).
 - Each visual is a `h-[380px]` panel with a `#191919` border, holding a product mock on `STAGE_BG`.
 - The snake line connects the panels. Each row's text reveals (eyebrow, title, body, staggered) when
   the line reaches it, and its mock scales from 0.97 and brightens.
 
-### 6. How it works (`#how`)
+### 4. How it works (`#how`)
 
+- The same three steps as in the app: resume, email, first approval.
 - Three columns on a track. A dashed hairline is drawn over by a solid glowing line as you scroll.
 - Each step has:
   - a 13px ring that fills;
@@ -591,31 +555,12 @@ text can change without touching layout.
   - a title, body and mono time (`≈ 0:40`).
 - Each step reveals as the line arrives.
 
-### 7. Follow-ups (`#follow-ups`)
+### 5. Inbox safety (`#safety`)
 
-- Left: the email thread as cards. Each card has a mono day, a title and a status pill.
-- Card states:
-  - sent: `#141414`;
-  - reply: indented `ml-12`, `#1a1a1a`, brighter border;
-  - cancelled: dashed border, struck-through title.
-- Right, sticky at `top-[18vh]`: a 400px dithered moon that waxes from new to full across the thread,
-  with a mono caption of the current beat.
-
-### 8. Inbox safety (`#safety`)
-
-- A three-cell hairline grid of instruments (warm-up ramp, pulse line, health dial), each above a
+- A three-cell hairline grid of instruments (slow start, spacing, health), each above a
   caption, title and body.
-- Under it, a second three-cell row with check circles for the other safeguards.
 
-### 9. Chrome extension (`#extension`)
-
-- A browser frame (traffic lights, URL pill, toolbar mark) around a mock careers page.
-- A scan band sweeps down. Corner brackets lock onto the title, company and description, with mono
-  labels to the right.
-- The popup then drops in at the top right and reveals its rows one by one.
-- Below, a hairline row of four cells (two by two on tablets) explains each kind of page.
-
-### 10. Pricing (`#pricing`)
+### 6. Pricing (`#pricing`)
 
 - Three columns: on your laptop, online, for a college. Each has a header (name + price), a receipt, a blurb and a
   button. The free one prints on white paper and gets the primary button.
@@ -624,9 +569,9 @@ text can change without touching layout.
 - What can't be bought yet says "Coming soon" in place of its button (`tiers(online)`).
 - The receipts print one after another as you scroll.
 
-### 11. FAQ (`#faq`)
+### 7. FAQ (`#faq`)
 
-- A centred heading.
+- A centred heading. What has no section of its own, like the Chrome extension, is a question here.
 - A fanned deck of 300px cards (`max-w-[580px]`):
   - the top card flips on click to show the answer;
   - Next throws the top card off to the left;
@@ -636,7 +581,7 @@ text can change without touching layout.
 - The deck is `aria-hidden`; a visually hidden `<dl>` holds every question and answer for screen
   readers.
 
-### 12. Closing + footer
+### 8. Closing + footer
 
 - Two columns: the closing copy (44/52px heading, lead, the two ways as in the hero) and the stamp.
 - The stamp tilts in as you scroll. Past 70% progress, the postmark lands with a quick scale-down.
@@ -658,7 +603,6 @@ text can change without touching layout.
 - **Where it appears:**
   - the nav, at 26px before the wordmark, 9px apart;
   - the footer, at the same size;
-  - the extension mock's toolbar, at 20px;
   - the app logo (`components/Logo.tsx`);
   - the favicon (`app/icon.svg`, the small version);
   - the Chrome extension icons (`extension/icon-*.png`).
@@ -713,8 +657,7 @@ text can change without touching layout.
    - `Receipt` prints "MISO" at the top;
    - `Stamp` prints "MISO", "1 EMAIL" and "FIRST CLASS · YOUR OWN INBOX";
    - `Postmark` prints "SENT FROM YOUR OWN INBOX", "10:00" and "THEIR TIME";
-   - `Wordmark` takes the word as a prop;
-   - the extension's toolbar mark shows "m".
+   - `Wordmark` takes the word as a prop.
 6. Point the buttons at your routes. They link to `/download`, `/auth/signup`, `/auth/signin` and the repository
    (`app/lib/project.ts`).
 7. Drop sections you don't need. Each section is independent; remove its wrapper and anchor, and its
@@ -731,8 +674,6 @@ components/site/
 ├── Hero.tsx                  hero copy
 ├── Ways.tsx                  on your laptop, or online: the two main buttons
 ├── DitherGlobe.tsx           the hero's dithered planet (canvas)
-├── Sources.tsx               job-source logo row
-├── Features.tsx              four features with outline shapes
 ├── useScroll.ts              useScrollProgress
 ├── brand/
 │   ├── Mark.tsx              the logo mark
@@ -740,7 +681,6 @@ components/site/
 │   └── SystemIcon.tsx        Windows, Mac and Linux, for the download page
 ├── objects/
 │   ├── canvas.ts             useCanvasLoop
-│   ├── DitherMoon.tsx        phased dithered moon (canvas)
 │   ├── Instruments.tsx       RampBars, PulseLine, HealthDial
 │   ├── Receipt.tsx           printing receipt
 │   ├── Stamp.tsx             Stamp + Postmark
@@ -749,9 +689,7 @@ components/site/
 │   ├── DeepDive.tsx          rows + snake line
 │   └── Mockups.tsx           four product mocks, heading, STAGE_BG
 ├── setup/                    how it works (HowItWorks.tsx, shared.tsx)
-├── followups/                follow-ups (FollowUps.tsx, shared.tsx)
 ├── safety/                   inbox safety (Safety.tsx, shared.tsx)
-├── extension/                Chrome extension (Extension.tsx, shared.tsx)
 ├── pricing/                  pricing (Pricing.tsx, shared.tsx)
 ├── faq/                      FAQ deck (Faq.tsx, shared.tsx)
 └── cta/                      closing + footer (Closing.tsx, shared.tsx)

@@ -34,7 +34,7 @@ export function ScoreMock() {
         </div>
       </div>
       <ul className="mt-5 space-y-2.5 border-t border-[#222] pt-4">
-        {["Matches your Next.js and PostgreSQL", "Remote, as you prefer", "12 people, so you'd ship from week one", "Posted 2 days ago, no scam signals"].map((r) => (
+        {["Matches your Next.js and PostgreSQL", "Remote, as you prefer", "12 people, so you'd ship from week one", "Posted 2 days ago, no signs of a scam"].map((r) => (
           <li key={r} className="flex items-center gap-2.5 text-[12.5px] text-[#bdbdbd]">
             <span className="flex size-[18px] items-center justify-center rounded-full border border-[#333] text-[#e8e8e8]">
               <Check />
@@ -50,8 +50,8 @@ export function ScoreMock() {
 export function VerifyMock() {
   const rows = [
     { email: "maya@paynest.io", state: "Confirmed", ok: true },
-    { email: "maya.chen@paynest.io", state: "No mailbox", ok: false },
-    { email: "mchen@paynest.io", state: "No mailbox", ok: false },
+    { email: "maya.chen@paynest.io", state: "Doesn't exist", ok: false },
+    { email: "mchen@paynest.io", state: "Doesn't exist", ok: false },
   ];
   return (
     <div className={`${CARD} w-full max-w-[400px] p-5`}>
@@ -77,7 +77,7 @@ export function VerifyMock() {
         ))}
       </div>
       <p className="mt-3.5 text-[11px] text-[#6b6b6b]">
-        Pattern <span className="font-mono text-[#a8a8a8]">{"{first}"}@paynest.io</span> found in 6 public commits
+        Addresses at Paynest look like <span className="font-mono text-[#a8a8a8]">firstname@paynest.io</span>
       </p>
     </div>
   );
@@ -142,29 +142,29 @@ export const DEEP_DIVE = [
   {
     key: "jobs",
     eyebrow: "Jobs",
-    title: "Scored against you, with reasons.",
-    body: "Roles from ten sources, merged across boards and checked for scams and ghost listings. Each gets a 0–100 score and the reasons behind it.",
+    title: "Jobs that fit you, in one list.",
+    body: "Miso looks at ten sources, like Greenhouse, Lever, Ashby and Y Combinator. Each job gets a score from 0 to 100 and the reasons behind it. Scams and dead postings are marked.",
     Mock: ScoreMock,
   },
   {
     key: "people",
     eyebrow: "People",
-    title: "The right person, checked.",
-    body: "Founders, CTOs and hiring managers. Miso learns each company's email pattern, asks the mail server, and says so when an address can't be confirmed.",
+    title: "The person who's hiring.",
+    body: "Miso finds the founder, CTO or hiring manager and works out their email address. You always see whether it's confirmed or a best guess.",
     Mock: VerifyMock,
   },
   {
-    key: "outreach",
-    eyebrow: "Outreach",
-    title: "Emails that sound like you.",
-    body: "Drafts open with something real about the company and tie it to your closest project. Every claim is traced to your resume or a page you can open.",
+    key: "emails",
+    eyebrow: "Emails",
+    title: "An email that sounds like you.",
+    body: "It opens with something real about the company and your closest project. Every claim comes from your resume or a page you can open. You read it, change it and approve it.",
     Mock: DraftMock,
   },
   {
     key: "replies",
     eyebrow: "Replies",
-    title: "Sorted, with an answer drafted.",
-    body: "Interested, referral, resume request or out of office. Follow-ups stop once someone answers.",
+    title: "Follow-ups that know when to stop.",
+    body: "No answer? Miso follows up on day 3, 7 and 14, around 10 in the morning their time. When somebody replies, it stops and drafts your answer.",
     Mock: RepliesMock,
   },
 ] as const;
@@ -173,11 +173,11 @@ export function DeepDiveHeading({ center = false }: { center?: boolean }) {
   return (
     <div className={center ? "text-center" : ""}>
       <h2 className="text-[34px] font-medium leading-[40px] tracking-[-0.045em]">
-        <span className="block text-white">Built for the slow parts.</span>
+        <span className="block text-white">Miso does the slow parts.</span>
         <span className="block text-[#a9a9a9]">You keep the last word.</span>
       </h2>
       <p className="mt-[24px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc]">
-        Research, writing, timing and follow-up are handled. You approve what goes out, and step in when someone answers.
+        From finding the job to answering the reply. Nothing goes out until you approve it.
       </p>
     </div>
   );

@@ -14,7 +14,7 @@ export function CtaCopy({ open, center = false }: { open: boolean; center?: bool
         <span className="block text-[#a9a9a9]">with one good email.</span>
       </h2>
       <p className={`mt-[22px] max-w-[440px] text-[15px] leading-[23px] tracking-[-0.01em] text-[#bcbcbc] ${center ? "mx-auto" : ""}`}>
-        Upload your resume, connect your inbox, and wake up to jobs that fit you.
+        Upload your resume, connect your email, and pick a job.
       </p>
       <Ways open={open} className={`mt-[30px] ${center ? "justify-center" : ""}`} />
     </div>
@@ -25,11 +25,9 @@ const columns = (open: boolean) => [
   {
     title: "Product",
     links: [
-      ["Features", "#product"],
+      ["What it does", "#product"],
       ["How it works", "#how"],
-      ["Follow-ups", "#follow-ups"],
       ["Inbox safety", "#safety"],
-      ["Chrome extension", "#extension"],
     ],
   },
   {
