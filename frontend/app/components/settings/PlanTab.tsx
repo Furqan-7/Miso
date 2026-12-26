@@ -31,7 +31,7 @@ const included = (p: Offer) => [
   `${p.dailySends} emails a day from ${plural(p.mailboxes, "mailbox", "mailboxes")}`,
   p.aiPer === "ever" ? `${p.aiEmails} emails written by the AI, to see if you like them` : `${p.aiEmails} emails written by the AI each month. Follow-ups, cover letters and tailored resumes count too`,
   `${p.emailVerificationsPerMonth.toLocaleString("en-US")} address checks a month`,
-  p.autopilot ? "Bulk campaigns, A/B tests and autopilot, once you've earned it" : "You approve every email",
+  p.autopilot ? "Emails to many companies at once, subject line tests, and autopilot once you've earned it" : "You approve every email",
   ...(p.whatsappNotifications ? ["Replies on WhatsApp"] : []),
 ];
 

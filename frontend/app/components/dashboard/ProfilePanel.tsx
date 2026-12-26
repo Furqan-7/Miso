@@ -243,7 +243,7 @@ export function RecapDialog({ open, onOpenChange }: { open: boolean; onOpenChang
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="size-4 text-violet" /> Your week, summarized
           </DialogTitle>
-          <DialogDescription>Last 7 days of outreach, and what to change next.</DialogDescription>
+          <DialogDescription>Your last 7 days, and what to change next.</DialogDescription>
         </DialogHeader>
         {week.error && <ErrorNote>{week.error}</ErrorNote>}
         {!week.data && !week.error && <Working>Adding up your week…</Working>}

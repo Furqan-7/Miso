@@ -21,7 +21,7 @@ export default function CampaignsPage() {
     <>
       <PageHeader
         title="Campaigns"
-        subtitle="Bulk outreach with follow-ups, for example “all YC startups hiring frontend interns”."
+        subtitle="Emails to many companies at once, with follow-ups. For example “all YC startups hiring frontend interns”."
         actions={
           allowed && Boolean(data?.items.length) && (
             <LinkButton href="/campaigns/new">
@@ -86,8 +86,8 @@ export default function CampaignsPage() {
                             {c.name}
                           </a>
                           <p className="truncate text-xs text-muted-foreground">
-                            {c.mode === "autopilot" ? "Autopilot" : "Approval"} · {c.tone} · follow-ups day {c.sequence.slice(1).map((x) => x.dayOffset).join(", ") || "none"}
-                            {c.abTest ? " · A/B" : ""}
+                            {c.mode === "autopilot" ? "Autopilot" : "You approve each email"} · {c.tone} · follow-ups day {c.sequence.slice(1).map((x) => x.dayOffset).join(", ") || "none"}
+                            {c.abTest ? " · two subject lines" : ""}
                           </p>
                         </div>
                       </div>

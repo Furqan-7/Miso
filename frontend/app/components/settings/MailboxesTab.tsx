@@ -135,13 +135,13 @@ function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: 
           </form>
           <div>
             <SwitchField
-              label="Warm up slowly"
+              label="Start slowly"
               description={box.warmupDay ? `Day ${box.warmupDay}: up to ${box.todayLimit} today, a little more each day.` : "Starts with a few emails a day, so your address doesn't look like a spammer's."}
               checked={box.warmupEnabled}
               disabled={busy !== null}
-              onChange={(warmupEnabled) => change("warm", { warmupEnabled }, warmupEnabled ? "Warm-up on" : "Warm-up off")}
+              onChange={(warmupEnabled) => change("warm", { warmupEnabled }, warmupEnabled ? "Starting slowly" : "Slow start is off")}
             />
-            {box.warmupDay && <Progress value={Math.min(100, (box.todayLimit / Math.max(box.dailyLimit, 1)) * 100)} className="mt-2.5 h-1" aria-label="Warm-up progress" />}
+            {box.warmupDay && <Progress value={Math.min(100, (box.todayLimit / Math.max(box.dailyLimit, 1)) * 100)} className="mt-2.5 h-1" aria-label="Slow start progress" />}
           </div>
         </div>
       )}

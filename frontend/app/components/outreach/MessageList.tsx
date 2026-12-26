@@ -19,7 +19,7 @@ const LABEL: Record<Message["status"], string> = {
   scheduled: "Scheduled",
   sending: "Sending",
   sent: "Sent",
-  bounced: "Bounced",
+  bounced: "Came back",
   failed: "Failed",
   cancelled: "Cancelled",
 };

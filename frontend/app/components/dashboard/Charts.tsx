@@ -30,7 +30,7 @@ export function CapacityCard({ data }: { data: DashboardData }) {
     <div className="flex flex-col rounded-xl border bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-[13px] font-semibold text-foreground">Sending capacity</h3>
+          <h3 className="text-[13px] font-semibold text-foreground">Emails you can send</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {c.free === 0 && c.resetsInHours ? `Full. Room for another in ${c.resetsInHours}h` : "Counts the last 24 hours"} · {plural(c.mailboxes, "mailbox", "mailboxes")}
           </p>
@@ -104,13 +104,13 @@ export function CapacityCard({ data }: { data: DashboardData }) {
   );
 }
 
-// ------------------------------------------------------------------ reply rate by audience
+// ------------------------------------------------------------------ who replies
 type Dim = "companySize" | "contactRole" | "tone" | "step";
 const DIMS: { id: Dim; label: string }[] = [
   { id: "companySize", label: "Company size" },
   { id: "contactRole", label: "Who you emailed" },
   { id: "tone", label: "Tone" },
-  { id: "step", label: "Sequence step" },
+  { id: "step", label: "Follow-ups" },
 ];
 const LABEL: Record<string, string> = { startup: "Startups", scaleup: "Scale-ups", mnc: "MNCs", unknown: "Unknown", founder: "Founders", cto: "CTOs", hiring_manager: "Hiring mgrs", recruiter: "Recruiters", engineer: "Engineers", other: "Other", casual: "Casual", formal: "Formal", initial: "First email" };
 /** Fixed entity → slot so a bar keeps its colour across filters (never assigned by rank). */
@@ -133,8 +133,8 @@ export function PerformanceCard({ data }: { data: DashboardData }) {
     <div className="flex flex-col rounded-xl border bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-[13px] font-semibold text-foreground">Reply rate by audience</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">Replies ÷ delivered emails · last 90 days</p>
+          <h3 className="text-[13px] font-semibold text-foreground">Who replies to you</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">Share of your emails that got an answer · last 90 days</p>
         </div>
         <Select value={dim} onValueChange={(v) => setDim(v as Dim)}>
           <SelectTrigger size="sm" aria-label="Group by" className="w-[150px]">
@@ -187,7 +187,7 @@ export function PerformanceCard({ data }: { data: DashboardData }) {
                     </div>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {label(r.key)}: {r.replies} replies from {r.sent} emails ({pct(r.replyRate)}), {r.positive} positive
+                    {label(r.key)}: {r.replies} replies from {r.sent} emails ({pct(r.replyRate)}), {r.positive} good
                   </TooltipContent>
                 </Tooltip>
               ))}

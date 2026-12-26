@@ -103,7 +103,7 @@ function DashboardInner() {
               </span>
             )}
             {active.length > 0 && (
-              <div className="hidden -space-x-1.5 sm:flex" aria-label="Companies in your pipeline">
+              <div className="hidden -space-x-1.5 sm:flex" aria-label="Companies you're in touch with">
                 {active.map((c) => (
                   <span key={c} title={c} className="flex size-6 items-center justify-center rounded-full border-2 border-background bg-muted text-[9px] font-semibold text-secondary-foreground">
                     {initials(c)}

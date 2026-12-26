@@ -306,7 +306,7 @@ describe("bounces", () => {
     await dispatchDue(new Date(Date.now() + 6 * MINUTE), NO_GAP);
     for (const p of people.slice(0, 3)) mail.bounce(email, mail.sentTo(p.email!)[0]);
     await syncMailbox(await account(a.id));
-    expect(await account(a.id)).toMatchObject({ status: "paused", pauseReason: expect.stringMatching(/3 of your last 4 emails bounced/) });
+    expect(await account(a.id)).toMatchObject({ status: "paused", pauseReason: expect.stringMatching(/3 of your last 4 emails came back/) });
     expect((await notices(user)).some((n) => n.type === "mailbox" && /paused/.test(n.title))).toBe(true);
     // The user can still approve emails. They wait, and the app says why
     const draft = await user.agent.post("/api/outreach/drafts").send({ contactId: people[4].id });

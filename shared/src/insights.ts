@@ -99,18 +99,18 @@ export function computeInsights(records: OutreachRecord[], minSample = 8): Insig
   const repliesFromFollowups = followups.filter((r) => r.replied).length;
   const totalReplies = records.filter((r) => r.replied).length;
   if (totalReplies >= 3 && repliesFromFollowups / totalReplies >= 0.3) {
-    out.push({ kind: "suggestion", text: `${pct(repliesFromFollowups / totalReplies)} of your replies came from follow-ups. Keep sequences on.`, confidence: conf(totalReplies * 5) });
+    out.push({ kind: "suggestion", text: `${pct(repliesFromFollowups / totalReplies)} of your replies came from follow-ups. Keep following up.`, confidence: conf(totalReplies * 5) });
   }
 
   const sent = records.length;
   const bounced = records.filter((r) => r.bounced).length;
   if (sent >= 20 && bounced / sent > 0.05) {
-    out.push({ kind: "warning", text: `Bounce rate is ${pct(bounced / sent)}. Verify addresses before sending to protect your inbox.`, confidence: "high" });
+    out.push({ kind: "warning", text: `${pct(bounced / sent)} of your emails came back. Check addresses before sending, to protect your inbox.`, confidence: "high" });
   }
   const known = records.filter((r) => r.opened !== null);
   const opens = known.filter((r) => r.opened).length;
   if (known.length >= 30 && opens / known.length < 0.2) {
-    out.push({ kind: "warning", text: `Only ${pct(opens / known.length)} of emails are opened. Check deliverability (SPF/DKIM/DMARC) and try shorter, more specific subjects.`, confidence: "medium" });
+    out.push({ kind: "warning", text: `Only ${pct(opens / known.length)} of your emails are opened. They may land in spam: look at Email health, and try shorter, more specific subjects.`, confidence: "medium" });
   }
 
   // Best hour

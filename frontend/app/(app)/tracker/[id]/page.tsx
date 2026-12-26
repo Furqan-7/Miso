@@ -146,7 +146,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
                   {job.title}
                 </Link>
               ) : (
-                (app.roleTitle ?? "General outreach")
+                (app.roleTitle ?? "No specific job")
               )}
               {contact ? ` · ${contact.name}${contact.title ? `, ${contact.title}` : ""}` : ""} · added {timeAgo(app.createdAt)}
             </p>

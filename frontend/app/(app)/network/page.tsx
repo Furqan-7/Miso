@@ -122,7 +122,7 @@ export default function NetworkPage() {
             <Empty
               icon={<Handshake className="size-4" />}
               title={data.total ? "No match yet" : "Start with your LinkedIn connections"}
-              body={data.total ? `None of the ${data.total.toLocaleString("en-US")} people on your list work at a company with a matching job right now. We check again whenever new jobs come in.` : "It takes two minutes, and one friendly introduction does more than ten cold emails."}
+              body={data.total ? `None of the ${data.total.toLocaleString("en-US")} people on your list work at a company with a matching job right now. We check again whenever new jobs come in.` : "It takes two minutes, and one friendly introduction does more than ten emails to strangers."}
             />
           )}
         </Card>

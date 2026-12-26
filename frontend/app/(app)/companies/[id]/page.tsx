@@ -205,7 +205,7 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
             {company.researchedAt && <p className="mt-4 text-[11px] text-subtle-foreground">Updated {timeAgo(company.researchedAt)}</p>}
             {data.replyScore && (
               <div className="mt-4 border-t pt-3">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">Do they answer cold emails?</p>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">Do they answer emails?</p>
                 <p className="mt-1 text-xs leading-relaxed text-secondary-foreground">{data.replyScore.text}</p>
               </div>
             )}

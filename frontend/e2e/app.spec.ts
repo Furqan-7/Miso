@@ -170,13 +170,13 @@ test("the menu: five pages, and the rest under More", async ({ page }) => {
   await loginDemo(page);
   const menu = page.getByRole("complementary", { name: "Workspace" });
   for (const name of ["Home", "Jobs", "Emails", "Inbox", "Tracker"]) await expect(menu.getByRole("link", { name: new RegExp(`^${name}`) })).toBeVisible();
-  await expect(menu.getByRole("link", { name: "Analytics" })).toBeHidden();
+  await expect(menu.getByRole("link", { name: "Results" })).toBeHidden();
   await menu.getByRole("button", { name: "More" }).click();
-  await menu.getByRole("link", { name: "Analytics" }).click();
-  await expect(page.getByRole("heading", { name: "Analytics", exact: true })).toBeVisible();
+  await menu.getByRole("link", { name: "Results" }).click();
+  await expect(page.getByRole("heading", { name: "Results", exact: true })).toBeVisible();
   // Straight to a page that's under More: it's open there
   await page.goto("/deliverability");
-  await expect(menu.getByRole("link", { name: "Deliverability" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Email health" })).toBeVisible();
 });
 
 test("signing in brings you back to the page you wanted, and never to another site", async ({ page, baseURL }) => {
@@ -254,8 +254,8 @@ test("an email from a job: drafted, checked, sent, and taken back", async ({ pag
 test("one job, start to finish: real or ghost, tailored resume, applied, then the email that says so", async ({ page }) => {
   await newUser(page);
   await openJob(page, "Frontend Engineering Intern");
-  await expect(page.getByText(/Looks real|Can't tell|May be a ghost job/).first()).toBeVisible();
-  await expect(page.getByText("Do they answer cold emails?")).toBeVisible();
+  await expect(page.getByText(/Looks real|Can't tell|May not be real/).first()).toBeVisible();
+  await expect(page.getByText("Do they answer emails?")).toBeVisible();
 
   await page.getByRole("button", { name: "Tailor it to this job" }).click();
   const resume = page.getByRole("dialog");
@@ -342,8 +342,8 @@ test("company research card, tracker, inbox, analytics, deliverability, settings
     ["/campaigns", "Campaigns", "19-campaigns"],
     ["/campaigns/new", "New campaign", "20-campaign-new"],
     ["/network", "People you know", "21-network"],
-    ["/analytics", "Analytics", "22-analytics"],
-    ["/deliverability", "Deliverability", "23-deliverability"],
+    ["/analytics", "Results", "22-analytics"],
+    ["/deliverability", "Email health", "23-deliverability"],
     ["/settings", "Settings", "24-settings"],
   ] as const) {
     await page.goto(path);
@@ -496,19 +496,19 @@ test("tracker: a card can be dragged, and Interview builds the prep pack", async
   await shot(page, "27-prep-pack");
 });
 
-test("trial: campaign builder explains bulk campaigns need Pro", async ({ page }) => {
+test("trial: campaign builder explains that campaigns need Pro", async ({ page }) => {
   await loginDemo(page);
   await page.goto("/campaigns/new");
-  await expect(page.getByText(/Bulk campaigns come with Pro/)).toBeVisible();
+  await expect(page.getByText(/Campaigns come with Pro/)).toBeVisible();
   await expect(page.getByRole("radio", { name: "Autopilot" })).toBeDisabled();
 });
 
-test("deliverability: run SPF/DKIM/DMARC checks", async ({ page }) => {
+test("email health: is the address set up right?", async ({ page }) => {
   await loginDemo(page);
   await page.goto("/deliverability");
   await page.getByRole("button", { name: "Run checks" }).click();
-  await expect(page.getByText("DNS records checked")).toBeVisible();
-  await expect(page.getByText("Inbox health")).toBeVisible();
+  await expect(page.getByText("Checked", { exact: true })).toBeVisible();
+  await expect(page.getByText("Health score")).toBeVisible();
   await shot(page, "28-deliverability-checked");
 });
 

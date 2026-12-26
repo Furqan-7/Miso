@@ -118,7 +118,7 @@ export function PeopleYouKnow({ company, jobId, connections, intros, classmates 
 
   return (
     <Card className="overflow-hidden">
-      <CardHeader title="People you know here" subtitle="One friendly introduction does more than ten cold emails. Only you see this list." />
+      <CardHeader title="People you know here" subtitle="One friendly introduction does more than ten emails to strangers. Only you see this list." />
       <ul className="divide-y">
         {intros.map((i) => (
           <IntroItem key={`${i.id}-${i.status}`} intro={i} company={company.name} onChanged={onChanged} />

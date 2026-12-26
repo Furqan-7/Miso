@@ -19,7 +19,7 @@ const COPY = {
   signin: {
     title: "Welcome back.",
     sub: "Your threads are waiting.",
-    lead: "Sign in to see new replies, drafts to approve and your pipeline.",
+    lead: "Sign in to see new replies, emails to approve and your applications.",
     submit: "Sign in",
     other: { label: "Sign up", href: "/auth/signup" },
   },

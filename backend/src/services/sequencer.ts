@@ -55,7 +55,7 @@ const STATE: Record<Message["status"], string> = {
   scheduled: "already queued. Undo it first",
   sending: "being sent right now",
   sent: "already sent",
-  bounced: "already sent, and it bounced",
+  bounced: "already sent, and it came back",
   failed: "marked as failed",
   cancelled: "cancelled",
 };
@@ -84,7 +84,7 @@ export interface DraftInput {
 export async function draftEmail(user: User, input: DraftInput): Promise<Message> {
   const contact = await visibleContact(user.id, input.contactId);
   if (!contact.email) throw badRequest("This contact has no email address yet. Run the email finder first.");
-  if (contact.emailStatus === "invalid") throw badRequest("This address failed verification, so it would bounce.");
+  if (contact.emailStatus === "invalid") throw badRequest("This address doesn't exist, so the email would come back.");
   if (contact.leftAt) throw badRequest(`${contact.name} doesn't work there anymore. Pick someone else.`);
   const toEmail = contact.email.trim().toLowerCase();
   const off = await suppression(user.id, toEmail);

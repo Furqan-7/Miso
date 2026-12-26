@@ -329,7 +329,7 @@ describe("analytics", () => {
           templateKey: "t", subject: "A", tone: "casual", role: "frontend", companySize: "startup", contactRole: "founder", step: 0,
         })),
       ).map((x) => x.text);
-    expect(sent(false)).toEqual([expect.stringMatching(/^Only 0% of emails are opened/)]);
+    expect(sent(false)).toEqual([expect.stringMatching(/^Only 0% of your emails are opened/)]);
     expect(sent(null)).toEqual([]);
   });
   it("picks A/B winners only with significance", () => {

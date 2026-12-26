@@ -98,10 +98,10 @@ export function Workload({ data }: { data: DashboardData }) {
     <section aria-labelledby="workload-title">
       <div className="mb-2.5 flex items-center justify-between">
         <h2 id="workload-title" className="text-[14px] font-semibold text-foreground">
-          Pipeline
+          Your applications
         </h2>
         <Link href="/tracker" className="text-xs text-muted-foreground hover:text-foreground">
-          {data.activeApplications} open {data.activeApplications === 1 ? "application" : "applications"}
+          {data.activeApplications} open
         </Link>
       </div>
       <div className="grid grid-cols-2 divide-border overflow-hidden rounded-xl border bg-card sm:grid-cols-3 sm:divide-x lg:grid-cols-5">

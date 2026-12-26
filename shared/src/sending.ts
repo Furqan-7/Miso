@@ -68,15 +68,15 @@ export function inboxHealthScore(s: {
     if (impact !== 0) factors.push({ label, impact });
     score += impact;
   };
-  if (s.spfOk === false) add("SPF record missing or incomplete", -15);
-  if (s.dkimOk === false) add("No DKIM signature found", -15);
-  if (s.dmarcOk === false) add("No DMARC policy", -10);
+  if (s.spfOk === false) add("Sender list missing or incomplete (SPF)", -15);
+  if (s.dkimOk === false) add("Emails aren't signed (DKIM)", -15);
+  if (s.dmarcOk === false) add("No rule against fakes (DMARC)", -10);
   if (s.sent >= 10) {
     const bounceRate = s.bounced / s.sent;
-    if (bounceRate > 0.08) add(`High bounce rate (${(bounceRate * 100).toFixed(1)}%)`, -30);
-    else if (bounceRate > 0.03) add(`Elevated bounce rate (${(bounceRate * 100).toFixed(1)}%)`, -12);
+    if (bounceRate > 0.08) add(`Many emails came back (${(bounceRate * 100).toFixed(1)}%)`, -30);
+    else if (bounceRate > 0.03) add(`Some emails came back (${(bounceRate * 100).toFixed(1)}%)`, -12);
     const replyRate = s.replies / s.sent;
-    if (replyRate >= 0.1) add(`Healthy reply rate (${(replyRate * 100).toFixed(0)}%)`, +5);
+    if (replyRate >= 0.1) add(`People answer you (${(replyRate * 100).toFixed(0)}%)`, +5);
     else if (replyRate < 0.01 && s.sent > 50) add("Almost no replies. Your emails may be landing in spam", -10);
   }
   if (s.spamReports) add(s.spamReports === 1 ? "1 angry reply" : `${s.spamReports} angry replies`, -20 * Math.min(3, s.spamReports));

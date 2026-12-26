@@ -17,9 +17,9 @@ const PAGES: { href: string; label: string; also?: string; icon: LucideIcon }[] 
   { href: "/campaigns", label: "Campaigns", icon: Zap },
   { href: "/inbox", label: "Inbox", icon: Inbox },
   { href: "/tracker", label: "Tracker", icon: SquareKanban },
-  { href: "/network", label: "Connections", icon: Users },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/deliverability", label: "Deliverability", icon: ShieldCheck },
+  { href: "/network", label: "People you know", also: "connections introductions", icon: Users },
+  { href: "/analytics", label: "Results", also: "analytics", icon: BarChart3 },
+  { href: "/deliverability", label: "Email health", also: "deliverability spam", icon: ShieldCheck },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

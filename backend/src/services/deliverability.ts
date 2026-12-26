@@ -88,7 +88,7 @@ function guidesFor(c: Omit<DnsCheck, "guides" | "score">): DnsCheck["guides"] {
   const google = c.mx.provider === "google";
   if (!c.spf.ok) {
     g.push({
-      title: "Fix SPF",
+      title: "Say who may send as you (SPF)",
       steps: [
         "Open your domain's DNS settings (Cloudflare, GoDaddy, Namecheap…).",
         `Add or edit ONE TXT record at the root (@): v=spf1 ${google ? "include:_spf.google.com" : c.mx.provider === "microsoft" ? "include:spf.protection.outlook.com" : "include:<your-provider>"} ~all`,
@@ -98,7 +98,7 @@ function guidesFor(c: Omit<DnsCheck, "guides" | "score">): DnsCheck["guides"] {
   }
   if (!c.dkim.ok) {
     g.push({
-      title: "Turn on DKIM",
+      title: "Sign your emails (DKIM)",
       steps: google
         ? ["Google Admin → Apps → Google Workspace → Gmail → Authenticate email.", "Generate a 2048-bit key with selector 'google'.", "Add the TXT record google._domainkey to DNS, then click Start authentication."]
         : c.mx.provider === "microsoft"
@@ -108,7 +108,7 @@ function guidesFor(c: Omit<DnsCheck, "guides" | "score">): DnsCheck["guides"] {
   }
   if (!c.dmarc.ok || c.dmarc.policy === "none") {
     g.push({
-      title: c.dmarc.ok ? "Tighten DMARC" : "Add DMARC",
+      title: c.dmarc.ok ? "Be stricter with fakes (DMARC)" : "Add a rule against fakes (DMARC)",
       steps: [
         `Add a TXT record at _dmarc.${c.domain}: v=DMARC1; p=${c.dmarc.ok ? "quarantine" : "none"}; rua=mailto:dmarc@${c.domain}; adkim=s; aspf=s`,
         "Start with p=none for a week, then move to p=quarantine once SPF and DKIM both pass.",

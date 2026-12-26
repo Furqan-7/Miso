@@ -96,9 +96,9 @@ const MAIN = [
 ];
 const MORE = [
   { href: "/campaigns", label: "Campaigns", icon: Zap },
-  { href: "/network", label: "Connections", icon: Users },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/deliverability", label: "Deliverability", icon: ShieldCheck },
+  { href: "/network", label: "People you know", icon: Users },
+  { href: "/analytics", label: "Results", icon: BarChart3 },
+  { href: "/deliverability", label: "Email health", icon: ShieldCheck },
 ];
 const ORG = { href: "/org", label: "Placement cell", icon: GraduationCap };
 
@@ -110,9 +110,9 @@ const SECTION_TITLES: Record<string, string> = {
   campaigns: "Campaigns",
   inbox: "Inbox",
   tracker: "Tracker",
-  network: "Connections",
-  analytics: "Analytics",
-  deliverability: "Deliverability",
+  network: "People you know",
+  analytics: "Results",
+  deliverability: "Email health",
   settings: "Settings",
   org: "Placement cell",
   admin: "Server",
@@ -400,7 +400,7 @@ function TopBar({ session, started, onMenu, onSearch }: { session: Session; star
     const esc = (v: string) => `"${(v ?? "").replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
     const csv = ["Company,Role,Contact,Stage,Source,Updated,Link", ...rows.map((r) => [r.company.name, r.job?.title ?? "", r.contact?.name ?? "", r.stage, r.source, r.updatedAt, r.job?.url ?? ""].map(esc).join(","))].join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `miso-pipeline-${new Date().toISOString().slice(0, 10)}.csv` });
+    const a = Object.assign(document.createElement("a"), { href: url, download: `miso-applications-${new Date().toISOString().slice(0, 10)}.csv` });
     a.click();
     URL.revokeObjectURL(url);
     toast(`Exported ${rows.length} applications`);

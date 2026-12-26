@@ -17,7 +17,7 @@ export async function suppression(userId: string, email: string, q: Conn = db): 
     unsubscribe: `${email} asked not to be emailed.`,
     complaint: `${email} complained about an email, so we don't write to them again.`,
     manual: `${email} is on your do-not-contact list.`,
-    bounce: `${email} bounced before, so another email would too.`,
+    bounce: `An email to ${email} came back before, so another one would too.`,
   }[reason];
   return { reason, message };
 }

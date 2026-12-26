@@ -138,7 +138,7 @@ const SECTIONS: LegalSection[] = [
             your mailbox and don’t store it again.
           </li>
           <li>
-            <strong>Test delivery,</strong> when you run an inbox placement test: we look for the test email by its subject to see whether it reached your inbox or
+            <strong>Test delivery,</strong> when you send yourself a test email: we look for the test email by its subject to see whether it reached your inbox or
             spam.
           </li>
         </ul>

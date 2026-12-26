@@ -119,7 +119,7 @@ export default function TrackerPage() {
                           <span className="flex size-7 shrink-0 items-center justify-center rounded-md border bg-muted text-[10px] font-semibold text-secondary-foreground">{initials(a.company.name)}</span>
                           <Link href={`/tracker/${a.id}`} className="min-w-0 flex-1" draggable={false}>
                             <p className="truncate text-[13px] font-medium text-foreground">{a.company.name}</p>
-                            <p className="truncate text-xs text-muted-foreground">{a.job?.title ?? a.roleTitle ?? "General outreach"}</p>
+                            <p className="truncate text-xs text-muted-foreground">{a.job?.title ?? a.roleTitle ?? "No specific job"}</p>
                           </Link>
                           <DropdownMenu>
                             <DropdownMenuTrigger aria-label={`Actions for ${a.company.name}`} className="rounded-md p-0.5 text-subtle-foreground opacity-70 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100">
