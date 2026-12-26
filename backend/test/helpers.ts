@@ -23,6 +23,8 @@ export function workday(days = 20, hour = 11, tz = "Asia/Kolkata"): Date {
   }
 }
 export const after = (d: Date, ms: number) => new Date(d.getTime() + ms);
+/** The same, counted from another moment. Nothing leaves on a weekend, so "two days later" isn't always a day to send on. */
+export const workdayAfter = (d: Date, days = 1) => workday((d.getTime() - Date.now()) / DAY + days);
 
 /** The test files share one database, so each starts counting somewhere else. */
 let n = (Math.floor(Date.now() / 1000) % 1_000_000) * 1000;
