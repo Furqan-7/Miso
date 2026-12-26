@@ -45,7 +45,7 @@ export function RemoveDialog({ id, company, onClose, onRemoved }: { id: string; 
     );
   return (
     <ConfirmDialog open title={`Remove ${company}?`} confirm="Remove" danger busy={busy !== null} onClose={onClose} onConfirm={() => void remove()}>
-      <p>Its notes, reminders and prep pack go too, and emails that are still waiting won&apos;t be sent. What was already sent and answered stays in Outreach and your inbox.</p>
+      <p>Its notes, reminders and prep pack go too, and emails that are still waiting won&apos;t be sent. What was already sent and answered stays in Emails and your inbox.</p>
       {error && (
         <div className="mt-3">
           <ErrorNote>{error}</ErrorNote>

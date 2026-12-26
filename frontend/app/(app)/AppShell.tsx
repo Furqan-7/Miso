@@ -20,8 +20,8 @@ import {
   Send,
   ServerCog,
   Settings,
-  Share2,
   ShieldCheck,
+  Sparkles,
   SquareKanban,
   UserPlus,
   UserRound,
@@ -32,7 +32,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import { planAllows } from "shared";
 import { initials, Loading, Note, timeAgo, useToast } from "@/app/components/common";
 import { CommandMenu } from "@/app/components/shell/CommandMenu";
 import { LogoMark } from "@/app/components/Logo";
@@ -60,6 +61,8 @@ interface Session {
   /** Miso runs on this person's own computer: no account, no plans, no pages for strangers. */
   local: boolean;
   reload: () => Promise<boolean>;
+  /** The numbers in the menu. */
+  reloadCounts: () => Promise<boolean>;
 }
 const SessionCtx = createContext<Session | null>(null);
 export function useSession() {
@@ -77,24 +80,33 @@ export interface NavCounts {
   sentToday: number;
   dailySendLimit: number;
   mailboxes: number;
+  /** They approved an email before. Until then the numbers say nothing. */
+  started: boolean;
   /** A laptop without internet. */
   offline: boolean;
 }
 
-const RAIL = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+/** The five pages people need every day, in the order they need them. Everything else is under More. */
+const MAIN = [
+  { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
-  { href: "/outreach", label: "Outreach", icon: Send },
-  { href: "/inbox", label: "Inbox", icon: Inbox },
+  { href: "/outreach", label: "Emails", icon: Send, count: (c: NavCounts) => c.pendingApproval },
+  { href: "/inbox", label: "Inbox", icon: Inbox, count: (c: NavCounts) => c.unhandledReplies },
   { href: "/tracker", label: "Tracker", icon: SquareKanban },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
 ];
+const MORE = [
+  { href: "/campaigns", label: "Campaigns", icon: Zap },
+  { href: "/network", label: "Connections", icon: Users },
+  { href: "/analytics", label: "Analytics", icon: BarChart3 },
+  { href: "/deliverability", label: "Deliverability", icon: ShieldCheck },
+];
+const ORG = { href: "/org", label: "Placement cell", icon: GraduationCap };
 
 const SECTION_TITLES: Record<string, string> = {
-  dashboard: "Dashboard",
+  dashboard: "Home",
   jobs: "Jobs",
   companies: "Company",
-  outreach: "Outreach",
+  outreach: "Emails",
   campaigns: "Campaigns",
   inbox: "Inbox",
   tracker: "Tracker",
@@ -105,15 +117,6 @@ const SECTION_TITLES: Record<string, string> = {
   org: "Placement cell",
   admin: "Server",
 };
-
-const STAGE_META = [
-  { stage: "found", label: "Found", color: "text-muted-foreground" },
-  { stage: "emailed", label: "Emailed", color: "text-brand" },
-  { stage: "replied", label: "Replied", color: "text-success" },
-  { stage: "interview", label: "Interview", color: "text-warning" },
-  { stage: "offer", label: "Offer", color: "text-violet" },
-  { stage: "rejected", label: "Closed", color: "text-destructive" },
-];
 
 function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -181,16 +184,17 @@ function Rail({ session: { user, profile, local }, onSignOut, onHelp }: { sessio
   const pathname = usePathname();
   return (
     <nav aria-label="Primary" className="hidden w-[52px] shrink-0 flex-col items-center gap-1 py-3 md:flex">
-      <Link href="/dashboard" aria-label="Miso dashboard" className="mb-3">
+      <Link href="/dashboard" aria-label="Miso home" className="mb-3">
         <LogoMark className="size-7" />
       </Link>
-      {RAIL.map((r) => (
+      {/* On a wide screen the menu next to it has these */}
+      {MAIN.map((r) => (
         <Tooltip key={r.href}>
           <TooltipTrigger asChild>
             <Link
               href={r.href}
               aria-label={r.label}
-              className={cn("flex size-9 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground", isActive(pathname, r.href) && "bg-accent text-foreground")}
+              className={cn("flex size-9 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground lg:hidden", isActive(pathname, r.href) && "bg-accent text-foreground")}
             >
               <r.icon className="size-[18px]" />
             </Link>
@@ -257,6 +261,8 @@ function Rail({ session: { user, profile, local }, onSignOut, onHelp }: { sessio
 }
 
 // ------------------------------------------------------------------ sidebar
+const ROW = "flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground transition hover:bg-accent hover:text-foreground";
+
 function NavItem({ href, label, icon: Icon, count, onNavigate }: { href: string; label: string; icon: typeof Send; count?: number; onNavigate?: () => void }) {
   const pathname = usePathname();
   const active = isActive(pathname, href);
@@ -264,7 +270,7 @@ function NavItem({ href, label, icon: Icon, count, onNavigate }: { href: string;
     <Link
       href={href}
       onClick={onNavigate}
-      className={cn("flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground transition hover:bg-accent hover:text-foreground", active && "bg-accent font-medium text-foreground")}
+      className={cn(ROW, active && "bg-accent font-medium text-foreground")}
     >
       <Icon className={cn("size-4", active ? "text-foreground" : "text-muted-foreground")} />
       {label}
@@ -273,11 +279,13 @@ function NavItem({ href, label, icon: Icon, count, onNavigate }: { href: string;
   );
 }
 
-function SidebarSection({ title, children, defaultOpen = true }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
-  const [open, setOpen] = useState(defaultOpen);
+/** Closed until somebody opens it, or is on one of its pages. */
+function SidebarSection({ title, here, children }: { title: string; here: boolean; children: ReactNode }) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? here;
   return (
     <div className="mt-5">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between px-2 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-subtle-foreground hover:text-muted-foreground">
+      <button onClick={() => setChosen(!open)} aria-expanded={open} className="flex w-full items-center justify-between px-2 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-subtle-foreground hover:text-muted-foreground">
         {title}
         <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
       </button>
@@ -286,113 +294,104 @@ function SidebarSection({ title, children, defaultOpen = true }: { title: string
   );
 }
 
-function StageIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className={cn("size-4", className)} aria-hidden>
-      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.4 1.6" />
-      <circle cx="8" cy="8" r="2.4" fill="currentColor" />
-    </svg>
-  );
-}
-
 function Sidebar({ session, counts, onNavigate, onExtension, onSignOut }: { session: Session; counts: NavCounts | null; onNavigate?: () => void; onExtension: () => void; onSignOut?: () => void }) {
   const { user, local } = session;
+  const pathname = usePathname();
+  const more = [...MORE, ...(user.orgId && user.orgRole !== "admin" ? [ORG] : []), ...(user.admin ? [{ href: "/admin", label: "Server", icon: ServerCog }] : [])];
   const limit = counts?.dailySendLimit ?? 0;
   const used = counts?.sentToday ?? 0;
   return (
     <div className="flex h-full w-full flex-col">
       <div className="flex h-12 items-center justify-between px-3">
         <p className="text-[13px] font-semibold text-foreground">Workspace</p>
-        <span className="text-[11px] text-subtle-foreground">{user.plan === "college" && session.org ? session.org.name : "Personal"}</span>
+        <span className={cn("text-[11px] text-subtle-foreground", onNavigate && "mr-7")}>{user.plan === "college" && session.org ? session.org.name : "Personal"}</span>
       </div>
       <div className="flex-1 overflow-y-auto px-2 pb-3">
-        <Link href="/campaigns/new" onClick={onNavigate} className={cn(buttonVariants({ variant: "outline" }), "mb-3 w-full justify-start gap-2 bg-transparent")}>
-          <Plus /> New campaign
-        </Link>
         <div className="flex flex-col gap-0.5">
-          <NavItem href="/dashboard" label="Home" icon={LayoutDashboard} onNavigate={onNavigate} />
-          <NavItem href="/jobs" label="Jobs" icon={Briefcase} onNavigate={onNavigate} />
-          <NavItem href="/outreach" label="Needs approval" icon={Send} count={counts?.pendingApproval} onNavigate={onNavigate} />
-          {!!counts?.held && (
-            <Link href="/outreach?tab=attention" onClick={onNavigate} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-warning transition hover:bg-accent">
-              <PauseCircle className="size-4" /> On hold
-              <span className="ml-auto text-[11px] tabular">{counts.held}</span>
-            </Link>
-          )}
-          <NavItem href="/inbox" label="Inbox" icon={Inbox} count={counts?.unhandledReplies} onNavigate={onNavigate} />
-          <NavItem href="/tracker" label="Tracker" icon={SquareKanban} onNavigate={onNavigate} />
-        </div>
-        <SidebarSection title="Workspace">
-          <NavItem href="/campaigns" label="Campaigns" icon={Zap} onNavigate={onNavigate} />
-          <NavItem href="/network" label="Connections" icon={Users} onNavigate={onNavigate} />
-          <NavItem href="/analytics" label="Analytics" icon={BarChart3} onNavigate={onNavigate} />
-          <NavItem href="/deliverability" label="Deliverability" icon={ShieldCheck} onNavigate={onNavigate} />
-          {user.orgId && <NavItem href="/org" label="Placement cell" icon={GraduationCap} onNavigate={onNavigate} />}
-          {user.admin && <NavItem href="/admin" label="Server" icon={ServerCog} onNavigate={onNavigate} />}
-        </SidebarSection>
-        <SidebarSection title="Pipeline">
-          {STAGE_META.map((s) => (
-            <Link key={s.stage} href="/tracker" onClick={onNavigate} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground transition hover:bg-accent hover:text-foreground">
-              <StageIcon className={s.color} />
-              {s.label}
-              <span className="ml-auto text-[11px] tabular text-muted-foreground">{counts?.stages[s.stage] ?? 0}</span>
-            </Link>
+          {MAIN.map((m) => (
+            <Fragment key={m.href}>
+              <NavItem href={m.href} label={m.label} icon={m.icon} count={counts ? m.count?.(counts) : undefined} onNavigate={onNavigate} />
+              {m.href === "/outreach" && !!counts?.held && (
+                <Link href="/outreach?tab=attention" onClick={onNavigate} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-warning transition hover:bg-accent">
+                  <PauseCircle className="size-4" /> On hold
+                  <span className="ml-auto text-[11px] tabular">{counts.held}</span>
+                </Link>
+              )}
+            </Fragment>
           ))}
-        </SidebarSection>
-        <SidebarSection title="Try">
-          {counts && counts.mailboxes === 0 && (
-            <Link href="/settings?tab=mailboxes" onClick={onNavigate} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
-              <Mail className="size-4 text-muted-foreground" /> {local ? "Connect your mailbox" : "Connect Gmail or Outlook"}
+          {user.orgRole === "admin" && <NavItem {...ORG} onNavigate={onNavigate} />}
+          {counts?.mailboxes === 0 && (
+            <Link href="/settings?tab=mailboxes" onClick={onNavigate} className={ROW}>
+              <Mail className="size-4 text-muted-foreground" /> Connect your email
+              <span className="ml-auto size-1.5 rounded-full bg-warning" aria-hidden />
             </Link>
           )}
-          <button onClick={onExtension} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
+        </div>
+        <SidebarSection title="More" here={more.some((m) => isActive(pathname, m.href))}>
+          {more.map((m) => (
+            <NavItem key={m.href} {...m} onNavigate={onNavigate} />
+          ))}
+          <button onClick={onExtension} className={cn(ROW, "text-left")}>
             <Puzzle className="size-4 text-muted-foreground" /> Chrome extension
           </button>
-          <Link href="/dashboard?recap=1" onClick={onNavigate} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
-            <Zap className="size-4 text-muted-foreground" /> Weekly AI recap
-          </Link>
+          {counts?.started && (
+            <Link href="/dashboard?recap=1" onClick={onNavigate} className={ROW}>
+              <Sparkles className="size-4 text-muted-foreground" /> Weekly AI recap
+            </Link>
+          )}
         </SidebarSection>
         {onSignOut && (
           // On a phone the icon column isn't there, so its last two buttons are here
           <div className="mt-5 flex flex-col gap-0.5 border-t pt-3 md:hidden">
             <NavItem href="/settings" label="Settings" icon={Settings} onNavigate={onNavigate} />
             {!local && (
-              <button onClick={onSignOut} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-[13px] text-sidebar-foreground hover:bg-accent hover:text-foreground">
+              <button onClick={onSignOut} className={cn(ROW, "text-left")}>
                 <LogOut className="size-4 text-muted-foreground" /> Sign out
               </button>
             )}
           </div>
         )}
       </div>
-      <div className="m-2 rounded-xl border bg-card p-3">
-        <div className="flex items-center justify-between">
-          <p className="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
-            <Zap className="size-3.5 text-warning" /> {used} of {limit} sends today
-          </p>
-          {!local && <span className="rounded border border-border-strong px-1.5 py-px text-[10px] capitalize text-muted-foreground">{user.plan}</span>}
+      {counts?.started && (
+        <div className="m-2 rounded-xl border bg-card p-3">
+          <div className="flex items-center justify-between">
+            <p className="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
+              <Zap className="size-3.5 text-warning" /> {used} of {limit} sends today
+            </p>
+            {!local && <span className="rounded border border-border-strong px-1.5 py-px text-[10px] capitalize text-muted-foreground">{user.plan}</span>}
+          </div>
+          <Progress value={limit ? Math.min(100, (used / limit) * 100) : 0} className="mt-2.5" />
+          <div className="mt-2.5 flex items-center justify-between text-[11px]">
+            <span className="text-subtle-foreground">In the last 24 hours</span>
+            {user.plan === "trial" ? (
+              <Link href="/settings?tab=plan" className="font-medium text-foreground hover:underline">
+                Upgrade
+              </Link>
+            ) : (
+              <span className="text-muted-foreground">{session.user.sendingPaused ? "Paused" : "Sending on"}</span>
+            )}
+          </div>
         </div>
-        <Progress value={limit ? Math.min(100, (used / limit) * 100) : 0} className="mt-2.5" />
-        <div className="mt-2.5 flex items-center justify-between text-[11px]">
-          <span className="text-subtle-foreground">In the last 24 hours</span>
-          {user.plan === "trial" ? (
-            <Link href="/settings?tab=plan" className="font-medium text-foreground hover:underline">
-              Upgrade
-            </Link>
-          ) : (
-            <span className="text-muted-foreground">{session.user.sendingPaused ? "Paused" : "Sending on"}</span>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
 
 // ------------------------------------------------------------------ top bar
-function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () => void; onSearch: () => void }) {
+/** Pages where the button would lead to where they are, or stands on the page itself. */
+const NO_MAIN_BUTTON = ["/jobs", "/outreach", "/campaigns"];
+
+function TopBar({ session, started, onMenu, onSearch }: { session: Session; started: boolean; onMenu: () => void; onSearch: () => void }) {
   const pathname = usePathname();
   const toast = useToast();
   const section = SECTION_TITLES[pathname.split("/")[1] ?? ""] ?? "";
-  const { user, profile, org, local } = session;
+  const { user, org } = session;
+  const home = pathname === "/dashboard";
+  // Home shows the first steps until an email was approved, and those have the main button
+  const mainButton = home ? started : !NO_MAIN_BUTTON.some((p) => isActive(pathname, p));
+  // Every other page has a main button of its own
+  const variant = home ? "default" : "outline";
+  const next = planAllows(user.plan, "bulkCampaigns") ? { href: "/campaigns/new", label: "New campaign", icon: Plus } : { href: "/jobs", label: "Find a job to email", icon: Search };
 
   const exportCsv = async () => {
     const board = await api<{ columns: Record<string, { company: { name: string }; job: { title: string; url: string } | null; contact: { name: string } | null; stage: string; source: string; updatedAt: string }[]> }>("/crm/board");
@@ -405,14 +404,6 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
     a.click();
     URL.revokeObjectURL(url);
     toast(`Exported ${rows.length} applications`);
-  };
-  const share = async () => {
-    if (!profile.publicVisible || !user.publicSlug) {
-      toast("Turn on your public profile in Settings to share it", "bad");
-      return;
-    }
-    await navigator.clipboard.writeText(`${location.origin}/p/${user.publicSlug}`);
-    toast("Profile link copied");
   };
   const invite = async () => {
     await navigator.clipboard.writeText(`${location.origin}/auth/signup?invite=${encodeURIComponent(org!.inviteCode!)}`);
@@ -435,23 +426,22 @@ function TopBar({ session, onMenu, onSearch }: { session: Session; onMenu: () =>
         <Kbd className="ml-auto hidden sm:inline-flex">⌘K</Kbd>
       </button>
       <div className="flex shrink-0 items-center gap-1.5">
-        <Button variant="outline" onClick={exportCsv} className="hidden bg-transparent md:inline-flex">
-          <Download /> Export
-        </Button>
-        {!local && (
-          <Button variant="outline" onClick={share} className="hidden bg-transparent sm:inline-flex">
-            <Share2 /> Share
+        {pathname === "/tracker" && (
+          <Button variant="outline" onClick={exportCsv} className="hidden bg-transparent md:inline-flex">
+            <Download /> Export
           </Button>
         )}
         <Bells side="bottom" className="md:hidden" />
         {org?.inviteCode && org.approvedAt ? (
-          <Button onClick={invite}>
+          <Button variant={variant} onClick={invite}>
             <UserPlus /> Invite
           </Button>
         ) : (
-          <Link href="/campaigns/new" className={buttonVariants()}>
-            <Plus /> <span className="hidden sm:inline">New campaign</span>
-          </Link>
+          mainButton && (
+            <Link href={next.href} aria-label={next.label} className={buttonVariants({ variant })}>
+              <next.icon /> <span className="hidden sm:inline">{next.label}</span>
+            </Link>
+          )
         )}
       </div>
     </header>
@@ -520,7 +510,7 @@ function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     ["⌘K", "Search jobs, companies and pages"],
     ["Undo", "Approved emails wait five minutes, and you can take them back until they leave"],
     ["On hold", "A check failed, so the email waits for you with the reason"],
-    ["Pause all", "The switch on the dashboard stops every send at once"],
+    ["Pause all", "The Live switch on Home stops every send at once"],
   ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -546,7 +536,7 @@ function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { data: session, error: failed, reload } = useApi<Omit<Session, "reload">>("/auth/me");
+  const { data: session, error: failed, reload } = useApi<Omit<Session, "reload" | "reloadCounts">>("/auth/me");
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [extOpen, setExtOpen] = useState(false);
@@ -585,7 +575,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  const full: Session = { ...session, reload };
+  const full: Session = { ...session, reload, reloadCounts: counts.reload };
   const signOut = async () => {
     // Whoever uses this browser next shouldn't see this account's replies pop up
     await stopPush().catch(() => undefined);
@@ -611,7 +601,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </SheetContent>
           </Sheet>
           <div className="flex min-w-0 flex-1 flex-col bg-background">
-            <TopBar session={full} onMenu={() => setMenuOpen(true)} onSearch={() => setSearchOpen(true)} />
+            <TopBar session={full} started={Boolean(counts.data?.started)} onMenu={() => setMenuOpen(true)} onSearch={() => setSearchOpen(true)} />
             {!session.local && !session.user.emailVerified && <ConfirmEmail email={session.user.email} />}
             {counts.data?.offline && <Offline />}
             <main id="main" className="relative min-h-0 flex-1 overflow-y-auto">

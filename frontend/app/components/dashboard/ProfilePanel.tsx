@@ -208,7 +208,7 @@ function RecapCard({ data, onRecap }: { data: DashboardData; onRecap: () => void
         {plural(r.sent, "email")}, {plural(r.replies, "reply", "replies")} and {plural(r.interviews, "interview")} in the last 7 days. {r.insight ?? "Get a quick recap and what to change next."}
       </p>
       <div className="relative mt-3.5 flex gap-2">
-        <Button size="sm" onClick={onRecap}>
+        <Button size="sm" variant="secondary" onClick={onRecap}>
           <Sparkles /> See the recap
         </Button>
         <Button

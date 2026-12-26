@@ -1,7 +1,8 @@
 "use client";
 
-import { Bot, Megaphone, Plus, UserCheck } from "lucide-react";
+import { Bot, Megaphone, Plus, Search, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { planAllows } from "shared";
 import { useSession } from "@/app/(app)/AppShell";
 import { Card, Empty, ErrorNote, LinkButton, Loading, PageHeader, pct, StatusPill, timeAgo } from "@/app/components/common";
 import { Progress } from "@/app/components/ui/progress";
@@ -13,7 +14,8 @@ const STATUS_TONE = { active: "ok", paused: "warn", draft: "neutral", completed:
 
 export default function CampaignsPage() {
   const router = useRouter();
-  const { local } = useSession();
+  const { user, local } = useSession();
+  const allowed = planAllows(user.plan, "bulkCampaigns");
   const { data, error, loading } = useApi<{ items: Campaign[]; autopilot: SendingState["autopilot"] }>("/campaigns");
   return (
     <>
@@ -21,9 +23,11 @@ export default function CampaignsPage() {
         title="Campaigns"
         subtitle="Bulk outreach with follow-ups, for example “all YC startups hiring frontend interns”."
         actions={
-          <LinkButton href="/campaigns/new">
-            <Plus /> New campaign
-          </LinkButton>
+          allowed && Boolean(data?.items.length) && (
+            <LinkButton href="/campaigns/new">
+              <Plus /> New campaign
+            </LinkButton>
+          )
         }
       />
       {error ? (
@@ -36,9 +40,22 @@ export default function CampaignsPage() {
         <Card>
           <Empty
             icon={<Megaphone className="size-4" />}
-            title="No campaigns yet"
-            body="A campaign finds matching jobs, picks the best person at each company, drafts emails and follows up on day 3, 7 and 14."
-            action={<LinkButton href="/campaigns/new">Create your first campaign</LinkButton>}
+            title={allowed ? "No campaigns yet" : "Campaigns come with Pro"}
+            body={`A campaign finds matching jobs, picks the best person at each company, drafts emails and follows up on day 3, 7 and 14.${allowed ? "" : " In your trial, you write to one person at a time."}`}
+            action={
+              allowed ? (
+                <LinkButton href="/campaigns/new">Create your first campaign</LinkButton>
+              ) : (
+                <span className="flex flex-wrap justify-center gap-2">
+                  <LinkButton href="/jobs">
+                    <Search /> Find a job to email
+                  </LinkButton>
+                  <LinkButton href="/settings?tab=plan" variant="secondary">
+                    See plans
+                  </LinkButton>
+                </span>
+              )
+            }
           />
         </Card>
       ) : (

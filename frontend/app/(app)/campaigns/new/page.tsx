@@ -122,7 +122,7 @@ export default function NewCampaign() {
 
           <Section step={2} title="How to send" description="Review each email yourself, or let it run.">
             <div role="radiogroup" aria-label="Mode" className="grid gap-2.5 sm:grid-cols-2">
-              <ChoiceCard active={f.mode === "approval"} onClick={() => setF({ ...f, mode: "approval" })} icon={<UserCheck />} title="Approval" body="Drafts wait in Needs approval. Nothing goes out until you approve it." />
+              <ChoiceCard active={f.mode === "approval"} onClick={() => setF({ ...f, mode: "approval" })} icon={<UserCheck />} title="Approval" body="Drafts wait under Emails. Nothing goes out until you approve it." />
               <ChoiceCard
                 active={f.mode === "autopilot"}
                 disabled={!pro || !autopilot?.unlocked}

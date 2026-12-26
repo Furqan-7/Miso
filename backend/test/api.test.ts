@@ -531,6 +531,7 @@ describe("extras", () => {
     expect(d.performance.companySize.length).toBeGreaterThan(0);
     expect(d.weekly.goal).toBe(25);
     expect(d.weekly.sent).toBeGreaterThanOrEqual(0);
+    expect(d.firstEmail.approved).toBe(true);
     await agent.put("/api/profile").send({ weeklyGoal: 30 });
     expect((await agent.get("/api/dashboard")).body.weekly.goal).toBe(30);
   });
@@ -542,6 +543,20 @@ describe("extras", () => {
     expect(res.body.dailySendLimit).toBeGreaterThan(0);
     expect(res.body.mailboxes).toBeGreaterThanOrEqual(1);
     expect(typeof res.body.pendingApproval).toBe("number");
+    expect(res.body.started).toBe(true);
+  });
+
+  it("knows how far somebody is with their first email", async () => {
+    const newcomer = request.agent(app);
+    const { body } = await newcomer.post("/api/auth/signup").send({ name: "New Comer", email: "newcomer@example.com", password: "supersecret1" }).expect(201);
+    const at = async () => ({ ...(await newcomer.get("/api/dashboard").expect(200)).body.firstEmail, started: (await newcomer.get("/api/nav-counts").expect(200)).body.started });
+    expect(await at()).toEqual({ draftId: null, approved: false, started: false });
+    const email = { userId: body.user.id, toEmail: "first@example.com", subject: "Hello", body: "Hi", kind: "cold" as const, trackingId: "first-email" };
+    const [draft] = await db.insert(schema.messages).values({ ...email, status: "pending_approval" }).returning();
+    expect(await at()).toEqual({ draftId: draft.id, approved: false, started: false });
+    await db.update(schema.messages).set({ status: "scheduled" }).where(eq(schema.messages.id, draft.id));
+    expect(await at()).toEqual({ draftId: null, approved: true, started: true });
+    await db.delete(schema.users).where(eq(schema.users.id, body.user.id));
   });
 
   it("unsubscribe: GET only confirms (link scanners), POST suppresses", async () => {

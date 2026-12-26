@@ -3,8 +3,8 @@ import { ToastProvider } from "@/app/components/common";
 import "@/app/globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Miso: stop sending forms, start conversations", template: "%s · Miso" },
-  description: "Find matching jobs, the right person to email, and send personalised outreach from your own inbox.",
+  title: { default: "Miso: don't just apply, email the person hiring", template: "%s · Miso" },
+  description: "Miso finds jobs that fit, finds who's hiring and writes the email. You approve it, and it goes from your own inbox.",
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0a0a0b", colorScheme: "dark" };

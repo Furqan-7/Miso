@@ -213,7 +213,7 @@ export function ProfileTab() {
         <Row title="Writing sample" description="An email or message you wrote. Drafts copy its tone and sentence length.">
           <Textarea aria-label="Writing sample" rows={5} value={p.writingSample ?? ""} onChange={(e) => set({ writingSample: e.target.value })} />
         </Row>
-        <Row title="Weekly goal" description="How many emails you aim to send each week. You see it on your dashboard.">
+        <Row title="Weekly goal" description="How many emails you aim to send each week. You see it on Home.">
           <Input type="number" min={1} max={500} aria-label="Weekly goal" value={p.weeklyGoal} onChange={(e) => set({ weeklyGoal: e.target.value })} className="w-24" />
         </Row>
         {!local && <Row title="Public profile" description="A page recruiters can open from your emails. It shows your name, summary, skills, projects, experience, education, links and your resume file, with the contact details that are in it.">

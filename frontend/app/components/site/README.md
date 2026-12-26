@@ -554,9 +554,9 @@ text can change without touching layout.
 ### 2. Hero
 
 - Centred column with top padding `pt-[clamp(140px,18.6vw,268px)]`.
-- The `h1` is a two-tone display heading. Below it is a 15px `#bcbcbc` lead on two lines, using a
-  hard `<br />`. Then the two ways to use Miso (`Ways.tsx`), `mt-[31px]`: a white card for the laptop and a dark one for
-  online, 54px high, each with a title and its price. The dark one says "coming soon" while `open` is false.
+- The `h1` is a two-tone display heading that says what Miso does. On a phone its size follows the width, so each half
+  stays on one line. Below it is a 15px `#bcbcbc` lead, on two lines from `sm` up. Then the two ways to use Miso
+  (`Ways.tsx`), `mt-[31px]`: a white card for the laptop and a dark one for online, 54px high, each with a title and its price. The dark one says "coming soon" while `open` is false.
 - The globe is pulled up under the cards with a negative margin, so they sit on the rim.
 
 ### 3. Sources row

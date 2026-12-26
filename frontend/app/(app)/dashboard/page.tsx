@@ -7,6 +7,7 @@ import { useSession } from "@/app/(app)/AppShell";
 import { Empty, ErrorNote, initials, Loading, LinkButton } from "@/app/components/common";
 import { ActivityList } from "@/app/components/dashboard/Activity";
 import { CapacityCard, PerformanceCard } from "@/app/components/dashboard/Charts";
+import { FirstJobs, FirstSteps } from "@/app/components/dashboard/FirstSteps";
 import { OverviewCards, Workload } from "@/app/components/dashboard/Overview";
 import { ProfilePanel, RecapDialog } from "@/app/components/dashboard/ProfilePanel";
 import { JobCard } from "@/app/components/jobs/JobCard";
@@ -39,7 +40,7 @@ function LiveSwitch({ paused, onToggle, busy }: { paused: boolean; onToggle: () 
 }
 
 function DashboardInner() {
-  const { user, profile, local, reload } = useSession();
+  const { user, profile, local, reload, reloadCounts } = useSession();
   const params = useSearchParams();
   const [days, setDays] = useState(7);
   const tab = params.get("tab") ?? "summary";
@@ -66,7 +67,27 @@ function DashboardInner() {
     );
 
   const data = dash.data;
+  const newcomer = data !== null && !data.firstEmail.approved;
+  // Nothing sent and nothing to follow: charts would only show zeros
+  const quiet = newcomer && data.upcoming.length === 0 && data.workload.every((w) => w.stage === "found" || w.count === 0);
   const active = data?.workload.flatMap((w) => (w.stage === "rejected" ? [] : w.companies)).slice(0, 3) ?? [];
+
+  const steps = newcomer && <FirstSteps data={data} onChanged={() => Promise.all([dash.reload(), reloadCounts()])} />;
+  if (quiet)
+    return (
+      <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 md:px-8 md:py-8">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-[22px] font-medium leading-[28px] tracking-[-0.04em] text-foreground">Good to see you, {user.name.split(" ")[0]}</h1>
+            <p className="mt-1 text-[13px] text-muted-foreground">Miso finds jobs that fit, finds who&apos;s hiring and writes the email. You approve it, and it goes from your own inbox.</p>
+          </div>
+          {user.sendingPaused && <LiveSwitch paused busy={busy !== null} onToggle={() => void toggleSending()} />}
+        </div>
+        {steps}
+        <FirstJobs />
+        <RecapDialog open={recapOpen} onOpenChange={(o) => setParam("recap", o ? "1" : null)} />
+      </div>
+    );
 
   return (
     <div className="flex min-h-full flex-col xl:flex-row">
@@ -94,6 +115,7 @@ function DashboardInner() {
           </div>
         </div>
 
+        {steps && <div className="mt-4">{steps}</div>}
         <Tabs value={tab} onValueChange={(v) => setParam("tab", v === "summary" ? null : v)} className="mt-2">
           <TabsList>
             <TabsTrigger value="summary">

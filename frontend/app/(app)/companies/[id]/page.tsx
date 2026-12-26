@@ -103,7 +103,7 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
           <Button variant="secondary" loading={busy === "research"} onClick={research}>
             <RefreshCw /> Refresh research
           </Button>
-          <Button loading={busy === "people"} disabled={!company.domain} title={company.domain ? undefined : "We don't know this company's website, so we can't look for people there"} onClick={findPeople}>
+          <Button variant={contacts.length ? "secondary" : "primary"} loading={busy === "people"} disabled={!company.domain} title={company.domain ? undefined : "We don't know this company's website, so we can't look for people there"} onClick={findPeople}>
             <Search /> Find people &amp; emails
           </Button>
         </div>
@@ -139,8 +139,8 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
             />
             {contacts.length ? (
               <div className="divide-y">
-                {contacts.map((c) => (
-                  <ContactRow key={c.id} contact={c} jobs={open} onChange={reload} />
+                {contacts.map((c, i) => (
+                  <ContactRow key={c.id} contact={c} jobs={open} main={i === 0} onChange={reload} />
                 ))}
               </div>
             ) : (

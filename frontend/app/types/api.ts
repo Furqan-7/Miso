@@ -394,6 +394,8 @@ export interface DashboardActivity {
 
 export interface DashboardData {
   days: number;
+  /** The newest draft that waits, and whether they ever approved an email. */
+  firstEmail: { draftId: string | null; approved: boolean };
   overview: {
     sent: { value: number; previous: number };
     replies: { value: number; previous: number; needAction: number };

@@ -13,7 +13,7 @@ import { Faq } from "@/app/components/site/faq/Faq";
 import { Closing } from "@/app/components/site/cta/Closing";
 import { onlineNow } from "@/app/services/api";
 
-export const metadata: Metadata = { title: { absolute: "Miso: stop sending forms, start conversations" } };
+export const metadata: Metadata = { title: { absolute: "Miso: don't just apply, email the person hiring" } };
 
 export default async function MisoLanding() {
   const online = await onlineNow();
