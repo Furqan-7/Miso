@@ -5,7 +5,6 @@ import { Mark } from "./brand/Mark";
 const LINKS = [
   { label: "Product", href: "#product" },
   { label: "How it works", href: "#how" },
-  { label: "Follow-ups", href: "#follow-ups" },
   { label: "Safety", href: "#safety" },
   { label: "FAQ", href: "#faq" },
 ];
@@ -23,7 +22,7 @@ export function Nav({ open }: { open: boolean }) {
           miso
         </Link>
 
-        <nav className="absolute left-[calc(50%-286px)] hidden items-center gap-[26px] lg:flex">
+        <nav className="absolute left-[calc(50%-243px)] hidden items-center gap-[26px] lg:flex">
           {LINKS.map((l) => (
             <a
               key={l.label}

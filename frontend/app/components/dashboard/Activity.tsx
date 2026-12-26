@@ -36,7 +36,7 @@ function describe(a: DashboardActivity): { text: ReactNode; pill: [string, Tone]
     case "note":
       return { text: <>Note on {b(a.company)}: {String(p.text).slice(0, 80)}</>, pill: ["Note", "neutral"], kind: "stages" };
     case "bounced":
-      return { text: <>The email to {b(p.to as string)} came back. We won&apos;t write there again</>, pill: ["Bounced", "bad"], kind: "emails" };
+      return { text: <>The email to {b(p.to as string)} came back. We won&apos;t write there again</>, pill: ["Came back", "bad"], kind: "emails" };
     case "out_of_office":
       return { text: <>{b(a.contact ?? a.company)} is out of office. Follow-ups wait until they&apos;re back</>, pill: ["Away", "neutral"], kind: "replies" };
     case "created":

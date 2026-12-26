@@ -2,9 +2,10 @@
 
 import { Check, ClipboardList, Download, ExternalLink, FileText, Mail, PenLine, Send, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Button, Card, CardHeader, CopyButton, dateOf, dateTime, ErrorNote, Loading, Note, plural } from "@/app/components/common";
 import { MessageEditor } from "@/app/components/outreach/MessageEditor";
+import { Step } from "@/app/components/Step";
 import { buttonVariants } from "@/app/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/app/components/ui/collapsible";
 import { useAction } from "@/app/hooks/useAction";
@@ -30,23 +31,6 @@ const FIELD: Record<string, string> = {
   yearsExperience: "Years of experience",
 };
 
-function Step({ n, done, title, children, actions }: { n: number; done: boolean; title: string; children?: ReactNode; actions?: ReactNode }) {
-  return (
-    <li className="flex gap-3 px-4 py-3.5">
-      <span className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold tabular", done ? "border-success/40 bg-success/15 text-success" : "text-muted-foreground")}>{done ? <Check className="size-3" aria-label="Done" /> : n}</span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1 basis-52">
-            <p className="text-[13px] font-medium text-foreground">{title}</p>
-            <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{children}</div>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-1.5">{actions}</div>
-        </div>
-      </div>
-    </li>
-  );
-}
-
 /** Apply, then write to the person who's hiring, in one go: resume, letter, form, email. */
 export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () => void }) {
   const { data: kit, error, loading, reload } = useApi<ApplyKit>(`/jobs/${jobId}/kit`, { live: true });
@@ -59,6 +43,10 @@ export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () =
   const { tailored, application, contact, message, coverLetter } = kit;
   const applied = Boolean(application?.appliedAt);
   const sent = message?.status === "sent";
+  const tailoredNow = Boolean(tailored && !tailored.stale);
+  // The one thing to do next has the white button. The letter is only for forms that ask for one, so it never is
+  const now = draft ? 0 : !tailoredNow ? 1 : !applied ? 3 : !message || message.status === "draft" || message.status === "pending_approval" || message.status === "held" ? 4 : 0;
+  const main = (n: number) => (now === n ? "primary" : "secondary");
   const answers = Object.entries(kit.fields).filter(([k, v]) => v && FIELD[k]);
 
   const tailor = () => act.run("tailor", () => post<{ refused: number }>(`/jobs/${jobId}/resume`), (r) => refusedNote(r.refused) ?? "Your resume is ready for this job").then((r) => r && setResumeOpen(true));
@@ -80,7 +68,8 @@ export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () =
       <ol className="divide-y">
         <Step
           n={1}
-          done={Boolean(tailored && !tailored.stale)}
+          done={tailoredNow}
+          now={now === 1}
           title="Resume"
           actions={
             <>
@@ -90,7 +79,7 @@ export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () =
                 </Button>
               )}
               {(!tailored || tailored.stale) && (
-                <Button size="sm" loading={act.busy === "tailor"} onClick={tailor}>
+                <Button size="sm" variant={main(1)} loading={act.busy === "tailor"} onClick={tailor}>
                   <PenLine /> {tailored ? "Tailor it again" : "Tailor it to this job"}
                 </Button>
               )}
@@ -109,6 +98,7 @@ export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () =
         <Step
           n={2}
           done={Boolean(coverLetter)}
+          now={false}
           title="Cover letter, if they ask for one"
           actions={
             coverLetter ? (
@@ -120,21 +110,20 @@ export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () =
             )
           }
         >
-          {coverLetter ? (
+          {coverLetter && (
             <Collapsible>
               <CollapsibleTrigger className="text-secondary-foreground underline-offset-2 hover:underline">Read it</CollapsibleTrigger>
               <CollapsibleContent>
                 <p className="prose-plain mt-2 rounded-lg border bg-muted/40 p-3 text-[13px] leading-relaxed text-secondary-foreground">{coverLetter.text}</p>
               </CollapsibleContent>
             </Collapsible>
-          ) : (
-            "Skip it when the form doesn't have a box for it."
           )}
         </Step>
 
         <Step
           n={3}
           done={applied}
+          now={now === 3}
           title="Application form"
           actions={
             applied ? (
@@ -146,7 +135,7 @@ export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () =
                 <a href={kit.job.url} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "bg-transparent")}>
                   <ExternalLink /> Open the form
                 </a>
-                <Button size="sm" loading={act.busy === "applied"} onClick={() => setApplied(true)}>
+                <Button size="sm" variant={main(3)} loading={act.busy === "applied"} onClick={() => setApplied(true)}>
                   <Check /> I applied
                 </Button>
               </>
@@ -183,19 +172,21 @@ export function ApplyCard({ jobId, onChanged }: { jobId: string; onChanged: () =
         <Step
           n={4}
           done={sent}
+          now={now === 4}
+          shown={Boolean(message) || now === 4}
           title={contact ? `Email to ${contact.name}` : "Email to the person hiring"}
           actions={
             draft ? null : message ? (
-              <Link href={`/outreach?message=${message.id}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "bg-transparent")}>
+              <Link href={`/outreach?message=${message.id}`} className={buttonVariants({ variant: now === 4 ? "default" : "outline", size: "sm" })}>
                 <Mail /> {sent ? "See the email" : "Review it"}
               </Link>
             ) : contact ? (
-              <Button size="sm" loading={act.busy === "write"} onClick={write}>
+              <Button size="sm" variant={main(4)} loading={act.busy === "write"} onClick={write}>
                 <Send /> Write the email
               </Button>
             ) : (
               kit.job.companyId && (
-                <Link href={`/companies/${kit.job.companyId}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "bg-transparent")}>
+                <Link href={`/companies/${kit.job.companyId}`} className={buttonVariants({ variant: now === 4 ? "default" : "outline", size: "sm" })}>
                   Find people
                 </Link>
               )

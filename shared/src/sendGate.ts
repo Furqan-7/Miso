@@ -102,7 +102,7 @@ export function checkSend(i: GateInput): GateIssue[] {
 
   if (!i.toEmail) add("no_recipient", "fix", "There's no email address to send this to.");
   else if (!isValidEmailAddress(i.toEmail)) add("bad_address", "fix", `"${i.toEmail.slice(0, 80)}" isn't a valid email address.`);
-  else if (i.emailStatus === "invalid") add("bad_address", "fix", `${i.toEmail} doesn't exist or bounced before.`);
+  else if (i.emailStatus === "invalid") add("bad_address", "fix", `${i.toEmail} doesn't exist, or an email to it came back before.`);
   else if (!reply && i.emailStatus !== "valid" && !i.emailPublished) {
     const why =
       i.emailStatus === "catch_all"
@@ -110,7 +110,7 @@ export function checkSend(i: GateInput): GateIssue[] {
         : i.emailStatus === "risky"
           ? `${i.toEmail} looks like a shared or risky inbox.`
           : `We couldn't confirm that ${i.toEmail} exists.`;
-    add("address_unverified", "confirm", `${why} A bounce counts against your mailbox.`);
+    add("address_unverified", "confirm", `${why} If it comes back, that counts against your mailbox.`);
   }
 
   const text = `${i.subject}\n${i.body}`;

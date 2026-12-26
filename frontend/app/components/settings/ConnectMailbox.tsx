@@ -13,7 +13,7 @@ import { OwnSignIn } from "./OwnSignIn";
 const EMPTY = { imapHost: "", imapPort: "993", smtpHost: "", smtpPort: "465", user: "" };
 
 /** Connect a mailbox on somebody's own computer: first the address, then what its provider asks for. */
-export function ConnectMailbox({ start, data, onConnected, onChanged, onSignIn, onClose }: { start: string; data: Mailboxes; onConnected: (a: EmailAccount) => Promise<unknown>; onChanged: () => Promise<unknown>; onSignIn: (who: "google" | "microsoft") => Promise<unknown>; onClose: () => void }) {
+export function ConnectMailbox({ start, data, onConnected, onChanged, onSignIn, onClose }: { start: string; data: Mailboxes; onConnected: (a: EmailAccount) => Promise<unknown>; onChanged: () => Promise<unknown>; onSignIn: (who: "google" | "microsoft") => Promise<unknown>; onClose?: () => void }) {
   const { busy, error, setError, run } = useAction();
   const [email, setEmail] = useState(start);
   const [access, setAccess] = useState<MailAccess | null>(null);
@@ -49,9 +49,11 @@ export function ConnectMailbox({ start, data, onConnected, onChanged, onSignIn, 
           <Button type="submit" loading={busy === "find"}>
             Next
           </Button>
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
+          {onClose && (
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+          )}
         </div>
       </form>
     );
@@ -126,9 +128,11 @@ export function ConnectMailbox({ start, data, onConnected, onChanged, onSignIn, 
             <Button type="submit" loading={busy === "connect"} disabled={!password.trim()}>
               Connect
             </Button>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
+            {onClose && (
+              <Button type="button" variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+            )}
           </div>
           {google && (
             <p className="text-xs leading-relaxed text-muted-foreground">

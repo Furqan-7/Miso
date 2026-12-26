@@ -24,7 +24,8 @@ interface Health {
   suppressions: Blocked[];
 }
 
-const RECORD_HELP: Record<string, string> = { MX: "Where your domain receives mail", SPF: "Which servers may send as you", DKIM: "Cryptographic signature on every email", DMARC: "What receivers do when checks fail" };
+/** What each record is for. Its own name stays next to it, because that's what the settings of a domain call it. */
+const RECORD: Record<string, string> = { MX: "Where your replies arrive", SPF: "Who may send as you", DKIM: "Your signature on every email", DMARC: "What happens to fakes" };
 
 const PLACED = { pending: ["neutral", "On its way"], inbox: ["ok", "Inbox"], spam: ["bad", "Spam"], missing: ["warn", "Never arrived"] } as const;
 const BLOCKED: Record<Blocked["reason"], string> = { bounce: "Came back", unsubscribe: "Asked us to stop", complaint: "Asked us to stop", manual: "Added by you" };
@@ -42,7 +43,7 @@ function Row({ name, check, detail, unsure }: { name: string; check: Check; deta
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-medium text-foreground">
-          {name} <span className="font-normal text-subtle-foreground">· {RECORD_HELP[name]}</span>
+          {RECORD[name]} <span className="font-normal text-subtle-foreground">· {name}</span>
         </p>
         {detail && <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{detail}</p>}
         {check.issues?.map((i) => (
@@ -51,7 +52,7 @@ function Row({ name, check, detail, unsure }: { name: string; check: Check; deta
           </p>
         ))}
       </div>
-      <StatusPill tone={check.ok ? "ok" : unsure ? "warn" : "bad"}>{check.ok ? "Pass" : unsure ? "Not found" : "Fix"}</StatusPill>
+      <StatusPill tone={check.ok ? "ok" : unsure ? "warn" : "bad"}>{check.ok ? "OK" : unsure ? "Not found" : "Fix"}</StatusPill>
     </div>
   );
 }
@@ -72,12 +73,12 @@ export default function DeliverabilityPage() {
   if (!account)
     return (
       <>
-        <PageHeader title="Deliverability" subtitle="Keep your emails out of spam and your account safe." />
+        <PageHeader title="Email health" subtitle="Keep your emails out of spam and your account safe." />
         <Card>
           <Empty
             icon={<ShieldCheck className="size-4" />}
             title="No mailbox connected"
-            body="Connect your mailbox to check SPF, DKIM, DMARC and your inbox health."
+            body="Connect your mailbox to see whether your emails are set up to reach the inbox."
             action={
               <LinkButton href="/settings?tab=mailboxes" size="sm">
                 Connect a mailbox
@@ -116,7 +117,7 @@ export default function DeliverabilityPage() {
   return (
     <>
       <PageHeader
-        title="Deliverability"
+        title="Email health"
         subtitle="Keep your emails out of spam and your account safe."
         actions={
           <>
@@ -129,7 +130,7 @@ export default function DeliverabilityPage() {
                 ))}
               </Select>
             )}
-            <Button loading={busy === "check"} onClick={() => void act("check", () => post(`/mailboxes/${account.id}/check`), "DNS records checked")}>
+            <Button loading={busy === "check"} onClick={() => void act("check", () => post(`/mailboxes/${account.id}/check`), "Checked")}>
               <Stethoscope /> Run checks
             </Button>
           </>
@@ -158,18 +159,18 @@ export default function DeliverabilityPage() {
         <div className="min-w-0 space-y-4">
           <Card className="overflow-hidden">
             <CardHeader
-              title="Domain authentication"
-              subtitle={dns ? `${dns.domain} · checked ${timeAgo(h?.lastCheck?.createdAt)}` : "Run checks to see SPF, DKIM and DMARC"}
-              action={dns && <Badge tone={passed === 4 ? "ok" : passed >= 2 ? "warn" : "bad"}>{passed}/4 passing</Badge>}
+              title="Is your address set up right?"
+              subtitle={dns ? `${dns.domain} · checked ${timeAgo(h?.lastCheck?.createdAt)}` : "Mail servers look at this to tell you from a spammer"}
+              action={dns && <Badge tone={passed === 4 ? "ok" : passed >= 2 ? "warn" : "bad"}>{passed} of 4 OK</Badge>}
             />
             {dns?.hostedProvider ? (
-              <p className="px-4 py-5 text-[13px] text-secondary-foreground">{dns.domain} signs and authenticates your emails for you. There&apos;s nothing to set up.</p>
+              <p className="px-4 py-5 text-[13px] text-secondary-foreground">Yes. {dns.domain} takes care of it, so there&apos;s nothing to set up.</p>
             ) : dns ? (
               <div className="divide-y">
                 <Row name="MX" check={dns.mx} detail={dns.mx.hosts?.slice(0, 2).join(", ") || dns.mx.provider || ""} />
-                <Row name="SPF" check={dns.spf} detail={dns.spf.record ?? "missing"} />
+                <Row name="SPF" check={dns.spf} detail={dns.spf.record ?? ""} />
                 <Row name="DKIM" check={dns.dkim} detail={dns.dkim.selectors?.join(", ")} unsure />
-                <Row name="DMARC" check={dns.dmarc} detail={dns.dmarc.record ?? "missing"} />
+                <Row name="DMARC" check={dns.dmarc} detail={dns.dmarc.record ?? ""} />
               </div>
             ) : (
               <div className="flex flex-col items-center px-4 py-10 text-center">
@@ -180,7 +181,7 @@ export default function DeliverabilityPage() {
           </Card>
           {dns?.guides.length ? (
             <Card className="overflow-hidden">
-              <CardHeader title="How to fix it" subtitle="Step-by-step for your DNS provider" />
+              <CardHeader title="How to fix it" subtitle="Step by step, in the settings of your domain (DNS)" />
               <Accordion type="single" collapsible className="px-4">
                 {dns.guides.map((g) => (
                   <AccordionItem key={g.title} value={g.title}>
@@ -198,7 +199,7 @@ export default function DeliverabilityPage() {
             </Card>
           ) : null}
           <Card className="overflow-hidden">
-            <CardHeader title="Inbox placement test" subtitle="Send a test to another mailbox of yours and see whether it lands in the inbox or in spam" />
+            <CardHeader title="Inbox or spam?" subtitle="Send a test to another mailbox of yours and see where it lands" />
             {seed ? (
               <div className="flex flex-wrap items-end gap-2 p-4">
                 <div className="min-w-56 flex-1">
@@ -246,9 +247,9 @@ export default function DeliverabilityPage() {
         <aside className="space-y-4">
           <Card className="p-4">
             <div className="flex items-center gap-3.5">
-              <Score value={h?.health.score ?? account.healthScore} size="lg" label="Inbox health" />
+              <Score value={h?.health.score ?? account.healthScore} size="lg" label="Health score" />
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-foreground">Inbox health</p>
+                <p className="text-[13px] font-semibold text-foreground">Health score</p>
                 <p className="truncate text-xs text-muted-foreground">{account.email}</p>
               </div>
             </div>
@@ -266,16 +267,17 @@ export default function DeliverabilityPage() {
             </ul>
             {h && (
               <div className="mt-4 grid grid-cols-3 gap-2 border-t pt-3 text-center">
+                <p className="col-span-3 text-left text-[11px] text-subtle-foreground">In the last 30 days</p>
                 {(
                   [
                     ["Sent", h.health.stats.sent],
-                    ["Bounced", h.health.stats.bounced],
+                    ["Came back", h.health.stats.bounced],
                     ["Replies", h.health.stats.replies],
                   ] as const
                 ).map(([k, v]) => (
                   <div key={k}>
                     <p className="text-[15px] font-semibold tabular text-foreground">{v}</p>
-                    <p className="text-[11px] text-subtle-foreground">{k} · 30d</p>
+                    <p className="text-[11px] text-subtle-foreground">{k}</p>
                   </div>
                 ))}
               </div>
@@ -283,17 +285,17 @@ export default function DeliverabilityPage() {
           </Card>
           <Card className="p-4">
             <p className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
-              <Flame className="size-4 text-warning" /> Warm-up
+              <Flame className="size-4 text-warning" /> Slow start
             </p>
             {account.warmupEnabled ? (
               <>
                 <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                   Day {account.warmupDay ?? 1}: up to <span className="font-semibold text-foreground">{account.todayLimit}</span> emails a day now, growing about 20% a day until {account.dailyLimit}.
                 </p>
-                <Progress value={warm} className="mt-3" aria-label="Warm-up progress" />
+                <Progress value={warm} className="mt-3" aria-label="Slow start progress" />
               </>
             ) : (
-              <p className="mt-1.5 text-xs text-muted-foreground">Off. Sending up to {account.todayLimit} a day.</p>
+              <p className="mt-1.5 text-xs text-muted-foreground">Off. Up to {account.todayLimit} emails a day.</p>
             )}
             <p className="mt-3 text-[11px] text-subtle-foreground">{account.sentToday} sent in the last 24 hours. Change limits in Settings.</p>
           </Card>

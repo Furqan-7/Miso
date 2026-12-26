@@ -23,7 +23,7 @@ export function autopilotStatus(s: AutopilotStats): AutopilotStatus {
   const base = { approved: s.approved, needed: approvals, editedShare };
   if (s.approved < approvals) return { ...base, unlocked: false, message: `Approve and send ${approvals - s.approved} more ${approvals - s.approved === 1 ? "email" : "emails"} to unlock autopilot.` };
   // One bounce in a small batch is bad luck; a pattern isn't
-  if (s.bounced > 1 && s.bounced / s.approved > maxBounceShare) return { ...base, unlocked: false, message: `Too many of your emails bounced (${s.bounced} of ${s.approved}). Autopilot unlocks again when fewer than 1 in 20 do.` };
+  if (s.bounced > 1 && s.bounced / s.approved > maxBounceShare) return { ...base, unlocked: false, message: `Too many of your emails came back (${s.bounced} of ${s.approved}). Autopilot unlocks again when fewer than 1 in 20 do.` };
   if (editedShare > maxEditedShare) return { ...base, unlocked: false, message: `You changed ${Math.round(editedShare * 100)}% of your last emails before sending. Autopilot unlocks when most drafts are right the first time.` };
   return { ...base, unlocked: true, message: "Autopilot is unlocked. You'll still review a sample." };
 }
@@ -46,6 +46,6 @@ export function brakeReason(s: BrakeStats): string | null {
   if (s.complaints >= 2) return `${s.complaints} people complained about your emails this week. Check who you're writing to and what you say, then resume.`;
   const unwanted = s.complaints + s.optOuts;
   if (unwanted >= 3 && unwanted / Math.max(1, s.recentSent) >= 0.05) return `${unwanted} people asked you to stop emailing them this week. Check who you're writing to and what you say, then resume.`;
-  if (s.recentBounced >= 3 && s.recentBounced / Math.max(1, s.recentSent) >= 0.1) return `${s.recentBounced} of your last ${s.recentSent} emails bounced. Sending to dead addresses hurts your mailbox. Check your contacts' addresses, then resume.`;
+  if (s.recentBounced >= 3 && s.recentBounced / Math.max(1, s.recentSent) >= 0.1) return `${s.recentBounced} of your last ${s.recentSent} emails came back. Writing to addresses that don't exist hurts your mailbox. Check your contacts' addresses, then resume.`;
   return null;
 }

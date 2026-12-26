@@ -23,28 +23,13 @@ export const FAQS: FaqItem[] = [
     short: "NOT KEPT",
   },
   {
-    q: "Is it open source?",
-    a: "Yes, under the AGPL licence. All of the code is on GitHub, so anybody can check what Miso does with an inbox, and the online version runs that same code.",
-    short: "ON GITHUB",
-  },
-  {
-    q: "Which AI writes the emails?",
-    a: "On your laptop you choose between Claude, Gemini and OpenAI. You can switch at any time, and you set the most it may cost in a day. Online, Miso picks the AI and pays for it.",
-    short: "YOUR PICK",
-  },
-  {
-    q: "Does Miso send email from its own servers?",
-    a: "No. You connect your own Gmail or Outlook and every email goes out from your mailbox, at a human pace, with daily limits and 90 seconds to 7 minutes between sends.",
-    short: "YOUR INBOX",
-  },
-  {
     q: "Will my inbox get flagged as spam?",
-    a: "Nobody can promise it won't, but Miso keeps the risk low: it checks your SPF, DKIM and DMARC records, warms a new inbox up from 5 emails a day, spaces them out, and pauses the inbox when too many bounce.",
-    short: "WARMED UP",
+    a: "Nobody can promise it won't, but Miso keeps the risk low: every email leaves from your own Gmail or Outlook. Miso checks that your address is set up right, starts a new inbox with 5 emails a day, spaces them out, and pauses when too many come back.",
+    short: "LOW RISK",
   },
   {
     q: "How does it find the right person's email?",
-    a: "It reads the company's team page, public GitHub activity and job posts, learns the email pattern (like first@ or f.last@), then asks the mail server. Some won't say, so you always see if an address is confirmed or a best guess.",
+    a: "It reads the company's team page, public GitHub activity and job posts, works out what their addresses look like (first@ or f.last@), then asks their mail server. Some won't say, so you always see if an address is confirmed or a best guess.",
     short: "CONFIRMED OR NOT",
   },
   {
@@ -58,13 +43,13 @@ export const FAQS: FaqItem[] = [
     short: "SOURCES SHOWN",
   },
   {
-    q: "What happens when someone replies?",
-    a: "Follow-ups stop on their own and the reply is sorted: interested, a referral, asked for your resume, or a no, with an answer drafted for you. An out-of-office only moves the next follow-up until they're back.",
-    short: "IT STOPS",
+    q: "What does the Chrome extension do?",
+    a: "On a job post, a LinkedIn profile or a company's site, one click saves it, finds the right person and writes the first email. It also fills in application forms, and you press submit. It only looks at a page when you click it.",
+    short: "ONE CLICK",
   },
   {
     q: "What about LinkedIn?",
-    a: "LinkedIn doesn't allow automated access, so Miso never scrapes it. The Chrome extension reads the profile or job you're looking at when you click it, and connection notes are written for you to send yourself.",
+    a: "LinkedIn doesn't allow automated access, so Miso never scrapes it. Miso writes the connection note, and you send it yourself.",
     short: "NO SCRAPING",
   },
   {

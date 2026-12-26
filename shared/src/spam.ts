@@ -76,12 +76,12 @@ export function checkSpam(subject: string, body: string): SpamCheckResult {
   const links = (body.match(/https?:\/\//g) ?? []).length;
   if (links > 3) {
     score += (links - 3) * 6;
-    issues.push(`${links} links (keep it to 1–2 in a cold email)`);
+    issues.push(`${links} links (keep it to 1–2)`);
   }
   const words = body.split(/\s+/).filter(Boolean).length;
   if (words > 220) {
     score += 10;
-    issues.push(`${words} words; cold emails under 150 words get more replies`);
+    issues.push(`${words} words; emails under 150 words get more replies`);
   }
   if (subject.length > 70) {
     score += 5;

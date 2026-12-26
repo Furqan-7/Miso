@@ -1,11 +1,12 @@
 "use client";
 
 import { FlaskConical, Mail, Pause, Play, Plus, RefreshCw, Unplug } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { MAIL_PROVIDER, MAIL_PROVIDERS } from "shared";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
+import { leaveToConnect, takeNext, type SignIn } from "@/app/lib/mailSignIn";
 import { del, patch, post } from "@/app/services/api";
 import type { EmailAccount, Mailboxes } from "@/app/types/api";
 import { Badge, Button, Card, ConfirmDialog, dateTime, Empty, ErrorNote, Input, Loading, Note, plural, StatusPill, SwitchField, timeAgo, useToast } from "../common";
@@ -134,13 +135,13 @@ function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: 
           </form>
           <div>
             <SwitchField
-              label="Warm up slowly"
+              label="Start slowly"
               description={box.warmupDay ? `Day ${box.warmupDay}: up to ${box.todayLimit} today, a little more each day.` : "Starts with a few emails a day, so your address doesn't look like a spammer's."}
               checked={box.warmupEnabled}
               disabled={busy !== null}
-              onChange={(warmupEnabled) => change("warm", { warmupEnabled }, warmupEnabled ? "Warm-up on" : "Warm-up off")}
+              onChange={(warmupEnabled) => change("warm", { warmupEnabled }, warmupEnabled ? "Starting slowly" : "Slow start is off")}
             />
-            {box.warmupDay && <Progress value={Math.min(100, (box.todayLimit / Math.max(box.dailyLimit, 1)) * 100)} className="mt-2.5 h-1" aria-label="Warm-up progress" />}
+            {box.warmupDay && <Progress value={Math.min(100, (box.todayLimit / Math.max(box.dailyLimit, 1)) * 100)} className="mt-2.5 h-1" aria-label="Slow start progress" />}
           </div>
         </div>
       )}
@@ -171,6 +172,7 @@ function Mailbox({ box, onChanged, onConnect }: { box: EmailAccount; onChanged: 
 }
 
 export function MailboxesTab() {
+  const router = useRouter();
   const params = useSearchParams();
   const { busy, error, run } = useAction();
   const { data, error: loadError, reload } = useApi<Mailboxes>("/mailboxes", { live: true });
@@ -181,18 +183,16 @@ export function MailboxesTab() {
   const ticket = params.get("connect");
   const problem = params.get("mailbox_error");
 
-  const connect = (provider: "google" | "microsoft") =>
-    run(provider, async () => {
-      window.location.assign((await post<{ url: string }>(`/mailboxes/oauth/${provider}/start`)).url);
-      await new Promise(() => undefined); // the page is leaving; keep the button busy until it's gone
-    });
+  const connect = (provider: SignIn) => run(provider, () => leaveToConnect(provider));
 
   // Back from Google or Microsoft. React runs effects twice in development, and a ticket works once
   const finishing = useRef(false);
   useEffect(() => {
     if (!ticket || finishing.current) return;
     finishing.current = true;
-    void run("finish", () => post<{ account: EmailAccount }>("/mailboxes/oauth/finish", { ticket }), (r) => `${r.account.email} is connected. We watch it for replies.`).then(async () => {
+    const next = takeNext();
+    void run("finish", () => post<{ account: EmailAccount }>("/mailboxes/oauth/finish", { ticket }), (r) => `${r.account.email} is connected. We watch it for replies.`).then(async (r) => {
+      if (r && next) return router.replace(next);
       window.history.replaceState(null, "", "/settings?tab=mailboxes");
       await reload();
     });

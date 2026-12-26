@@ -103,7 +103,7 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
           <Button variant="secondary" loading={busy === "research"} onClick={research}>
             <RefreshCw /> Refresh research
           </Button>
-          <Button loading={busy === "people"} disabled={!company.domain} title={company.domain ? undefined : "We don't know this company's website, so we can't look for people there"} onClick={findPeople}>
+          <Button variant={contacts.length ? "secondary" : "primary"} loading={busy === "people"} disabled={!company.domain} title={company.domain ? undefined : "We don't know this company's website, so we can't look for people there"} onClick={findPeople}>
             <Search /> Find people &amp; emails
           </Button>
         </div>
@@ -139,8 +139,8 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
             />
             {contacts.length ? (
               <div className="divide-y">
-                {contacts.map((c) => (
-                  <ContactRow key={c.id} contact={c} jobs={open} onChange={reload} />
+                {contacts.map((c, i) => (
+                  <ContactRow key={c.id} contact={c} jobs={open} main={i === 0} onChange={reload} />
                 ))}
               </div>
             ) : (
@@ -205,7 +205,7 @@ export default function CompanyPage({ params }: { params: Promise<{ id: string }
             {company.researchedAt && <p className="mt-4 text-[11px] text-subtle-foreground">Updated {timeAgo(company.researchedAt)}</p>}
             {data.replyScore && (
               <div className="mt-4 border-t pt-3">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">Do they answer cold emails?</p>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">Do they answer emails?</p>
                 <p className="mt-1 text-xs leading-relaxed text-secondary-foreground">{data.replyScore.text}</p>
               </div>
             )}

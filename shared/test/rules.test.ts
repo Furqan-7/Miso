@@ -950,7 +950,7 @@ describe("autopilot and brakes", () => {
   });
   it("stops a mailbox that bounces or upsets people", () => {
     const calm = { recentSent: 20, recentBounced: 0, complaints: 0, optOuts: 0 };
-    expect(brakeReason({ ...calm, recentBounced: 3 })).toMatch(/3 of your last 20 emails bounced/);
+    expect(brakeReason({ ...calm, recentBounced: 3 })).toMatch(/3 of your last 20 emails came back/);
     expect(brakeReason({ ...calm, recentSent: 5, complaints: 2 })).toMatch(/2 people complained/);
     expect(brakeReason({ ...calm, recentBounced: 2, complaints: 1 })).toBeNull();
     // Polite opt-outs only count once they're a pattern

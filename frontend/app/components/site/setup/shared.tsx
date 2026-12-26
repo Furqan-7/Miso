@@ -2,8 +2,6 @@
  * How it works: the steps and the heading.
  */
 
-import { AUTOPILOT_RULES } from "shared";
-
 export const STEPS = [
   {
     key: "resume",
@@ -12,15 +10,15 @@ export const STEPS = [
     seconds: 40,
   },
   {
-    key: "inbox",
-    title: "Connect your inbox",
-    body: "Gmail or Outlook. Every email goes out from your own address, and Miso checks that your domain is set up for it.",
+    key: "email",
+    title: "Connect your email",
+    body: "Gmail or Outlook. Every email goes out from your own address, so people see your name and answer you there.",
     seconds: 50,
   },
   {
-    key: "pace",
-    title: "Choose your pace",
-    body: `Approve each email yourself. Once ${AUTOPILOT_RULES.approvals} have gone out with few changes, you can put a campaign on autopilot.`,
+    key: "approve",
+    title: "Approve your first email",
+    body: "Pick a job and read the email Miso wrote. Change what you like. Nothing leaves without your yes.",
     seconds: 90,
   },
 ] as const;
@@ -35,7 +33,7 @@ export function SetupHeading({ center = false }: { center?: boolean }) {
         <span className="block text-[#a9a9a9]">You stay in charge.</span>
       </h2>
       <p className="mt-[24px] text-[14.5px] leading-5 tracking-[-0.01em] text-[#bcbcbc]">
-        Upload once, connect your inbox and choose how hands-on you want to be.
+        Three steps to your first email.
       </p>
     </div>
   );

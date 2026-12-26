@@ -90,8 +90,8 @@ function EditContact({ contact, onClose, onSaved }: { contact: Contact; onClose:
   );
 }
 
-/** One person: who they are, how sure we are of the address, and writing to them. `jobs` are the ones an email could be about. */
-export function ContactRow({ contact, jobs = [], onChange }: { contact: Contact; jobs?: Pick<Job, "id" | "title">[]; onChange?: () => void }) {
+/** One person: who they are, how sure we are of the address, and writing to them. `jobs` are the ones an email could be about. `main`: writing to this one is the page's main action. */
+export function ContactRow({ contact, jobs = [], main = false, onChange }: { contact: Contact; jobs?: Pick<Job, "id" | "title">[]; main?: boolean; onChange?: () => void }) {
   const { busy, run } = useAction({ toastErrors: true });
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -181,7 +181,7 @@ export function ContactRow({ contact, jobs = [], onChange }: { contact: Contact;
           <Button size="sm" variant="ghost" aria-label={`Edit ${contact.name}`} onClick={() => setEditing(true)}>
             <Pencil />
           </Button>
-          <Button size="sm" variant={open || contact.leftAt ? "secondary" : "primary"} onClick={() => setOpen(!open)} aria-expanded={open}>
+          <Button size="sm" variant={main && !open && !contact.leftAt ? "primary" : "secondary"} onClick={() => setOpen(!open)} aria-expanded={open}>
             {open ? <X /> : <PenLine />} {open ? "Close" : "Write"}
           </Button>
         </div>

@@ -22,7 +22,7 @@ function rowsFor(key: Tier["key"]): ReceiptRow[] {
     ["Address checks", n(l.emailVerificationsPerMonth, "month")],
     ["Inboxes", String(l.mailboxes)],
     ["Autopilot", yes(l.autopilot)],
-    ["Bulk + A/B tests", yes(l.bulkCampaigns && l.abTesting)],
+    ["Campaigns", yes(l.bulkCampaigns && l.abTesting)],
     ["WhatsApp alerts", yes(l.whatsappNotifications)],
   ];
 }

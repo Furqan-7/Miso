@@ -172,6 +172,6 @@ export async function weeklyReport(userId: string, { send = true } = {}) {
     `${sent} ${sent === 1 ? "email" : "emails"} sent, ${Math.round(replyRate * 100)}% reply rate, ${positive} positive ${positive === 1 ? "reply" : "replies"}.`,
     ...o.insights.slice(0, 3).map((i) => i.text),
   ];
-  if (send) await notify(userId, { type: "weekly_report", title: "Your weekly outreach report", body: lines.join(" "), link: "/analytics" });
+  if (send) await notify(userId, { type: "weekly_report", title: "Your weekly report", body: lines.join(" "), link: "/analytics" });
   return { ...o, summary: lines };
 }

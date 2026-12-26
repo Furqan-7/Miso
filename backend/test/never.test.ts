@@ -1,5 +1,5 @@
 import { appendFileSync } from "node:fs";
-import { and, between, eq, inArray } from "drizzle-orm";
+import { and, between, eq, inArray, lt } from "drizzle-orm";
 import { isInSendWindow } from "shared";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { db, pool, schema } from "db";
@@ -337,7 +337,9 @@ describe("whatever happens", () => {
       if (s.paused) await s.user.agent.post("/api/sending/resume").expect(200);
       s.paused = false;
     }
-    for (let i = 0; i < 30; i++, step++) {
+    // One look a day falls in working hours, so a mailbox with a long queue and a weekend in between gets more days
+    const waiting = async () => (await db.select({ id: schema.messages.id }).from(schema.messages).where(and(inArray(schema.messages.userId, senders.map((s) => s.user.id)), eq(schema.messages.status, "scheduled"), lt(schema.messages.scheduledAt, new Date(Date.now() - DAY))))).length;
+    for (let i = 0; i < 30 || (i < 90 && (await waiting())); i++, step++) {
       wait(i < 3 ? 15 : 360);
       await db.update(schema.emailAccounts).set({ status: "active", cooldownUntil: null, resumedAt: new Date() }).where(inArray(schema.emailAccounts.id, senders.map((s) => s.accountId)));
       const before = await standing();

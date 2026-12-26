@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bookmark, BookmarkCheck, ExternalLink, Info, OctagonAlert, Sparkles, Users } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkCheck, ChevronDown, ExternalLink, Info, OctagonAlert, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { payText } from "shared";
@@ -12,6 +12,7 @@ import { GhostCard } from "@/app/components/jobs/GhostCard";
 import { SOURCE_LABEL } from "@/app/components/jobs/JobCard";
 import { ContactRow } from "@/app/components/outreach/ContactRow";
 import { buttonVariants } from "@/app/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/app/components/ui/collapsible";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
@@ -29,6 +30,35 @@ interface Opinion {
 function yearly({ job, yearlyPay }: Detail) {
   if (!yearlyPay || !job.salaryPeriod || job.salaryPeriod === "year") return null;
   return payText({ salaryMin: yearlyPay.min, salaryMax: yearlyPay.max, currency: yearlyPay.currency, salaryPeriod: "year" });
+}
+
+/** An introduction, or a page made for the company: open when there's something in it already, folded away until then. */
+function StandOut({ detail: { job, connections, intros, proof }, company, onChanged }: { detail: Detail; company: NonNullable<Detail["company"]>; onChanged: () => Promise<boolean> }) {
+  // Decided once, so nothing jumps while somebody works in here
+  const [inUse] = useState({ people: connections.length + intros.length > 0, page: proof !== null });
+  const people = <PeopleYouKnow company={company} jobId={job.id} connections={connections} intros={intros} onChanged={onChanged} />;
+  const page = <ProofCard company={company} jobId={job.id} page={proof} onChanged={onChanged} />;
+  return (
+    <>
+      {inUse.people && people}
+      {inUse.page && page}
+      {!(inUse.people && inUse.page) && (
+        <Collapsible>
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-left hover:border-border-strong">
+            <span>
+              <span className="block text-[13px] font-medium text-foreground">Want to stand out more?</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{[!inUse.people && "Ask somebody you know for an introduction", !inUse.page && `make a page for ${company.name}`].filter(Boolean).join(", or ").replace(/^m/, "M")}.</span>
+            </span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-4 pt-4">
+            {!inUse.people && people}
+            {!inUse.page && page}
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </>
+  );
 }
 
 export default function JobPage({ params }: { params: Promise<{ id: string }> }) {
@@ -141,8 +171,7 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
               />
             )}
           </Card>
-          {company && <PeopleYouKnow company={company} jobId={job.id} connections={data.connections} intros={data.intros} onChanged={reload} />}
-          {company && <ProofCard company={company} jobId={job.id} page={data.proof} onChanged={reload} />}
+          {company && <StandOut detail={data} company={company} onChanged={reload} />}
           <Card>
             <CardHeader title="Job description" />
             <div className="prose-plain max-h-[32rem] overflow-y-auto p-4 text-[13px] leading-relaxed text-secondary-foreground">{job.description || "The post has no description. Open the posting to read it."}</div>

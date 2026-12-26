@@ -232,7 +232,7 @@ describe("is the domain set up to send?", () => {
     expect(c.spf.issues).toEqual(["SPF uses +all, which lets anyone send as you", "SPF doesn't include Microsoft (include:spf.protection.outlook.com)"]);
     expect(c.dkim).toMatchObject({ ok: false, selectors: [], issues: [expect.stringContaining("this can be fine")] });
     expect(c.dmarc).toMatchObject({ ok: false, record: null });
-    expect(c.guides.map((g) => g.title)).toEqual(["Fix SPF", "Turn on DKIM", "Add DMARC"]);
+    expect(c.guides.map((g) => g.title)).toEqual(["Say who may send as you (SPF)", "Sign your emails (DKIM)", "Add a rule against fakes (DMARC)"]);
   });
 
   it("asks nothing about personal addresses", async () => {

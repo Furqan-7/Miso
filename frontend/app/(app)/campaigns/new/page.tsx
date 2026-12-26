@@ -90,7 +90,7 @@ export default function NewCampaign() {
       {!pro && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-warning/25 bg-warning/[0.06] px-4 py-3 text-[13px] text-warning">
           <Lock className="size-4 shrink-0" />
-          <p className="min-w-0 flex-1">Bulk campaigns come with Pro. In your trial, draft emails one at a time from any job or company page. You approve each one, up to {limits.dailySends} a day.</p>
+          <p className="min-w-0 flex-1">Campaigns come with Pro. In your trial, you write emails one at a time from any job or company page. You approve each one, up to {limits.dailySends} a day.</p>
           <LinkButton href="/settings?tab=plan" size="sm" variant="secondary">
             See plans
           </LinkButton>
@@ -98,7 +98,7 @@ export default function NewCampaign() {
       )}
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="space-y-4">
-          <Section step={1} title="Who to reach" description="Matching jobs, one decision-maker per company.">
+          <Section step={1} title="Who to reach" description="Matching jobs, and the best person at each company.">
             <Input label="Campaign name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
             <Input label="Keywords" placeholder="react intern" hint="Every word has to be in the job: its title, company, place or text." value={f.query} onChange={(e) => setF({ ...f, query: e.target.value })} />
             <div className="grid gap-2.5">
@@ -122,7 +122,7 @@ export default function NewCampaign() {
 
           <Section step={2} title="How to send" description="Review each email yourself, or let it run.">
             <div role="radiogroup" aria-label="Mode" className="grid gap-2.5 sm:grid-cols-2">
-              <ChoiceCard active={f.mode === "approval"} onClick={() => setF({ ...f, mode: "approval" })} icon={<UserCheck />} title="Approval" body="Drafts wait in Needs approval. Nothing goes out until you approve it." />
+              <ChoiceCard active={f.mode === "approval"} onClick={() => setF({ ...f, mode: "approval" })} icon={<UserCheck />} title="I approve each email" body="Drafts wait under Emails. Nothing goes out until you approve it." />
               <ChoiceCard
                 active={f.mode === "autopilot"}
                 disabled={!pro || !autopilot?.unlocked}
@@ -165,10 +165,10 @@ export default function NewCampaign() {
               <SwitchField
                 label={
                   <span className="flex items-center gap-2">
-                    A/B test subject lines {!pro && <Badge tone="violet">Pro</Badge>}
+                    Try two subject lines {!pro && <Badge tone="violet">Pro</Badge>}
                   </span>
                 }
-                description="Two kinds of subject. Analytics names a winner once there are enough emails to be sure."
+                description="Results tells you which one gets more replies, once there are enough emails to be sure."
                 checked={f.abTest}
                 disabled={!pro}
                 onChange={(v) => setF({ ...f, abTest: v })}
@@ -181,7 +181,7 @@ export default function NewCampaign() {
               <Label>Follow up on day</Label>
               <Chips options={FOLLOWUP_DAYS} value={f.followups as never[]} onChange={(v) => setF({ ...f, followups: v })} labels={Object.fromEntries(FOLLOWUP_DAYS.map((d) => [d, `Day ${d}`]))} />
             </div>
-            <ol className="relative flex items-start gap-0 overflow-x-auto pb-1" aria-label="Sequence">
+            <ol className="relative flex items-start gap-0 overflow-x-auto pb-1" aria-label="Follow-up days">
               {[0, ...days].map((d, i, all) => (
                 <li key={d} className="flex min-w-[88px] flex-1 flex-col items-start">
                   <div className="flex w-full items-center">
@@ -200,7 +200,7 @@ export default function NewCampaign() {
           {error && <ErrorNote>{error}</ErrorNote>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" loading={busy === "preview"} onClick={look}>
-              <Eye /> Preview targets
+              <Eye /> See who gets an email
             </Button>
             <Button loading={busy === "launch"} disabled={!pro || busy !== null || !f.name.trim()} onClick={launch}>
               {f.mode === "autopilot" ? "Launch on autopilot" : "Create drafts for review"}
@@ -216,8 +216,8 @@ export default function NewCampaign() {
                 ["Match score", `${f.minScore}+`],
                 ["Company size", f.companySizes.length ? f.companySizes.map((s) => SIZE_LABEL[s as keyof typeof SIZE_LABEL]).join(", ") : "Any"],
                 ["Location", f.remoteOnly ? "Remote only" : "Anywhere"],
-                ["Mode", f.mode === "autopilot" ? "Autopilot" : "Approval"],
-                ["Emails per contact", String(days.length + 1)],
+                ["Who approves", f.mode === "autopilot" ? "Autopilot" : "You, each email"],
+                ["Emails per person", String(days.length + 1)],
                 ["Sends at", `${hour(f.preferredHour)}${f.weekdaysOnly ? ", weekdays" : ""}`],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-3">
@@ -247,11 +247,11 @@ export default function NewCampaign() {
             <ul className="mt-3 space-y-2 text-xs text-muted-foreground">
               {[
                 "Sends from your own mailbox, never a shared server",
-                `At most ${limits.dailySends} emails in 24 hours, fewer while a new mailbox warms up`,
+                `At most ${limits.dailySends} emails in 24 hours, fewer while your mailbox is new`,
                 "1.5 to 7 minutes between emails",
                 "Every email is checked again right before it leaves. If something is off, it waits for you",
                 "One person per company, and nobody you already wrote to",
-                "Stops by itself when addresses bounce or people complain",
+                "Stops by itself when emails come back or people complain",
               ].map((t) => (
                 <li key={t} className="flex gap-2">
                   <Check className="mt-0.5 size-3 shrink-0 text-subtle-foreground" />

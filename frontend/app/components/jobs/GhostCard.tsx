@@ -9,7 +9,7 @@ import { post } from "@/app/services/api";
 export const GHOST: Record<GhostCheck["level"], { label: string; tone: "ok" | "warn" | "bad" | "neutral" }> = {
   real: { label: "Looks real", tone: "ok" },
   unsure: { label: "Can't tell", tone: "neutral" },
-  ghost: { label: "May be a ghost job", tone: "warn" },
+  ghost: { label: "May not be real", tone: "warn" },
   closed: { label: "Closed", tone: "bad" },
 };
 
@@ -23,7 +23,7 @@ export function GhostCard({ jobId, ghost, replyScore, onChecked }: { jobId: stri
     <Card className="p-4">
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
-          <Ghost className="size-4 text-muted-foreground" /> Real or ghost?
+          <Ghost className="size-4 text-muted-foreground" /> Is this job real?
         </p>
         <Badge tone={look.tone}>{look.label}</Badge>
       </div>
@@ -40,7 +40,7 @@ export function GhostCard({ jobId, ghost, replyScore, onChecked }: { jobId: stri
       </Button>
       {replyScore && (
         <div className="mt-4 border-t pt-3">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">Do they answer cold emails?</p>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-subtle-foreground">Do they answer emails?</p>
           <p className="mt-1 text-xs leading-relaxed text-secondary-foreground">{replyScore.text}</p>
           {replyScore.known && <p className="mt-0.5 text-[11px] text-subtle-foreground">Counted over everyone on Miso. Nobody&apos;s name or email is shown.</p>}
         </div>

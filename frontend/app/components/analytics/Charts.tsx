@@ -28,7 +28,7 @@ function TimelineTooltip({ active, payload, label }: { active?: boolean; payload
           <span className="font-medium tabular text-foreground">{v(s.key)}</span>
         </p>
       ))}
-      {v("sent") > 0 && <p className="mt-1.5 border-t pt-1.5 text-subtle-foreground">Reply rate {pct(v("replies") / v("sent"))}</p>}
+      {v("sent") > 0 && <p className="mt-1.5 border-t pt-1.5 text-subtle-foreground">Got a reply: {pct(v("replies") / v("sent"))}</p>}
     </div>
   );
 }
@@ -80,7 +80,7 @@ export function RateBars({ rows, label, color = "var(--chart-1)", opens }: { row
   if (!visible.length) return <p className="px-4 py-8 text-center text-xs text-muted-foreground">Not enough data yet.</p>;
   const max = Math.max(0.01, ...visible.map((r) => r.replyRate));
   return (
-    <ul className="space-y-3 p-4" aria-label="Reply rate by group">
+    <ul className="space-y-3 p-4" aria-label="Replies by group">
       {visible.map((r, i) => (
         <Tooltip key={r.key}>
           <TooltipTrigger asChild>

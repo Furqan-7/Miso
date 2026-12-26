@@ -34,13 +34,13 @@ async function api<T = Record<string, unknown>>(page: Page, method: "get" | "pos
   return res.json();
 }
 
-/** A new account with a resume and a test mailbox, signed in and past the questions at the start. */
-async function newUser(page: Page) {
+/** A new account with a resume and, unless told otherwise, a test mailbox, signed in and past the questions at the start. */
+async function newUser(page: Page, { mailbox = true } = {}) {
   const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
   await api(page, "post", "/auth/signup", { name: "Kiran Rao", email, password: PASSWORD, timezone: "Asia/Kolkata" });
   await api(page, "post", "/profile/resume", { text: RESUME });
   await api(page, "post", "/profile/complete-onboarding", {});
-  await api(page, "post", "/mailboxes/dev", { email });
+  if (mailbox) await api(page, "post", "/mailboxes/dev", { email });
   return email;
 }
 
@@ -66,7 +66,7 @@ const sideways = (page: Page) => page.evaluate(() => document.documentElement.sc
 
 test("landing page explains the product", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /Stop sending forms/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Email the person hiring/ })).toBeVisible();
   await expect(page.getByRole("banner").getByRole("link", { name: "Miso on GitHub" })).toHaveAttribute("href", "https://github.com/Furqan-7/Miso");
   await expect(page.getByText(/^Online/).first()).toBeVisible();
   await shot(page, "01-landing");
@@ -111,11 +111,72 @@ test("new user onboards from resume text to a scored feed", async ({ page }) => 
   await page.getByRole("button", { name: "remote" }).click();
   await shot(page, "03-onboarding-prefs");
   await page.getByRole("button", { name: "Continue" }).click(); // → voice
-  await page.getByRole("button", { name: "Finish and see my matches" }).click();
-  await page.waitForURL("**/dashboard?tab=matches");
+  await page.getByRole("button", { name: "Continue" }).click(); // → their email
+  await expect(page.getByRole("heading", { name: "Connect your email" })).toBeVisible();
+  await shot(page, "03b-onboarding-email");
+  await page.getByRole("button", { name: "Later" }).click();
+  await page.waitForURL("**/dashboard");
   await expect(page.getByRole("heading", { name: /Good to see you, Kiran/ })).toBeVisible();
   await expect(page.getByText("Frontend Engineering Intern").first()).toBeVisible();
   await shot(page, "04-dashboard-new-user");
+});
+
+test("a new account gets three steps, and the numbers only once an email is on its way", async ({ page }) => {
+  await newUser(page, { mailbox: false });
+  await page.goto("/dashboard");
+  const now = page.getByRole("main").locator('[aria-current="step"]');
+  await expect(now).toContainText("Connect your email");
+  await expect(page.getByText("Emails sent")).toBeHidden();
+  await now.getByRole("button", { name: "Use a test mailbox" }).click();
+  await expect(now).toContainText("Pick a job");
+  await expect(page.getByRole("link", { name: "Connect your email" })).toBeHidden();
+  await now.getByRole("link", { name: "Find a job to email" }).click();
+  await page.waitForURL("**/jobs");
+
+  await openJob(page, "Full-stack Engineer");
+  await expect(now).toContainText("Resume");
+  // They can go ahead and write first
+  await page.getByRole("button", { name: "Write the email" }).click();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(/Sam/);
+  await page.goto("/dashboard");
+  await expect(now).toContainText("Approve your first email");
+  await now.getByRole("link", { name: "Read the draft" }).click();
+  await sendNow(page);
+  await page.goto("/dashboard");
+  await expect(page.getByText("Emails sent")).toBeVisible();
+  await expect(page.getByText("Three steps to your first email")).toBeHidden();
+});
+
+test("connecting Gmail from the first steps ends on Home, and in Settings it stays there", async ({ page }) => {
+  await newUser(page, { mailbox: false });
+  // Google itself isn't here: its page sends the browser straight back with a ticket, as the real one does
+  const mailbox = { id: "m1", email: "kiran@gmail.com", provider: "gmail", status: "active" };
+  await page.route("**/backend/mailboxes", (r) => r.fulfill({ json: { items: [], oauth: { google: true, microsoft: true, dev: false } } }));
+  await page.route("**/backend/mailboxes/oauth/google/start", (r) => r.fulfill({ json: { url: "/settings?connect=a-ticket-from-google" } }));
+  await page.route("**/backend/mailboxes/oauth/finish", (r) => r.fulfill({ json: { account: mailbox } }));
+
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Connect Gmail" }).click();
+  await expect(page.getByText("kiran@gmail.com is connected")).toBeVisible();
+  await page.waitForURL("**/dashboard");
+
+  await page.goto("/settings?tab=mailboxes");
+  await page.getByRole("button", { name: "Connect Gmail" }).click();
+  await expect(page.getByText("kiran@gmail.com is connected")).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\?tab=mailboxes$/);
+});
+
+test("the menu: five pages, and the rest under More", async ({ page }) => {
+  await loginDemo(page);
+  const menu = page.getByRole("complementary", { name: "Workspace" });
+  for (const name of ["Home", "Jobs", "Emails", "Inbox", "Tracker"]) await expect(menu.getByRole("link", { name: new RegExp(`^${name}`) })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Results" })).toBeHidden();
+  await menu.getByRole("button", { name: "More" }).click();
+  await menu.getByRole("link", { name: "Results" }).click();
+  await expect(page.getByRole("heading", { name: "Results", exact: true })).toBeVisible();
+  // Straight to a page that's under More: it's open there
+  await page.goto("/deliverability");
+  await expect(menu.getByRole("link", { name: "Email health" })).toBeVisible();
 });
 
 test("signing in brings you back to the page you wanted, and never to another site", async ({ page, baseURL }) => {
@@ -193,8 +254,8 @@ test("an email from a job: drafted, checked, sent, and taken back", async ({ pag
 test("one job, start to finish: real or ghost, tailored resume, applied, then the email that says so", async ({ page }) => {
   await newUser(page);
   await openJob(page, "Frontend Engineering Intern");
-  await expect(page.getByText(/Looks real|Can't tell|May be a ghost job/).first()).toBeVisible();
-  await expect(page.getByText("Do they answer cold emails?")).toBeVisible();
+  await expect(page.getByText(/Looks real|Can't tell|May not be real/).first()).toBeVisible();
+  await expect(page.getByText("Do they answer emails?")).toBeVisible();
 
   await page.getByRole("button", { name: "Tailor it to this job" }).click();
   const resume = page.getByRole("dialog");
@@ -277,12 +338,12 @@ test("company research card, tracker, inbox, analytics, deliverability, settings
 
   for (const [path, heading, name] of [
     ["/inbox", "Inbox", "17-inbox"],
-    ["/outreach", "Outreach", "18-outreach"],
+    ["/outreach", "Emails", "18-outreach"],
     ["/campaigns", "Campaigns", "19-campaigns"],
     ["/campaigns/new", "New campaign", "20-campaign-new"],
     ["/network", "People you know", "21-network"],
-    ["/analytics", "Analytics", "22-analytics"],
-    ["/deliverability", "Deliverability", "23-deliverability"],
+    ["/analytics", "Results", "22-analytics"],
+    ["/deliverability", "Email health", "23-deliverability"],
     ["/settings", "Settings", "24-settings"],
   ] as const) {
     await page.goto(path);
@@ -320,6 +381,10 @@ test("inbox: answering somebody leaves five minutes to change your mind", async 
 
 test("the switch that stops everything", async ({ page }) => {
   await newUser(page);
+  // It shows up with the first email that could be stopped
+  await openJob(page, "Full-stack Engineer");
+  await page.getByRole("button", { name: "Write the email" }).click();
+  await sendNow(page);
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Live", exact: true }).click();
   await expect.poll(async () => (await api<{ user: { sendingPaused: boolean } }>(page, "get", "/auth/me")).user.sendingPaused).toBe(true);
@@ -358,7 +423,8 @@ test("an email you're editing is still there after you closed it", async ({ page
   await page.getByRole("button", { name: "Write", exact: true }).first().click();
   await page.getByRole("button", { name: "Draft email" }).click();
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue(/Sam/);
-  await page.getByRole("link", { name: "Outreach", exact: true }).first().click();
+  await page.getByRole("link", { name: /^Emails/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Emails", exact: true })).toBeVisible();
   const row = page.getByRole("button", { name: /Sam Lee/ }).first();
   await row.click();
   const subject = page.getByLabel("Subject", { exact: true });
@@ -430,19 +496,19 @@ test("tracker: a card can be dragged, and Interview builds the prep pack", async
   await shot(page, "27-prep-pack");
 });
 
-test("trial: campaign builder explains bulk campaigns need Pro", async ({ page }) => {
+test("trial: campaign builder explains that campaigns need Pro", async ({ page }) => {
   await loginDemo(page);
   await page.goto("/campaigns/new");
-  await expect(page.getByText(/Bulk campaigns come with Pro/)).toBeVisible();
+  await expect(page.getByText(/Campaigns come with Pro/)).toBeVisible();
   await expect(page.getByRole("radio", { name: "Autopilot" })).toBeDisabled();
 });
 
-test("deliverability: run SPF/DKIM/DMARC checks", async ({ page }) => {
+test("email health: is the address set up right?", async ({ page }) => {
   await loginDemo(page);
   await page.goto("/deliverability");
   await page.getByRole("button", { name: "Run checks" }).click();
-  await expect(page.getByText("DNS records checked")).toBeVisible();
-  await expect(page.getByText("Inbox health")).toBeVisible();
+  await expect(page.getByText("Checked", { exact: true })).toBeVisible();
+  await expect(page.getByText("Health score")).toBeVisible();
   await shot(page, "28-deliverability-checked");
 });
 

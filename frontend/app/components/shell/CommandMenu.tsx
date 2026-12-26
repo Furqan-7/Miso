@@ -1,23 +1,25 @@
 "use client";
 
-import { BarChart3, Briefcase, Building2, GraduationCap, Inbox, LayoutDashboard, Pause, Play, Plus, Send, ServerCog, Settings, ShieldCheck, SquareKanban, Users, Zap } from "lucide-react";
+import { BarChart3, Briefcase, Building2, GraduationCap, Inbox, LayoutDashboard, Pause, Play, Plus, Search, Send, ServerCog, Settings, ShieldCheck, SquareKanban, Users, Zap, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { planAllows } from "shared";
 import { useAction } from "@/app/hooks/useAction";
 import { api, post } from "@/app/services/api";
 import type { Company, Job, User } from "@/app/types/api";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "../ui/command";
 
-const PAGES = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+/** `also`: other words that find the page. */
+const PAGES: { href: string; label: string; also?: string; icon: LucideIcon }[] = [
+  { href: "/dashboard", label: "Home", also: "dashboard", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
-  { href: "/outreach", label: "Outreach", icon: Send },
+  { href: "/outreach", label: "Emails", also: "outreach needs approval", icon: Send },
   { href: "/campaigns", label: "Campaigns", icon: Zap },
   { href: "/inbox", label: "Inbox", icon: Inbox },
   { href: "/tracker", label: "Tracker", icon: SquareKanban },
-  { href: "/network", label: "Connections", icon: Users },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/deliverability", label: "Deliverability", icon: ShieldCheck },
+  { href: "/network", label: "People you know", also: "connections introductions", icon: Users },
+  { href: "/analytics", label: "Results", also: "analytics", icon: BarChart3 },
+  { href: "/deliverability", label: "Email health", also: "deliverability spam", icon: ShieldCheck },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -54,11 +56,13 @@ export function CommandMenu({ open, onOpenChange, user, onSendingChanged }: { op
     router.push(href);
   };
   const matches = (label: string) => !query || label.toLowerCase().includes(query.toLowerCase());
-  const pages = [
+  const campaigns = planAllows(user.plan, "bulkCampaigns");
+  const main = campaigns ? "New campaign" : "Find a job to email";
+  const pages: typeof PAGES = [
     ...PAGES,
     ...(user.orgId ? [{ href: "/org", label: "Placement cell", icon: GraduationCap }] : []),
     ...(user.admin ? [{ href: "/admin", label: "Server", icon: ServerCog }] : []),
-  ].filter((p) => matches(p.label));
+  ].filter((p) => matches(`${p.label} ${p.also ?? ""}`));
   const setPaused = (paused: boolean) =>
     run(
       "sending",
@@ -110,11 +114,11 @@ export function CommandMenu({ open, onOpenChange, user, onSendingChanged }: { op
           </CommandGroup>
         )}
         <CommandSeparator />
-        {(matches("new campaign") || matches("pause") || matches("resume")) && (
+        {(matches(main) || matches("pause") || matches("resume")) && (
           <CommandGroup heading="Actions">
-            {matches("new campaign") && (
-              <CommandItem value="action-new-campaign" onSelect={() => go("/campaigns/new")}>
-                <Plus /> New campaign
+            {matches(main) && (
+              <CommandItem value="action-main" onSelect={() => go(campaigns ? "/campaigns/new" : "/jobs")}>
+                {campaigns ? <Plus /> : <Search />} {main}
               </CommandItem>
             )}
             {matches("pause") && (

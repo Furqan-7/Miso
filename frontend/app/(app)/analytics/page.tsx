@@ -14,7 +14,6 @@ import type { RateRow } from "@/app/types/api";
 
 interface Overview {
   totals: { sent: number; delivered: number; bounced: number; opened: number; replied: number; positive: number; openRate: number; replyRate: number; positiveRate: number; bounceRate: number };
-  byTemplate: RateRow[];
   bySubject: RateRow[];
   byRole: RateRow[];
   byCompanySize: RateRow[];
@@ -44,6 +43,9 @@ function Kpi({ label, value, hint, icon, tone }: { label: string; value: ReactNo
 
 const INSIGHT_ICON: Record<string, ReactNode> = { warning: <AlertTriangle className="size-3.5 text-warning" />, comparison: <ArrowRightLeft className="size-3.5 text-brand" /> };
 
+/** How much there is behind it. */
+const SURE: Record<string, string> = { high: "We're fairly sure", medium: "Likely", low: "An early sign" };
+
 export default function AnalyticsPage() {
   // Emails from a laptop carry no picture that says when they're opened
   const { local } = useSession();
@@ -58,17 +60,16 @@ export default function AnalyticsPage() {
   const breakdowns: { title: string; rows: RateRow[]; color: string }[] = [
     { title: "Company size", rows: data.byCompanySize, color: "var(--chart-1)" },
     { title: "Who you emailed", rows: data.byContactRole, color: "var(--chart-1)" },
-    { title: "Role", rows: data.byRole, color: "var(--chart-1)" },
+    { title: "Kind of job", rows: data.byRole, color: "var(--chart-1)" },
     { title: "Tone", rows: data.byTone, color: "var(--chart-1)" },
-    { title: "Sequence step", rows: data.byStep, color: "var(--chart-1)" },
-    { title: "Template", rows: data.byTemplate, color: "var(--chart-1)" },
+    { title: "First email or follow-up", rows: data.byStep, color: "var(--chart-1)" },
   ];
 
   return (
     <>
       <PageHeader
-        title="Analytics"
-        subtitle="What's working for you, from your own sends."
+        title="Results"
+        subtitle="What's working for you, from the emails you sent."
         actions={
           <>
             <Select aria-label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-36">
@@ -95,10 +96,10 @@ export default function AnalyticsPage() {
       />
 
       <div className={cn("mb-4 grid grid-cols-2 gap-3", local ? "lg:grid-cols-4" : "lg:grid-cols-5")}>
-        <Kpi label="Sent" value={t.sent} hint={`${t.bounced} bounced (${pct(t.bounceRate)})`} icon={<Send />} tone="bg-chart-1/15 text-chart-1" />
-        {!local && <Kpi label="Open rate" value={pct(t.openRate)} hint="Rough: some mail apps hide or fake opens" icon={<MailOpen />} tone="bg-violet/15 text-violet" />}
-        <Kpi label="Reply rate" value={pct(t.replyRate)} hint={`${t.replied} replies`} icon={<Reply />} tone="bg-success/15 text-success" />
-        <Kpi label="Positive" value={pct(t.positiveRate)} hint="Interested, referral or resume" icon={<ThumbsUp />} tone="bg-warning/15 text-warning" />
+        <Kpi label="Sent" value={t.sent} hint={`${t.bounced} came back (${pct(t.bounceRate)})`} icon={<Send />} tone="bg-chart-1/15 text-chart-1" />
+        {!local && <Kpi label="Opened" value={pct(t.openRate)} hint="Rough: some mail apps hide or fake opens" icon={<MailOpen />} tone="bg-violet/15 text-violet" />}
+        <Kpi label="Got a reply" value={pct(t.replyRate)} hint={`${t.replied} replies`} icon={<Reply />} tone="bg-success/15 text-success" />
+        <Kpi label="Good replies" value={pct(t.positiveRate)} hint="Interested, referral or resume" icon={<ThumbsUp />} tone="bg-warning/15 text-warning" />
         <Kpi label="Follow-up replies" value={followupReplies} hint="Replies that came after a follow-up" icon={<Sparkles />} tone="bg-muted text-secondary-foreground" />
       </div>
 
@@ -108,7 +109,7 @@ export default function AnalyticsPage() {
           <TimelineChart data={data.timeline} />
         </Card>
         <Card className="flex flex-col">
-          <CardHeader title="Insights" subtitle="Plain-language findings from your data" />
+          <CardHeader title="What we noticed" subtitle="What your emails show so far" />
           {data.insights.length ? (
             <ul className="divide-y">
               {data.insights.map((i) => (
@@ -116,18 +117,18 @@ export default function AnalyticsPage() {
                   <span className="mt-0.5 shrink-0">{INSIGHT_ICON[i.kind] ?? <Lightbulb className="size-3.5 text-violet" />}</span>
                   <div className="min-w-0">
                     <p className="text-secondary-foreground">{i.text}</p>
-                    <p className="mt-0.5 text-[11px] text-subtle-foreground">{i.confidence} confidence</p>
+                    <p className="mt-0.5 text-[11px] text-subtle-foreground">{SURE[i.confidence] ?? i.confidence}</p>
                   </div>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="flex flex-1 items-center justify-center p-6 text-center text-xs text-muted-foreground">Insights appear after about 20 sends.</p>
+            <p className="flex flex-1 items-center justify-center p-6 text-center text-xs text-muted-foreground">This fills in after about 20 emails.</p>
           )}
         </Card>
       </div>
 
-      <h2 className="mb-2.5 text-[14px] font-semibold text-foreground">Reply rate by</h2>
+      <h2 className="mb-2.5 text-[14px] font-semibold text-foreground">Who replies to you</h2>
       <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {breakdowns.map((b) => (
           <Card key={b.title}>

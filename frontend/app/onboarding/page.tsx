@@ -1,19 +1,20 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Briefcase, Check, ChevronDown, FileUp, GraduationCap, Link2, PenLine, SlidersHorizontal, Sparkles, UploadCloud, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Briefcase, Check, ChevronDown, FileUp, GraduationCap, Link2, Mail, MailCheck, PenLine, SlidersHorizontal, Sparkles, UploadCloud, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Badge, Button, ErrorNote, Input, Loading, plural, SwitchField, TagInput, Textarea, useToast } from "@/app/components/common";
+import { Badge, Button, ErrorNote, Input, Loading, Note, plural, SwitchField, TagInput, Textarea, useToast } from "@/app/components/common";
 import { Logo } from "@/app/components/Logo";
 import { Field, PlaceFields, RoleFields } from "@/app/components/profile/PreferenceFields";
 import { AiKey } from "@/app/components/settings/AiKey";
+import { canConnect, ConnectEmail } from "@/app/components/settings/ConnectEmail";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/app/components/ui/collapsible";
 import { useAction } from "@/app/hooks/useAction";
 import { useApi } from "@/app/hooks/useApi";
 import { cn } from "@/app/lib/utils";
 import { api, post, put } from "@/app/services/api";
-import type { AiState, Profile, User } from "@/app/types/api";
+import type { AiState, Mailboxes, Profile, User } from "@/app/types/api";
 
 const ALL_STEPS = [
   { id: "You", hint: "Name and email", icon: UserRound },
@@ -23,6 +24,7 @@ const ALL_STEPS = [
   { id: "Experience", hint: "Roles you want", icon: Briefcase },
   { id: "Preferences", hint: "Where and how", icon: SlidersHorizontal },
   { id: "Your voice", hint: "How you write", icon: PenLine },
+  { id: "Your email", hint: "Where emails leave from", icon: Mail },
 ] as const;
 /** Online, signing up has asked for the name already, and the AI comes with Miso. */
 const LAPTOP_ONLY: readonly string[] = ["You", "Your AI"];
@@ -38,7 +40,9 @@ function Heading({ title, body }: { title: string; body: string }) {
 }
 
 function Setup({ user, saved, local }: { user: User; saved: Profile; local: boolean }) {
-  const STEPS = ALL_STEPS.filter((s) => local || !LAPTOP_ONLY.includes(s.id));
+  const mail = useApi<Mailboxes>("/mailboxes");
+  const STEPS = ALL_STEPS.filter((s) => (local || !LAPTOP_ONLY.includes(s.id)) && (s.id !== "Your email" || !mail.data || canConnect(mail.data)));
+  const mailbox = mail.data?.items[0];
   const router = useRouter();
   const toast = useToast();
   const { busy, error, setError, run } = useAction();
@@ -74,6 +78,7 @@ function Setup({ user, saved, local }: { user: User; saved: Profile; local: bool
 
   const next = () =>
     run("next", async () => {
+      if (now === "Your email") return router.push("/dashboard");
       if (now === "You") await put("/profile", you);
       else if (now === "Links") {
         const links = Object.fromEntries((["github", "portfolio", "linkedin"] as const).filter((k) => (p.links[k] ?? "") !== (read[k] ?? "")).map((k) => [k, p.links[k] ?? ""]));
@@ -93,9 +98,11 @@ function Setup({ user, saved, local }: { user: User; saved: Profile; local: bool
         });
         setP(r.profile);
       }
-      if (step < STEPS.length - 1) return go(step + 1);
-      await post("/profile/complete-onboarding");
-      router.push("/dashboard?tab=matches");
+      const after = STEPS.at(step + 1);
+      // The setup is done before the mailbox: Google and Microsoft bring people back to a page that's only for who's done
+      if (!after || after.id === "Your email") await post("/profile/complete-onboarding");
+      if (after) go(step + 1);
+      else router.push("/dashboard");
     });
 
   return (
@@ -272,6 +279,23 @@ function Setup({ user, saved, local }: { user: User; saved: Profile; local: bool
                   </>
                 )}
 
+                {now === "Your email" && (
+                  <>
+                    <Heading title="Connect your email" body={`Your emails leave from your own inbox, so people see your name and answer you there. Nothing goes out until you approve it. ${local ? "What Miso needs for this stays on this computer." : "We never see your password."}`} />
+                    {mailbox ? (
+                      <Note tone="ok" icon={<MailCheck />} title={`${mailbox.email} is connected`}>
+                        You&apos;re ready to write your first email.
+                      </Note>
+                    ) : mail.data ? (
+                      <ConnectEmail data={mail.data} start={you.email} next="/dashboard" onChanged={mail.reload} />
+                    ) : mail.error ? (
+                      <ErrorNote>{mail.error}</ErrorNote>
+                    ) : (
+                      <Loading />
+                    )}
+                  </>
+                )}
+
                 {error && <ErrorNote>{error}</ErrorNote>}
               </motion.div>
             </AnimatePresence>
@@ -279,8 +303,8 @@ function Setup({ user, saved, local }: { user: User; saved: Profile; local: bool
               <Button variant="ghost" disabled={step === 0 || busy !== null} onClick={() => go(step - 1)}>
                 <ArrowLeft /> Back
               </Button>
-              <Button loading={busy === "next"} onClick={next} disabled={busy !== null || (now === "Resume" && p.skills.length === 0 && !p.resumeFileName) || (now === "You" && !(you.name.trim() && you.email.trim()))}>
-                {step === STEPS.length - 1 ? "Finish and see my matches" : now === "Your AI" && !ai.data?.model ? "Continue without AI" : "Continue"}
+              <Button variant={now === "Your email" && !mailbox ? "secondary" : "primary"} loading={busy === "next"} onClick={next} disabled={busy !== null || (now === "Resume" && p.skills.length === 0 && !p.resumeFileName) || (now === "You" && !(you.name.trim() && you.email.trim()))}>
+                {now === "Your email" && !mailbox ? "Later" : step === STEPS.length - 1 ? "Finish and see my matches" : now === "Your AI" && !ai.data?.model ? "Continue without AI" : "Continue"}
                 {busy !== "next" && <ArrowRight />}
               </Button>
             </div>

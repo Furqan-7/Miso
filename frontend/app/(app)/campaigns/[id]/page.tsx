@@ -64,7 +64,7 @@ export default function CampaignDetail({ params }: { params: Promise<{ id: strin
     { label: "Scheduled", value: count("scheduled"), tone: "text-brand" },
     { label: "Sent", value: sent, tone: "text-foreground" },
     ...(local ? [] : [{ label: "Opened, roughly", value: sent ? pct(opened / sent) : "–", tone: "text-foreground" }]),
-    { label: "Reply rate", value: sent ? pct(count("replied") / sent) : "–", tone: "text-success" },
+    { label: "Got a reply", value: sent ? pct(count("replied") / sent) : "–", tone: "text-success" },
   ];
 
   return (
@@ -75,7 +75,7 @@ export default function CampaignDetail({ params }: { params: Promise<{ id: strin
           <span className="flex flex-wrap items-center gap-2">
             <StatusPill tone={campaign.status === "active" ? "ok" : campaign.status === "paused" ? "warn" : "neutral"}>{campaign.status}</StatusPill>
             <span>
-              {campaign.mode === "autopilot" ? "Autopilot" : "Approval mode"} · {campaign.tone} tone · follow-ups on day {campaign.sequence.slice(1).map((s) => s.dayOffset).join(", ") || "none"}
+              {campaign.mode === "autopilot" ? "Autopilot" : "You approve each email"} · {campaign.tone} tone · follow-ups on day {campaign.sequence.slice(1).map((s) => s.dayOffset).join(", ") || "none"}
             </span>
           </span>
         }

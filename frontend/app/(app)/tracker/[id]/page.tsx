@@ -146,7 +146,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
                   {job.title}
                 </Link>
               ) : (
-                (app.roleTitle ?? "General outreach")
+                (app.roleTitle ?? "No specific job")
               )}
               {contact ? ` · ${contact.name}${contact.title ? `, ${contact.title}` : ""}` : ""} · added {timeAgo(app.createdAt)}
             </p>
@@ -261,7 +261,7 @@ export default function ApplicationDetail({ params }: { params: Promise<{ id: st
                     {(x.m.body || x.m.textNote) && <EmailText email={x.m} className="mt-2.5 text-[13px] leading-relaxed text-secondary-foreground" />}
                     {OPEN_STATUSES.includes(x.m.status) && (
                       <Link href={`/outreach?message=${x.m.id}`} className="mt-3 inline-block text-xs text-foreground underline-offset-4 hover:underline">
-                        {x.m.status === "planned" || x.m.status === "scheduled" ? "Open in Outreach" : "Review it in Outreach"}
+                        {x.m.status === "planned" || x.m.status === "scheduled" ? "Open in Emails" : "Review it in Emails"}
                       </Link>
                     )}
                   </Card>

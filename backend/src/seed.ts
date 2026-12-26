@@ -144,7 +144,7 @@ async function seedOutreachHistory(userId: string) {
       await db.update(schema.messages).set({ repliedAt: rAt }).where(eq(schema.messages.id, msg.id));
       await db.insert(schema.replies).values({ userId, messageId: msg.id, applicationId: app.id, fromEmail: contact.email, subject: `Re: ${msg.subject}`, body: bodies[reply], suggestedReply: suggested[reply], receivedAt: rAt, category: reply, confidence: 0.9, handled: reply === "rejected", providerMessageId: `seed-reply-${app.id}` });
       events.push({ type: "reply", payload: { category: reply, summary: bodies[reply].slice(0, 60) }, createdAt: rAt });
-      if (stage !== "emailed") events.push({ type: "stage_changed", payload: { from: "emailed", to: stage === "interview" ? "replied" : stage, reason: `reply classified as ${reply}` }, createdAt: rAt });
+      if (stage !== "emailed") events.push({ type: "stage_changed", payload: { from: "emailed", to: stage === "interview" ? "replied" : stage, reason: "they replied" }, createdAt: rAt });
       if (stage === "interview") events.push({ type: "stage_changed", payload: { from: "replied", to: "interview", reason: "meeting booked" }, createdAt: new Date(rAt.getTime() + 6 * 3600000) });
     }
     await db.insert(schema.applicationEvents).values(events.map((e) => ({ applicationId: app.id, ...e })));

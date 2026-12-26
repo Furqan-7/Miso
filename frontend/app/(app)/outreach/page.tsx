@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCheck, FileText, MessageSquare, PauseCircle, Send, StickyNote } from "lucide-react";
+import { CheckCheck, FileText, MessageSquare, PauseCircle, Search, Send, StickyNote } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { MessageEditor, saveUnsaved } from "@/app/components/outreach/MessageEditor";
@@ -19,9 +19,9 @@ const tabOf = (m: Message): Tab => (Object.keys(TABS) as (keyof typeof TABS)[]).
 const KIND = { linkedin_note: { label: "LinkedIn note", icon: StickyNote }, linkedin_dm: { label: "LinkedIn DM", icon: MessageSquare }, cover_letter: { label: "Cover letter", icon: FileText } } as Record<string, { label: string; icon: typeof StickyNote }>;
 const EMPTY: Record<Tab, [title: string, body: string]> = {
   attention: ["Nothing on hold", "When a check fails, the email waits here with the reason. Nothing goes out until you've looked at it."],
-  pending_approval: ["Nothing waiting for approval", "Draft an email from any job or company page, or launch a campaign."],
+  pending_approval: ["Nothing waiting for approval", "Pick a job, and Miso writes the email to the person hiring. It waits here until you approve it."],
   scheduled: ["Nothing scheduled", "Approved emails wait here until they leave. You can take them back until then."],
-  sent: ["Nothing sent yet", "Draft an email from any job or company page, or launch a campaign."],
+  sent: ["Nothing sent yet", "Pick a job, and Miso writes the email to the person hiring. Once you approve it and it leaves, it shows up here."],
   generated: ["Nothing written yet", "Open a contact and write a LinkedIn note, DM or cover letter. You copy and send these yourself."],
 };
 
@@ -60,7 +60,7 @@ function Outreach() {
   return (
     <>
       <PageHeader
-        title="Outreach"
+        title="Emails"
         subtitle="Every email is checked when you approve it and again right before it leaves. If a check fails, it waits for you."
         actions={
           tab === "pending_approval" && items.length > 1 ? (
@@ -123,8 +123,8 @@ function Outreach() {
                   body={EMPTY[tab][1]}
                   action={
                     tab === "attention" || tab === "scheduled" ? undefined : (
-                      <LinkButton href="/campaigns/new" variant="secondary" size="sm">
-                        Create a campaign
+                      <LinkButton href="/jobs" size="sm">
+                        <Search /> Find a job to email
                       </LinkButton>
                     )
                   }

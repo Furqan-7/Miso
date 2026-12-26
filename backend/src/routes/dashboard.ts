@@ -26,6 +26,10 @@ const usedToday = (userId: string, now = new Date()) => and(eq(schema.messages.u
 
 const activeMailboxes = (userId: string) => db.select().from(schema.emailAccounts).where(and(eq(schema.emailAccounts.userId, userId), eq(schema.emailAccounts.status, "active")));
 
+/** The user said yes to at least one email. Until then there's nothing to count, and the app shows the first steps instead. */
+const everApproved = async (userId: string) =>
+  (await db.select({ id: schema.messages.id }).from(schema.messages).where(and(eq(schema.messages.userId, userId), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, ["scheduled", ...OUT]))).limit(1)).length > 0;
+
 async function count(q: Promise<{ n: number }[]>) {
   const [r] = await q;
   return r?.n ?? 0;
@@ -53,6 +57,7 @@ dashboardRouter.get("/nav-counts", async (req, res) => {
     sentToday,
     dailySendLimit: mailboxes.length ? await sendLimit(user, mailboxes) : PLAN_LIMITS[user.plan].dailySends,
     mailboxes: mailboxes.length,
+    started: await everApproved(user.id),
     /** A laptop without internet: everything that has to leave waits. */
     offline: isLocal() && wasOnline() === false,
   });
@@ -193,8 +198,17 @@ dashboardRouter.get("/dashboard", async (req, res) => {
       .where(and(eq(schema.applications.userId, user.id), eq(schema.applicationEvents.type, "stage_changed"), sql`${schema.applicationEvents.payload}->>'to' = 'interview'`, gte(schema.applicationEvents.createdAt, new Date(now.getTime() - 7 * DAY)))),
   );
 
+  // ---- the way to the first email
+  const [draft] = await db
+    .select({ id: schema.messages.id })
+    .from(schema.messages)
+    .where(and(eq(schema.messages.userId, user.id), ne(schema.messages.kind, "reply"), inArray(schema.messages.status, ["draft", "pending_approval", "held"])))
+    .orderBy(desc(schema.messages.createdAt))
+    .limit(1);
+
   res.json({
     days,
+    firstEmail: { draftId: draft?.id ?? null, approved: await everApproved(user.id) },
     overview: {
       sent: { value: sent, previous: sentPrev },
       replies: { value: replies, previous: repliesPrev, needAction },

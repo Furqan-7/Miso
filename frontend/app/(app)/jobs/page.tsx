@@ -204,7 +204,7 @@ export default function JobsPage() {
             })}
           </div>
         ) : (
-          <Empty icon={<Search className="size-4" />} title={page > 1 ? "That's all of them" : "No jobs match these filters"} body={page > 1 ? undefined : "Try a lower score, or run discovery from the dashboard."} />
+          <Empty icon={<Search className="size-4" />} title={page > 1 ? "That's all of them" : "No jobs match these filters"} body={page > 1 ? undefined : "Try a lower score or fewer filters. Miso looks for new jobs every 6 hours."} />
         )}
         {(page > 1 || items.length === PAGE) && (
           <div className="flex items-center justify-between border-t px-4 py-2.5">

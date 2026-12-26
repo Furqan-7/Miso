@@ -3,7 +3,7 @@ import { isInSendWindow, PLAN_LIMITS } from "shared";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, pool, schema } from "db";
 import { decodeWords, mail } from "./mailServer";
-import { account, after, approved, campaign, colleague, connect, DAY, HOUR, job, message, MINUTE, newUser, NO_GAP, notices, person, quiet, until, workday } from "./helpers";
+import { account, after, approved, campaign, colleague, connect, DAY, HOUR, job, message, MINUTE, newUser, NO_GAP, notices, person, quiet, until, workday, workdayAfter } from "./helpers";
 
 vi.mock("../src/lib/http", async (orig) => ({ ...(await orig<object>()), httpFetch: (await import("./mailServer")).fakeFetch }));
 vi.mock("../src/services/usage", async (orig) => {
@@ -753,14 +753,14 @@ describe("follow-ups", () => {
     const s = await started();
     mail.reply(s.email, mail.sentTo(s.to.email!)[0], "Sure, send me your resume.", { at: after(s.at, HOUR) });
     const second = await approved(s.user, s.to, { jobId: (await job(s.to.companyId, "Unseen Answer Engineer")).id, confirm: ["already_emailed"], sendNow: false });
-    await go(after(s.at, DAY));
+    await go(workdayAfter(s.at));
     expect(mail.sentTo(s.to.email!)).toHaveLength(1);
     expect((await message(second.id)).status).toBe("cancelled");
     expect((await notices(s.user)).some((n) => n.type === "reply")).toBe(true);
     // Now they know. A new email is their call (this test runs ahead of the real clock, so the answer moves back)
     await db.update(schema.replies).set({ receivedAt: new Date() }).where(eq(schema.replies.userId, s.user.id));
     const third = await approved(s.user, s.to, { jobId: (await job(s.to.companyId, "Known Answer Engineer")).id, confirm: ["already_emailed"], sendNow: false });
-    await go(after(s.at, 2 * DAY));
+    await go(workdayAfter(s.at, 3));
     expect((await message(third.id)).status).toBe("sent");
   });
 
@@ -806,7 +806,7 @@ describe("follow-ups", () => {
     const other = await colleague(s.to.companyId, { name: "Dev Malhotra", email: `dev@${s.to.company.domain}` });
     const m = await approved(s.user, other, { sendNow: false });
     expect(m.applicationId).toBe(s.first.applicationId);
-    await go(after(s.at, DAY));
+    await go(workdayAfter(s.at));
     const [mailToDev] = mail.sentTo(other.email!);
     expect(mailToDev.threadId).not.toBe(mail.sentTo(s.to.email!)[0].threadId);
     expect(mailToDev.headers["In-Reply-To"]).toBeUndefined();
